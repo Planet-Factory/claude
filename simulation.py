@@ -16,7 +16,7 @@ def run(sun_lon: float, time: float, atmosphere: list):
 
     ###
 
-    sun_lon += DT*2*np.pi/DAY
+    sun_lon += DT * 2 * np.pi / DAY
     time += DT
 
     return sun_lon, time
