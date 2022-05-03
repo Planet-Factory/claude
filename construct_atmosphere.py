@@ -1,10 +1,10 @@
-from pixel import Pixel
+from pixel import *
 from claude_constants import *
 from fibonacci_spiral import fibonacci
 
 
 def build_atmosphere(n_points: int) -> list:
-    atmosphere = []
+    atmosphere = Atmosphere()
 
     points_list = fibonacci(n_points)
     longitudes = []
@@ -14,8 +14,12 @@ def build_atmosphere(n_points: int) -> list:
         latitudes.append(point[1])
 
     for point in points_list:
-        atmosphere.append(Pixel(point[0], point[1]))
+        atmosphere.add_pixel(Pixel(point[0], point[1]))
 
     print('Atmosphere constructed, '+str(len(points_list))+' points')
+
+    del points_list, longitudes, latitudes
+
+    # code goes here to calculate boundaries and add to atmosphere object
 
     return atmosphere
