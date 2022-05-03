@@ -29,7 +29,7 @@ class Atmosphere:
         self.wind_u = []                        # list of east-west winds (u) at boundary locations (metres per second)
         self.wind_v = []                        # list of north-south winds (v) at boundary locations (metres per second)
         self.wind_w = []                        # list of down-up winds (w) in pixels (metres per second)
-      
+
         self.winds = [self.wind_u, self.wind_v, self.wind_w]
 
     def add_pixel(self, pixel):
@@ -66,8 +66,6 @@ def build_atmosphere(n_points: int) -> list:
         atmosphere.add_pixel(Pixel(point[0], point[1]))
 
     print('Atmosphere constructed, '+str(len(points_list))+' points')
-
-    del points_list, longitudes, latitudes
 
     # code goes here to calculate boundaries and add to atmosphere object
 
