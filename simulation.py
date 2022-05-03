@@ -1,14 +1,13 @@
 import math
-import numpy as np
 from pixel import Pixel
 from claude_plotting import plotting
 from claude_constants import *
 
 
-def run(sun_lon: float, time: float, atmosphere: list):
+def run(sun_lon: float, time: float, atmosphere):
 
-    for point in atmosphere:
-        point.update_temp(sun_lon)
+    for pixel in atmosphere.pixels:
+        pixel.update_temp(sun_lon)
 
     ###
 
@@ -16,7 +15,7 @@ def run(sun_lon: float, time: float, atmosphere: list):
 
     ###
 
-    sun_lon += DT * 2 * np.pi / DAY
+    sun_lon += DT * 2 * math.pi / DAY
     time += DT
 
     return sun_lon, time
