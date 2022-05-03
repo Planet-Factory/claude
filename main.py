@@ -11,6 +11,6 @@ time = 0                                                            # start the 
 
 while True:
 
-    print('TIME: ', str(round(time/DAY, 2)).zfill(2), "days")       # output how far we are into the simulation
+    print('TIME: ', str(round(time / DAY, 2)).zfill(2), "days")     # output how far we are into the simulation
 
     sun_lon, time = simulation.run(sun_lon, time, atmosphere)       # perform calculations, move onto the next time step

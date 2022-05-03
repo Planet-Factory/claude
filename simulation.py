@@ -6,8 +6,8 @@ from claude_constants import *
 
 def run(sun_lon: float, time: float, atmosphere):
 
-    for point in atmosphere.pixels:
-        point.update_temp(sun_lon)
+    for pixel in atmosphere.pixels:
+        pixel.update_temp(sun_lon)
 
     ###
 
