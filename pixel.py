@@ -8,6 +8,7 @@ class Pixel:
         self.latitude = lat                                                 # latitude of pixel centre (radians)
         self.longitude = lon                                                # longitude of pixel centre (radians)
         self.boundaries = []                                                # list of boundaries to this pixel
+        self.area = 0                                                       # area of the pixel (square metres)
 
         self.temp = 270 + 20 * math.sin(self.latitude)                        # average temperature of pixel (Kelvin)
         self.wind_w = 0                                                     # up-down velocity in pixel centre (metres per second)

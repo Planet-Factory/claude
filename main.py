@@ -2,9 +2,11 @@ import math
 import construct_atmosphere as cs
 import simulation as simulation
 from claude_constants import *
+from claude_plotting import *
 
+atmosphere = cs.build_atmosphere(20)                               # initialise atmosphere, create points at initial temperatures
 
-atmosphere = cs.build_atmosphere(2500)                              # initialise atmosphere, create points at initial temperatures
+visualise_pixels(atmosphere)
 
 sun_lon = 0                                                         # where the sun is initially overhead
 time = 0                                                            # start the clock
