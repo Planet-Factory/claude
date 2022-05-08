@@ -60,9 +60,9 @@ def visualise_pixels(atmosphere):
     # set plotting display, inital angle, title
     ax.azim = 10
     ax.elev = 40
-    _ = ax.set_xticks([])
-    _ = ax.set_yticks([])
-    _ = ax.set_zticks([])
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.set_zticks([])
     fig.set_size_inches(8, 8)
     plt.suptitle(
         'blue = pixel locations, green = voronoi vertices, black = midpoints'
