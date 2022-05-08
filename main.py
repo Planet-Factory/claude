@@ -4,7 +4,8 @@ import simulation as simulation
 from claude_constants import *
 from claude_plotting import *
 
-atmosphere = cs.build_atmosphere(20)                               # initialise atmosphere, create points at initial temperatures
+# initialise atmosphere, create points at initial temperatures
+atmosphere = cs.build_atmosphere(50)
 
 visualise_pixels(atmosphere)
 
