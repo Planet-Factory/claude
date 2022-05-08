@@ -1,18 +1,24 @@
 from pixel import *
 from claude_constants import *
 from fibonacci_spiral import fibonacci
+from scipy.spatial import SphericalVoronoi, geometric_slerp
+import numpy as np
 
 
 class Boundary:
 
-    def __init__(self, lat: float, lon: float, length: float, orientation: float):
+    def __init__(self, lat: float, lon: float, length: float):
         self.length = length                                    # length of this boundary (metres)
         self.latitude = lat                                     # latitude of the boundary centre (radians)
         self.longitude = lon                                    # longitude of the boundary centre (radians)
-        self.orientation = orientation                          # angle boundary makes with the vertical (radians)
 
         self.wind_u = 0                                         # east-west velocity at boundary centre (metres per second)
         self.wind_v = 0                                         # north-south velocity at boundary centre (metres per second)
+
+        self.bordering_pixels = []                              # list of pixels that share this boundary
+
+    def add_pixel(self, pixel):                                 # associate pixel with boundary
+        self.bordering_pixels.append(pixel)                     # s.t. every boundary has two associated pixels (either side)
 
 
 class Atmosphere:
@@ -38,7 +44,9 @@ class Atmosphere:
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
-        self.boundary_locations.append((boundary.latitude, boundary.longitude))
+        self.boundary_locations.append(
+            (boundary_point.latitude, boundary_point.longitude)
+            )
 
     def fetch_temps(self):
         self.temperature = [pixel.temp for pixel in self.pixels]
@@ -51,10 +59,45 @@ class Atmosphere:
 
         self.winds = [wind_u, wind_v, wind_w]
 
+    def locations_cartesian(self):
+        '''NB assumes unit sphere'''
+        output = []
+        for location in self.pixel_locations:
+            x = math.sin(location[0]) * math.cos(location[1])
+            y = math.sin(location[0]) * math.sin(location[1])
+            z = math.cos(location[0])
+            output.append((x, y, z))
+        return output
+
+
+def cartesian_to_polar(input_array: list):
+    '''convert from 3D Cartesian coordinates to spherical polars'''
+    x, y, z = input_array
+    r = 1.0
+    theta = np.arctan2(math.sqrt(x**2 + y**2), z)
+    lambd = np.arctan2(y, x)
+
+    return (r, theta, lambd)
+
+
+def polar_to_cartesian(input_array: list):
+    '''convert from spherical polar coordinates to 3D Cartesian'''
+    if len(input_array) == 2:
+        theta, lambd = input_array
+    else:
+        radius, theta, lambd = input_array
+
+    x = math.sin(theta) * math.cos(lambd)
+    y = math.sin(theta) * math.sin(lambd)
+    z = math.cos(theta)
+
+    return (x, y, z)
+
 
 def build_atmosphere(n_points: int) -> list:
     atmosphere = Atmosphere()
 
+    # construct fibonacci sphere of points, record lats and lons for plotting
     points_list = fibonacci(n_points)
     longitudes = []
     latitudes = []
@@ -62,11 +105,59 @@ def build_atmosphere(n_points: int) -> list:
         longitudes.append(point[0])
         latitudes.append(point[1])
 
+    # add each fibonacci point to the atmsophere object
     for point in points_list:
         atmosphere.add_pixel(Pixel(point[0], point[1]))
 
-    print('Atmosphere constructed, '+str(len(points_list))+' points')
+    # create voronoi pattern around pixel points to calculate boundaries
+    sv = SphericalVoronoi(
+        [polar_to_cartesian(point) for point in atmosphere.pixel_locations],
+        radius=1.0, threshold=1e-6
+        )
+    sv.sort_vertices_of_regions()
+    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS**2
 
-    # code goes here to calculate boundaries and add to atmosphere object
+    # loop through each pixel
+    for i, region in enumerate(sv.regions):
+
+        atmosphere.pixels[i].area = pixel_areas[i]
+
+        n = len(region)  # number of boundaries to that region
+        for j in range(n):
+
+            # for each Voronoi vertex, connect to the next vertex to create a boundary
+            # calculate the centre of this boundary and its length
+            boundary_lat, boundary_lon = cartesian_to_polar(
+                geometric_slerp(sv.vertices[region][j], sv.vertices[region][(j + 1) % n], 0.5)
+                )[1:]
+            boundary_length = math.acos(
+                np.dot(
+                    sv.vertices[region][j], sv.vertices[region][(j + 1) % n]
+                    )
+                ) * PLANETARY_RADIUS
+
+            # create boundary object
+            boundary_point = Boundary(boundary_lat, boundary_lon, boundary_length)
+
+            # add boundary to associated pixel object
+            atmosphere.pixels[i].add_boundary(boundary_point)
+
+            # check if the boundary is already represented in the atmosphere object
+            # if the pixel is new it is added to the atmosphere and a pixel associated
+            # if the pixel is not new, the current pixel is associated with the boundary
+            # note the tiny variation in location (<0.001 radians) permitted,
+            # when a == statement was used, points were not recognised
+            new_boundary = True
+            for existing_boundary in atmosphere.boundaries:
+                if abs(existing_boundary.latitude - boundary_point.latitude) < 0.001:
+                    if abs(existing_boundary.longitude - boundary_point.longitude) < 0.001:
+                        existing_boundary.add_pixel(atmosphere.pixels[i])
+                        new_boundary = False
+            if new_boundary:
+                atmosphere.add_boundary(boundary_point)
+                atmosphere.boundaries[-1].add_pixel(atmosphere.pixels[i])
+
+    print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
+          + str(len(atmosphere.boundaries)) + ' boundaries')
 
     return atmosphere
