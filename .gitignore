@@ -1,0 +1,5 @@
+# Ignore python build artifacts
+*.py[codx]
+
+# Ignore pycache
+__pycache__/
