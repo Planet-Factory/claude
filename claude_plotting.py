@@ -1,11 +1,66 @@
 import matplotlib.pyplot as plt
 from construct_atmosphere import polar_to_cartesian, cartesian_to_polar
 from scipy.spatial import SphericalVoronoi, geometric_slerp
+from scipy.interpolate import griddata, CloughTocher2DInterpolator
 import numpy as np
 
+resolution = 15  # how many points to plot pole-to-pole, plot twice this many across all longitudes
 
-def plotting():
-    pass
+grid_longitudes = np.linspace(0, 2*np.pi, 2*resolution)
+grid_latitudes = np.linspace(0, np.pi, resolution)
+
+GRID_LATS, GRID_LONS = np.meshgrid(grid_latitudes, grid_longitudes)
+
+
+def plotting(fig, atmosphere):
+
+    plt.cla()
+
+    regridded_u = griddata(
+        atmosphere.boundary_locations, atmosphere.winds[0],
+        (GRID_LATS, GRID_LONS),
+        method='linear',
+        fill_value=0.0
+        )
+    regridded_u = np.transpose(regridded_u)
+
+    regridded_v = griddata(
+        atmosphere.boundary_locations, atmosphere.winds[1],
+        (GRID_LATS, GRID_LONS),
+        method='linear',
+        fill_value=0.0
+        )
+    regridded_v = np.transpose(regridded_v)
+
+    temp_interp = CloughTocher2DInterpolator(
+        atmosphere.pixel_locations, atmosphere.temperature
+        )
+
+    plt.contourf(grid_longitudes, grid_latitudes,
+                 temp_interp(GRID_LATS, GRID_LONS).T
+                 )
+    plt.quiver(grid_longitudes, grid_latitudes,
+               regridded_u, regridded_v,
+               )
+
+    fig.canvas.set_window_title('CLAuDE')
+    plt.xlabel('Longitude')
+    plt.ylabel('Latitude')
+
+    plt.pause(0.01)
+
+
+def plotting_init(atmosphere):
+
+    fig = plt.figure()
+    fig.canvas.set_window_title('CLAuDE')
+    fig.set_size_inches((7, 5))
+
+    plt.ion()
+    plt.show()
+    plt.pause(0.01)
+
+    return fig
 
 
 def visualise_pixels(atmosphere):

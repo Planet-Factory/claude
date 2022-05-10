@@ -15,7 +15,7 @@ class Pixel:
 
         self.heat_capacity = 1E5                                            # unit heat capacity of material (Joules per kilo per Kelvin)
         self.albedo = 0.3
-        self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)                # Coriolis parameter of point (inverse seconds)
+
 
     def update_temp(self, sun_lon: float):
         self.temp += DT * (

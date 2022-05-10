@@ -3,6 +3,7 @@ from claude_constants import *
 from fibonacci_spiral import fibonacci
 from scipy.spatial import SphericalVoronoi, geometric_slerp
 import numpy as np
+import math
 
 
 class Boundary:
@@ -10,15 +11,19 @@ class Boundary:
     def __init__(self, lat: float, lon: float, length: float):
         self.length = length                                    # length of this boundary (metres)
         self.latitude = lat                                     # latitude of the boundary centre (radians)
-        self.longitude = lon                                    # longitude of the boundary centre (radians)
+        self.longitude = lon + np.pi                            # longitude of the boundary centre (radians)
+        self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)
 
-        self.wind_u = 0                                         # east-west velocity at boundary centre (metres per second)
-        self.wind_v = 0                                         # north-south velocity at boundary centre (metres per second)
+        self.wind_u = 0.0                                       # east-west velocity at boundary centre (metres per second)
+        self.wind_v = 0.0                                       # north-south velocity at boundary centre (metres per second)
 
         self.bordering_pixels = []                              # list of pixels that share this boundary
 
     def add_pixel(self, pixel):                                 # associate pixel with boundary
         self.bordering_pixels.append(pixel)                     # s.t. every boundary has two associated pixels (either side)
+
+    def update_wind(self):
+        pass
 
 
 class Atmosphere:
@@ -26,6 +31,8 @@ class Atmosphere:
     def __init__(self):
         self.pixels = []                        # list of pixels (horizontal grid points) in the atmosphere
         self.pixel_locations = []               # list of locations of those pixels (latitude, longitude)
+        self.latitudes = []
+        self.longitudes = []
 
         self.boundaries = []                    # list of boundaries between boundaries (contain velocity data) (metres per second)
         self.boundary_locations = []            # list of locations of those boundaries (latitude, longitude)
@@ -41,6 +48,8 @@ class Atmosphere:
     def add_pixel(self, pixel):
         self.pixels.append(pixel)
         self.pixel_locations.append((pixel.latitude, pixel.longitude))
+        self.latitudes.append(pixel.latitude)
+        self.longitudes.append(pixel.longitude)
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
@@ -52,12 +61,11 @@ class Atmosphere:
         self.temperature = [pixel.temp for pixel in self.pixels]
 
     def fetch_winds(self):
-
         self.wind_u = [boundary.wind_u for boundary in self.boundaries]
         self.wind_v = [boundary.wind_v for boundary in self.boundaries]
         self.wind_w = [pixel.wind_w for pixel in self.pixels]
 
-        self.winds = [wind_u, wind_v, wind_w]
+        self.winds = [self.wind_u, self.wind_v, self.wind_w]
 
     def locations_cartesian(self):
         '''NB assumes unit sphere'''
@@ -115,7 +123,7 @@ def build_atmosphere(n_points: int) -> list:
         radius=1.0, threshold=1e-6
         )
     sv.sort_vertices_of_regions()
-    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS**2
+    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS ** 2
 
     # loop through each pixel
     for i, region in enumerate(sv.regions):
@@ -125,7 +133,8 @@ def build_atmosphere(n_points: int) -> list:
         n = len(region)  # number of boundaries to that region
         for j in range(n):
 
-            # for each Voronoi vertex, connect to the next vertex to create a boundary
+            # for each Voronoi vertex,
+            # connect to the next vertex to create a boundary,
             # calculate the centre of this boundary and its length
             boundary_lat, boundary_lon = cartesian_to_polar(
                 geometric_slerp(sv.vertices[region][j], sv.vertices[region][(j + 1) % n], 0.5)
@@ -137,20 +146,29 @@ def build_atmosphere(n_points: int) -> list:
                 ) * PLANETARY_RADIUS
 
             # create boundary object
-            boundary_point = Boundary(boundary_lat, boundary_lon, boundary_length)
+            boundary_point = Boundary(
+                boundary_lat, boundary_lon, boundary_length
+                )
 
             # add boundary to associated pixel object
             atmosphere.pixels[i].add_boundary(boundary_point)
 
-            # check if the boundary is already represented in the atmosphere object
-            # if the pixel is new it is added to the atmosphere and a pixel associated
-            # if the pixel is not new, the current pixel is associated with the boundary
-            # note the tiny variation in location (<0.001 radians) permitted,
-            # when a == statement was used, points were not recognised
+            # check if the boundary is already represented in the atmosphere
+            # object - if the pixel IS new it is added to the atmosphere and a
+            # pixel associated, if the pixel is NOT new, the current pixel is
+            # associated with the boundary note the tiny variation in location
+            # (<0.001 radians) permitted, when a == statement was used, points
+            # were not recognised
             new_boundary = True
             for existing_boundary in atmosphere.boundaries:
-                if abs(existing_boundary.latitude - boundary_point.latitude) < 0.001:
-                    if abs(existing_boundary.longitude - boundary_point.longitude) < 0.001:
+                lat_tolerance = abs(
+                    existing_boundary.latitude - boundary_point.latitude
+                    )
+                if lat_tolerance < 0.001:
+                    lon_tolerance = abs(
+                        existing_boundary.longitude - boundary_point.longitude
+                        )
+                    if lon_tolerance < 0.001:
                         existing_boundary.add_pixel(atmosphere.pixels[i])
                         new_boundary = False
             if new_boundary:
