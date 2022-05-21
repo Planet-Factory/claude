@@ -125,6 +125,9 @@ def build_atmosphere(n_points: int) -> list:
     sv.sort_vertices_of_regions()
     pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS ** 2
 
+    # a map from the coordinates to the actual object
+    seen_boundaries = dict()
+
     # loop through each pixel
     for i, region in enumerate(sv.regions):
 
@@ -136,14 +139,21 @@ def build_atmosphere(n_points: int) -> list:
             # for each Voronoi vertex,
             # connect to the next vertex to create a boundary,
             # calculate the centre of this boundary and its length
-            boundary_lat, boundary_lon = cartesian_to_polar(
-                geometric_slerp(sv.vertices[region][j], sv.vertices[region][(j + 1) % n], 0.5)
-                )[1:]
-            boundary_length = math.acos(
-                np.dot(
-                    sv.vertices[region][j], sv.vertices[region][(j + 1) % n]
-                    )
-                ) * PLANETARY_RADIUS
+
+            # We choose an arbitrary but consistent order for the endpoints of
+            # the boundary here to avoid numerical errors when computing the
+            # same boundary from its other region.
+
+            a = sv.vertices[region][j]
+            b = sv.vertices[region][(j + 1) % n]
+
+            # compare the two endpoints lexicographically, and swap them so
+            # that the smaller one is a and the larger one is b
+            idx = np.where((a > b) != (a < b))[0][0]
+            a, b = min(a, b, key=lambda p: p[idx]), max(a, b, key=lambda p: p[idx])
+
+            boundary_lat, boundary_lon = cartesian_to_polar(geometric_slerp(a, b, 0.5))[1:]
+            boundary_length = math.acos(np.dot(a, b)) * PLANETARY_RADIUS
 
             # create boundary object
             boundary_point = Boundary(
@@ -156,24 +166,16 @@ def build_atmosphere(n_points: int) -> list:
             # check if the boundary is already represented in the atmosphere
             # object - if the pixel IS new it is added to the atmosphere and a
             # pixel associated, if the pixel is NOT new, the current pixel is
-            # associated with the boundary note the tiny variation in location
-            # (<0.001 radians) permitted, when a == statement was used, points
-            # were not recognised
-            new_boundary = True
-            for existing_boundary in atmosphere.boundaries:
-                lat_tolerance = abs(
-                    existing_boundary.latitude - boundary_point.latitude
-                    )
-                if lat_tolerance < 0.001:
-                    lon_tolerance = abs(
-                        existing_boundary.longitude - boundary_point.longitude
-                        )
-                    if lon_tolerance < 0.001:
-                        existing_boundary.add_pixel(atmosphere.pixels[i])
-                        new_boundary = False
-            if new_boundary:
+            # associated with the boundary
+            try:
+                # attempt to look up the point in seen_boundaries
+                existing_boundary = seen_boundaries[(boundary_lat, boundary_lon)]
+                existing_boundary.add_pixel(atmosphere.pixels[i])
+            except KeyError:
+                # it's not in seen_boundaries, hence it's a new point
                 atmosphere.add_boundary(boundary_point)
                 atmosphere.boundaries[-1].add_pixel(atmosphere.pixels[i])
+                seen_boundaries[(boundary_lat, boundary_lon)] = atmosphere.boundaries[-1]
 
     print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
           + str(len(atmosphere.boundaries)) + ' boundaries')
