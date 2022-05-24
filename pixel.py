@@ -16,7 +16,6 @@ class Pixel:
         self.heat_capacity = 1E5                                            # unit heat capacity of material (Joules per kilo per Kelvin)
         self.albedo = 0.3
 
-
     def update_temp(self, sun_lon: float):
         self.temp += DT * (
             LUMINOSITY * (1 - self.albedo) *                                                # energy in from sun

@@ -5,7 +5,7 @@ from claude_constants import *
 from claude_plotting import *
 
 # initialise atmosphere, create points at initial temperatures
-atmosphere = cs.build_atmosphere(500)
+atmosphere = cs.build_atmosphere(75)
 
 visualise_pixels(atmosphere)
 fig = plotting_init(atmosphere)

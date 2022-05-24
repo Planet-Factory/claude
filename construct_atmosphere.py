@@ -11,19 +11,84 @@ class Boundary:
     def __init__(self, lat: float, lon: float, length: float):
         self.length = length                                    # length of this boundary (metres)
         self.latitude = lat                                     # latitude of the boundary centre (radians)
-        self.longitude = lon + np.pi                            # longitude of the boundary centre (radians)
+        self.longitude = lon                                    # longitude of the boundary centre (radians)
         self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)
 
         self.wind_u = 0.0                                       # east-west velocity at boundary centre (metres per second)
         self.wind_v = 0.0                                       # north-south velocity at boundary centre (metres per second)
+        self.est_temp = 0.0
 
         self.bordering_pixels = []                              # list of pixels that share this boundary
 
     def add_pixel(self, pixel):                                 # associate pixel with boundary
         self.bordering_pixels.append(pixel)                     # s.t. every boundary has two associated pixels (either side)
 
+    def find_nearest_points(self, atmosphere):
+        self.nearest_points = []
+        self.distance_to_nearest_points = []
+
+        min_dist = 0
+        all_distances = []
+
+        for pixel in atmosphere.pixels:
+
+            delta_lon = (self.longitude - pixel.longitude) % 2*math.pi
+
+            dist = math.acos(
+                math.sin(pixel.latitude - math.pi/2)
+                * math.sin(self.latitude - math.pi/2)
+                + math.cos(pixel.latitude - math.pi/2)
+                * math.cos(self.latitude - math.pi/2)
+                * math.cos(abs(delta_lon))
+                ) * PLANETARY_RADIUS
+
+            all_distances.append(dist)
+
+        nearest_indices = np.asarray(
+            np.where(all_distances <= np.sort(all_distances)[3])
+            )[0]
+
+        for i in nearest_indices:
+            self.nearest_points.append(atmosphere.pixels[i])
+            self.distance_to_nearest_points.append(all_distances[i])
+
+        self.inverse_of_total_inverse_distance = [1 / x for x in self.distance_to_nearest_points]
+        self.inverse_of_total_inverse_distance = np.sum(self.inverse_of_total_inverse_distance)
+        self.inverse_of_total_inverse_distance = 1 / self.inverse_of_total_inverse_distance
+
+        print('Location: (', round(self.latitude*180/math.pi - 90, 1), ',', round(self.longitude*180/math.pi, 1), ')')
+        print('Distance to nearest pixels:')
+        output = '('
+        for dist in np.sort(self.distance_to_nearest_points):
+            output += str(round(dist/1000, 1)) + ', '
+        output = output[:-2]
+        output += ') km'
+        print(output)
+
+    def estimate_temp(self):
+        self.est_temp = 0
+        for i, point in enumerate(self.nearest_points):
+            self.est_temp += point.temp / self.distance_to_nearest_points[i]
+        self.est_temp *= self.inverse_of_total_inverse_distance
+
+    def dT_dlat(self):
+        output = 0
+        for i, point in enumerate(self.nearest_points):
+            output += (point.temp - self.est_temp) / ((point.latitude - self.latitude) * self.distance_to_nearest_points[i])
+        output *= self.inverse_of_total_inverse_distance
+        return output
+
+    def dT_dlon(self):
+        output = 0
+        for i, point in enumerate(self.nearest_points):
+            output += (point.temp - self.est_temp) / ((point.longitude - self.longitude) * self.distance_to_nearest_points[i])
+        output *= self.inverse_of_total_inverse_distance
+        return output
+
     def update_wind(self):
-        pass
+        self.estimate_temp()
+        self.wind_u += DT * (+ self.f * self.wind_v - self.dT_dlon())
+        self.wind_v += DT * (- self.f * self.wind_u - self.dT_dlat())
 
 
 class Atmosphere:
@@ -174,6 +239,9 @@ def build_atmosphere(n_points: int) -> list:
             if new_boundary:
                 atmosphere.add_boundary(boundary_point)
                 atmosphere.boundaries[-1].add_pixel(atmosphere.pixels[i])
+
+    for boundary in atmosphere.boundaries:
+        boundary.find_nearest_points(atmosphere)
 
     print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
           + str(len(atmosphere.boundaries)) + ' boundaries')

@@ -63,6 +63,9 @@ def plotting_init(atmosphere):
     return fig
 
 
+thresh = 0.35
+
+
 def visualise_pixels(atmosphere):
     '''display the pixels created in the atmosphere object, the centre points,
     boundaries, and voronoi vertices
@@ -89,10 +92,11 @@ def visualise_pixels(atmosphere):
 
     # plot generator points
     for point in points_carte:
-        ax.scatter(point[0], point[1], point[2], c='b')
+        if point[2] > thresh:
+            ax.scatter(point[0], point[1], point[2], c='b')
 
     # plot Voronoi vertices (indices 0,1,2 are x,y,z coords respectively)
-    ax.scatter(sv.vertices[:, 0], sv.vertices[:, 1], sv.vertices[:, 2], c='g')
+    # ax.scatter(sv.vertices[:, 0], sv.vertices[:, 1], sv.vertices[:, 2], c='g')
 
     # draw the boundaries around each pixel
     for region in sv.regions:
@@ -101,16 +105,19 @@ def visualise_pixels(atmosphere):
 
             start = sv.vertices[region][j]
             end = sv.vertices[region][(j + 1) % n]
-            result = geometric_slerp(start, end, t_vals)
-            ax.plot(result[..., 0],
-                    result[..., 1],
-                    result[..., 2],
-                    c=f'k')
+
+            if start[2] > thresh or end[2] > thresh:
+                result = geometric_slerp(start, end, t_vals)
+                ax.plot(result[..., 0],
+                        result[..., 1],
+                        result[..., 2],
+                        c=f'k')
 
     # plot the midpoint of each boundary
     for boundary in atmosphere.boundaries:
         x, y, z = polar_to_cartesian((boundary.latitude, boundary.longitude))
-        ax.scatter(x, y, z, c='k')
+        if z > thresh:
+            ax.scatter(x, y, z, c='k')
 
     # set plotting display, inital angle, title
     ax.azim = 10
@@ -120,7 +127,8 @@ def visualise_pixels(atmosphere):
     ax.set_zticks([])
     fig.set_size_inches(8, 8)
     plt.suptitle(
-        'blue = pixel locations, green = voronoi vertices, black = midpoints'
+        'blue = data locations, black = boundary midpoints'
+        # 'blue = pixel locations, green = voronoi vertices, black = midpoints'
         )
 
     plt.show()
