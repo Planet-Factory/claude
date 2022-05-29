@@ -1,0 +1,29 @@
+from claude_constants import *
+from math import sin, cos, atan2, sqrt, pi
+
+from pixel import Pixel
+
+### Calculate Distance using the Great Circle Method outlined here: https://en.wikipedia.org/wiki/Great-circle_distance
+### Heavily Based on this code https://github.com/geopy/geopy/blob/ade9c1b68c83a1fc76d90bc0ff603f6b34dfbbbf/geopy/distance.py#L445
+def great_circle(a: Pixel, b: Pixel, radius: float = PLANETARY_RADIUS):
+    lat_a, lon_a = a.latitude, a.longitude
+    lat_b, lon_b = b.latitude, b.longitude
+
+    # Currently the Rest of the System exists in 0 <-> pi space, but this only works in -pi/2 <-> pi/2 space
+    lat_a -= pi/2
+    lat_b -= pi/2
+    lon_a -= pi/2
+    lon_b -= pi/2
+
+    sin_lat_a, cos_lat_a = sin(lat_a), cos(lat_a)
+    sin_lat_b, cos_lat_b = sin(lat_b), cos(lat_b)
+
+    delta_lon = b.longitude - a.longitude
+    cos_delta_lon, sin_delta_lon = cos(delta_lon), sin(delta_lon)
+
+    d = atan2(sqrt((cos_lat_b * sin_delta_lon) ** 2 +
+                    (cos_lat_a * sin_lat_b -
+                    sin_lat_a * cos_lat_b * cos_delta_lon) ** 2),
+                sin_lat_a * sin_lat_b + cos_lat_a * cos_lat_b * cos_delta_lon)
+
+    return radius * d

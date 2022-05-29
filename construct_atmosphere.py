@@ -1,3 +1,4 @@
+from claude_maths import great_circle
 from pixel import *
 from claude_constants import *
 from fibonacci_spiral import fibonacci
@@ -5,8 +6,7 @@ from scipy.spatial import SphericalVoronoi, geometric_slerp
 import numpy as np
 import math
 
-
-class Boundary:
+class Boundary(Pixel):
 
     def __init__(self, lat: float, lon: float, length: float):
         self.length = length                                    # length of this boundary (metres)
@@ -18,10 +18,10 @@ class Boundary:
         self.wind_v = 0.0                                       # north-south velocity at boundary centre (metres per second)
         self.est_temp = 0.0
 
-        self.bordering_pixels = []                              # list of pixels that share this boundary
+        self.bordering_pixels: set[Pixel] = set()                              # list of pixels that share this boundary
 
     def add_pixel(self, pixel):                                 # associate pixel with boundary
-        self.bordering_pixels.append(pixel)                     # s.t. every boundary has two associated pixels (either side)
+        self.bordering_pixels.add(pixel)                     # s.t. every boundary has two associated pixels (either side)
 
     def find_nearest_points(self, atmosphere):
         self.nearest_points = []
@@ -32,17 +32,17 @@ class Boundary:
 
         for pixel in atmosphere.pixels:
 
-            delta_lon = (self.longitude - pixel.longitude) % 2*math.pi
+            # delta_lon = (self.longitude - pixel.longitude) % 2*math.pi
 
-            dist = math.acos(
-                math.sin(pixel.latitude - math.pi/2)
-                * math.sin(self.latitude - math.pi/2)
-                + math.cos(pixel.latitude - math.pi/2)
-                * math.cos(self.latitude - math.pi/2)
-                * math.cos(abs(delta_lon))
-                ) * PLANETARY_RADIUS
+            # dist = math.acos(
+            #     math.sin(pixel.latitude - math.pi/2)
+            #     * math.sin(self.latitude - math.pi/2)
+            #     + math.cos(pixel.latitude - math.pi/2)
+            #     * math.cos(self.latitude - math.pi/2)
+            #     * math.cos(abs(delta_lon))
+            #     ) * PLANETARY_RADIUS
 
-            all_distances.append(dist)
+            all_distances.append(great_circle(self, pixel))
 
         nearest_indices = np.asarray(
             np.where(all_distances <= np.sort(all_distances)[3])
@@ -94,12 +94,12 @@ class Boundary:
 class Atmosphere:
 
     def __init__(self):
-        self.pixels = []                        # list of pixels (horizontal grid points) in the atmosphere
+        self.pixels: list[Pixel] = []                        # list of pixels (horizontal grid points) in the atmosphere
         self.pixel_locations = []               # list of locations of those pixels (latitude, longitude)
         self.latitudes = []
         self.longitudes = []
 
-        self.boundaries = []                    # list of boundaries between boundaries (contain velocity data) (metres per second)
+        self.boundaries: list[Boundary] = []                    # list of boundaries between boundaries (contain velocity data) (metres per second)
         self.boundary_locations = []            # list of locations of those boundaries (latitude, longitude)
 
         self.temperature = []                   # list of temperatures in pixels (K)
