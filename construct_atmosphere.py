@@ -21,7 +21,8 @@ class Boundary(Pixel):
         self.bordering_pixels: set[Pixel] = set()               # list of pixels that share this boundary
 
     def add_pixel(self, pixel):                                 # associate pixel with boundary
-        self.bordering_pixels.add(pixel)                        # s.t. every boundary has two associated pixels (either side)
+        self.bordering_pixels: set[Pixel] = set()                              # list of pixels that share this boundary
+
 
     def find_nearest_points(self, atmosphere):
         self.nearest_points = []
@@ -69,6 +70,7 @@ class Boundary(Pixel):
 class Atmosphere:
 
     def __init__(self):
+
         self.pixels: list[Pixel] = []           # list of pixels (horizontal grid points) in the atmosphere
         self.pixel_locations = []               # list of locations of those pixels (latitude, longitude)
         self.latitudes = []
