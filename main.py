@@ -5,9 +5,9 @@ from claude_constants import *
 from claude_plotting import *
 
 # initialise atmosphere, create points at initial temperatures
-atmosphere = cs.build_atmosphere(75)
+atmosphere = cs.build_atmosphere(275)
 
-visualise_pixels(atmosphere)
+# visualise_pixels(atmosphere)
 fig = plotting_init(atmosphere)
 
 sun_lon = 0                                                         # where the sun is initially overhead

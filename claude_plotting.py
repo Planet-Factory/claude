@@ -3,8 +3,10 @@ from construct_atmosphere import polar_to_cartesian, cartesian_to_polar
 from scipy.spatial import SphericalVoronoi, geometric_slerp
 from scipy.interpolate import griddata, CloughTocher2DInterpolator
 import numpy as np
+from claude_constants import *
 
-resolution = 15  # how many points to plot pole-to-pole, plot twice this many across all longitudes
+
+resolution = 45  # how many points to plot pole-to-pole, plot twice this many across all longitudes
 
 grid_longitudes = np.linspace(0, 2*np.pi, 2*resolution)
 grid_latitudes = np.linspace(0, np.pi, resolution)
@@ -12,7 +14,7 @@ grid_latitudes = np.linspace(0, np.pi, resolution)
 GRID_LATS, GRID_LONS = np.meshgrid(grid_latitudes, grid_longitudes)
 
 
-def plotting(fig, atmosphere):
+def plotting(fig, atmosphere, time):
 
     plt.cla()
 
@@ -32,20 +34,22 @@ def plotting(fig, atmosphere):
         )
     regridded_v = np.transpose(regridded_v)
 
-    temp_interp = CloughTocher2DInterpolator(
-        atmosphere.pixel_locations, atmosphere.temperature
-        )
-
     plt.contourf(grid_longitudes, grid_latitudes,
-                 temp_interp(GRID_LATS, GRID_LONS).T
+                 atmosphere.temperature_interp(GRID_LATS, GRID_LONS).T
                  )
     plt.quiver(grid_longitudes, grid_latitudes,
                regridded_u, regridded_v,
                )
 
+    # (very expensive) option to display where boundary/velocity points and resample points are located
+    # for boundary in atmosphere.boundaries:
+    #     plt.scatter(boundary.longitude, boundary.latitude, s=0.1, color='black')
+    # plt.scatter(GRID_LONS,GRID_LATS, s=0.2, color='green')
+
     fig.canvas.set_window_title('CLAuDE')
     plt.xlabel('Longitude')
     plt.ylabel('Latitude')
+    plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
 
     plt.pause(0.01)
 

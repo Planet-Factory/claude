@@ -2,26 +2,26 @@ from pixel import *
 from claude_constants import *
 from fibonacci_spiral import fibonacci
 from scipy.spatial import SphericalVoronoi, geometric_slerp
+from scipy.interpolate import griddata, CloughTocher2DInterpolator
 import numpy as np
 import math
 
-
-class Boundary:
+class Boundary(Pixel):
 
     def __init__(self, lat: float, lon: float, length: float):
         self.length = length                                    # length of this boundary (metres)
         self.latitude = lat                                     # latitude of the boundary centre (radians)
-        self.longitude = lon                                    # longitude of the boundary centre (radians)
+        self.longitude = lon + math.pi                          # longitude of the boundary centre (radians)
         self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)
 
         self.wind_u = 0.0                                       # east-west velocity at boundary centre (metres per second)
         self.wind_v = 0.0                                       # north-south velocity at boundary centre (metres per second)
         self.est_temp = 0.0
 
-        self.bordering_pixels = []                              # list of pixels that share this boundary
+        self.bordering_pixels: set[Pixel] = set()               # list of pixels that share this boundary
 
     def add_pixel(self, pixel):                                 # associate pixel with boundary
-        self.bordering_pixels.append(pixel)                     # s.t. every boundary has two associated pixels (either side)
+        self.bordering_pixels.add(pixel)                        # s.t. every boundary has two associated pixels (either side)
 
     def find_nearest_points(self, atmosphere):
         self.nearest_points = []
@@ -31,82 +31,57 @@ class Boundary:
         all_distances = []
 
         for pixel in atmosphere.pixels:
-
-            delta_lon = (self.longitude - pixel.longitude) % 2*math.pi
-
-            dist = math.acos(
-                math.sin(pixel.latitude - math.pi/2)
-                * math.sin(self.latitude - math.pi/2)
-                + math.cos(pixel.latitude - math.pi/2)
-                * math.cos(self.latitude - math.pi/2)
-                * math.cos(abs(delta_lon))
-                ) * PLANETARY_RADIUS
-
-            all_distances.append(dist)
+            all_distances.append(great_circle(self, pixel))
 
         nearest_indices = np.asarray(
-            np.where(all_distances <= np.sort(all_distances)[3])
+            np.where(all_distances <= np.sort(all_distances)[1]) ##### NUMBER OF POINTS
             )[0]
 
         for i in nearest_indices:
             self.nearest_points.append(atmosphere.pixels[i])
             self.distance_to_nearest_points.append(all_distances[i])
 
-        self.inverse_of_total_inverse_distance = [1 / x for x in self.distance_to_nearest_points]
-        self.inverse_of_total_inverse_distance = np.sum(self.inverse_of_total_inverse_distance)
-        self.inverse_of_total_inverse_distance = 1 / self.inverse_of_total_inverse_distance
+    def estimate_temp(self, atmosphere):
+        self.est_temp = atmosphere.temperature_interp(self.latitude,self.longitude)
 
-        print('Location: (', round(self.latitude*180/math.pi - 90, 1), ',', round(self.longitude*180/math.pi, 1), ')')
-        print('Distance to nearest pixels:')
-        output = '('
-        for dist in np.sort(self.distance_to_nearest_points):
-            output += str(round(dist/1000, 1)) + ', '
-        output = output[:-2]
-        output += ') km'
-        print(output)
-
-    def estimate_temp(self):
-        self.est_temp = 0
-        for i, point in enumerate(self.nearest_points):
-            self.est_temp += point.temp / self.distance_to_nearest_points[i]
-        self.est_temp *= self.inverse_of_total_inverse_distance
-
-    def dT_dlat(self):
-        output = 0
-        for i, point in enumerate(self.nearest_points):
-            output += (point.temp - self.est_temp) / ((point.latitude - self.latitude) * self.distance_to_nearest_points[i])
-        output *= self.inverse_of_total_inverse_distance
+    def dT_dlat(self, atmosphere):
+        res = 0.01 # increment in latitude either side of the boundary centre used to calculate the gradience
+        output = (
+            atmosphere.temperature_interp(self.latitude + res,self.longitude) 
+            - atmosphere.temperature_interp(self.latitude - res,self.longitude)
+            )/(2*res*PLANETARY_RADIUS)
         return output
 
-    def dT_dlon(self):
-        output = 0
-        for i, point in enumerate(self.nearest_points):
-            output += (point.temp - self.est_temp) / ((point.longitude - self.longitude) * self.distance_to_nearest_points[i])
-        output *= self.inverse_of_total_inverse_distance
+    def dT_dlon(self, atmosphere):
+        res = 0.01 # increment in longitude either side of the boundary centre used to calculate the gradience
+        output = (
+            atmosphere.temperature_interp(self.latitude ,self.longitude + res) 
+            - atmosphere.temperature_interp(self.latitude, self.longitude - res)
+            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
         return output
 
-    def update_wind(self):
-        self.estimate_temp()
-        self.wind_u += DT * (+ self.f * self.wind_v - self.dT_dlon())
-        self.wind_v += DT * (- self.f * self.wind_u - self.dT_dlat())
+    def update_wind(self, atmosphere):
+        self.estimate_temp(atmosphere)
+        self.wind_u += DT * (- self.f * self.wind_v - self.dT_dlon(atmosphere) - self.wind_u*0.0001)
+        self.wind_v += DT * (+ self.f * self.wind_u - self.dT_dlat(atmosphere) - self.wind_v*0.0001)
 
 
 class Atmosphere:
 
     def __init__(self):
-        self.pixels = []                        # list of pixels (horizontal grid points) in the atmosphere
+        self.pixels: list[Pixel] = []           # list of pixels (horizontal grid points) in the atmosphere
         self.pixel_locations = []               # list of locations of those pixels (latitude, longitude)
         self.latitudes = []
         self.longitudes = []
 
-        self.boundaries = []                    # list of boundaries between boundaries (contain velocity data) (metres per second)
+        self.boundaries: list[Boundary] = []    # list of boundaries between pixels (contain velocity data) (metres per second)
         self.boundary_locations = []            # list of locations of those boundaries (latitude, longitude)
 
         self.temperature = []                   # list of temperatures in pixels (K)
 
         self.wind_u = []                        # list of east-west winds (u) at boundary locations (metres per second)
         self.wind_v = []                        # list of north-south winds (v) at boundary locations (metres per second)
-        self.wind_w = []                        # list of down-up winds (w) in pixels (metres per second)
+        self.wind_w = []                        # list of down-up winds (w) within pixels (metres per second)
 
         self.winds = [self.wind_u, self.wind_v, self.wind_w]
 
@@ -124,6 +99,7 @@ class Atmosphere:
 
     def fetch_temps(self):
         self.temperature = [pixel.temp for pixel in self.pixels]
+        self.temperature_interp = CloughTocher2DInterpolator(self.pixel_locations, self.temperature)
 
     def fetch_winds(self):
         self.wind_u = [boundary.wind_u for boundary in self.boundaries]
@@ -218,12 +194,12 @@ def build_atmosphere(n_points: int) -> list:
             # add boundary to associated pixel object
             atmosphere.pixels[i].add_boundary(boundary_point)
 
-            # check if the boundary is already represented in the atmosphere
+            # Check if the boundary is already represented in the atmosphere
             # object - if the pixel IS new it is added to the atmosphere and a
-            # pixel associated, if the pixel is NOT new, the current pixel is
-            # associated with the boundary note the tiny variation in location
+            # pixel associated. If the pixel is NOT new, the current pixel is
+            # associated with the boundary. Note the tiny variation in location
             # (<0.001 radians) permitted, when a == statement was used, points
-            # were not recognised
+            # were not recognised.
             new_boundary = True
             for existing_boundary in atmosphere.boundaries:
                 lat_tolerance = abs(
@@ -247,3 +223,34 @@ def build_atmosphere(n_points: int) -> list:
           + str(len(atmosphere.boundaries)) + ' boundaries')
 
     return atmosphere
+
+
+from claude_constants import *
+from math import sin, cos, atan2, sqrt, pi
+
+from pixel import Pixel
+
+### Calculate Distance using the Great Circle Method outlined here: https://en.wikipedia.org/wiki/Great-circle_distance
+### Heavily Based on this code https://github.com/geopy/geopy/blob/ade9c1b68c83a1fc76d90bc0ff603f6b34dfbbbf/geopy/distance.py#L445
+def great_circle(a: Pixel, b: Pixel, radius: float = PLANETARY_RADIUS):
+    lat_a, lon_a = a.latitude, a.longitude
+    lat_b, lon_b = b.latitude, b.longitude
+
+    # Currently the Rest of the System exists in 0 <-> pi space, but this only works in -pi/2 <-> pi/2 space
+    lat_a -= pi/2
+    lat_b -= pi/2
+    lon_a -= pi/2
+    lon_b -= pi/2
+
+    sin_lat_a, cos_lat_a = sin(lat_a), cos(lat_a)
+    sin_lat_b, cos_lat_b = sin(lat_b), cos(lat_b)
+
+    delta_lon = b.longitude - a.longitude
+    cos_delta_lon, sin_delta_lon = cos(delta_lon), sin(delta_lon)
+
+    d = atan2(sqrt((cos_lat_b * sin_delta_lon) ** 2 +
+                    (cos_lat_a * sin_lat_b -
+                    sin_lat_a * cos_lat_b * cos_delta_lon) ** 2),
+                sin_lat_a * sin_lat_b + cos_lat_a * cos_lat_b * cos_delta_lon)
+
+    return radius * d

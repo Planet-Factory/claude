@@ -13,13 +13,13 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     atmosphere.fetch_temps()
 
     for boundary in atmosphere.boundaries:
-        boundary.update_wind()
+        boundary.update_wind(atmosphere)
 
     atmosphere.fetch_winds()
 
     ###
 
-    plotting(fig, atmosphere)
+    plotting(fig, atmosphere, time)
 
     ###
 
