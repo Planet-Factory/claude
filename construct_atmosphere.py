@@ -21,7 +21,7 @@ class Boundary(Pixel):
         self.bordering_pixels: set[Pixel] = set()               # list of pixels that share this boundary
 
     def add_pixel(self, pixel):                                 # associate pixel with boundary
-        self.bordering_pixels: set[Pixel] = set()                              # list of pixels that share this boundary
+        self.bordering_pixels.add(pixel)                                       # s.t. every boundary has two associated pixels (either side)
 
 
     def find_nearest_points(self, atmosphere):
