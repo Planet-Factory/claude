@@ -6,7 +6,7 @@ from scipy.interpolate import griddata, CloughTocher2DInterpolator
 import numpy as np
 import math
 
-class Boundary(Pixel):
+class Boundary:
 
     def __init__(self, lat: float, lon: float, length: float):
         self.length = length                                    # length of this boundary (metres)
