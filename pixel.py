@@ -25,3 +25,15 @@ class Pixel:
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)                              # add boundary point to list of boundaries of this pixel
+
+    def get_neighbours(self):
+        neighbours = []
+        for boundary in self.boundaries:
+            diff = boundary.bordering_pixels - {self};
+            if bool(len(diff) - 1):
+                raise Exception("This Boundary Doesn't Contain Self!")
+            else:
+                neighbours.append(diff.pop())
+
+        return neighbours;
+            

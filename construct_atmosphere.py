@@ -145,7 +145,7 @@ def polar_to_cartesian(input_array: list):
     return (x, y, z)
 
 
-def build_atmosphere(n_points: int) -> list:
+def build_atmosphere(n_points: int) -> Atmosphere:
     atmosphere = Atmosphere()
 
     # construct fibonacci sphere of points, record lats and lons for plotting

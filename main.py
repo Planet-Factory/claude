@@ -7,6 +7,12 @@ from claude_plotting import *
 # initialise atmosphere, create points at initial temperatures
 atmosphere = cs.build_atmosphere(275)
 
+test_neighbours = True;
+if test_neighbours:
+    test = atmosphere.pixels[0].get_neighbours()
+    print(test)
+    quit()
+
 # visualise_pixels(atmosphere)
 fig = plotting_init(atmosphere)
 
