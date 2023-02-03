@@ -1,5 +1,4 @@
 import math
-from pixel import Pixel
 from claude_plotting import plotting
 from claude_constants import *
 from scipy.interpolate import CloughTocher2DInterpolator
@@ -15,7 +14,11 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     for boundary in atmosphere.boundaries:
         boundary.update_wind(atmosphere)
 
+    for pixel in atmosphere.pixels:
+        pixel.calculate_advection()
+
     atmosphere.fetch_winds()
+    atmosphere.fetch_flux()
 
     ###
 

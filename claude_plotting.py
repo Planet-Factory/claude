@@ -1,17 +1,26 @@
 import matplotlib.pyplot as plt
-from construct_atmosphere import polar_to_cartesian, cartesian_to_polar
+from common_functions import polar_to_cartesian, cartesian_to_polar
 from scipy.spatial import SphericalVoronoi, geometric_slerp
-from scipy.interpolate import griddata, CloughTocher2DInterpolator
+from scipy.interpolate import griddata
 import numpy as np
 from claude_constants import *
 
 
-resolution = 45  # how many points to plot pole-to-pole, plot twice this many across all longitudes
+# how many points to plot pole-to-pole,
+# plot twice this many across all longitudes
+resolution = 45
 
 grid_longitudes = np.linspace(0, 2*np.pi, 2*resolution)
 grid_latitudes = np.linspace(0, np.pi, resolution)
 
 GRID_LATS, GRID_LONS = np.meshgrid(grid_latitudes, grid_longitudes)
+
+cartesian_grid = []
+for i in range(len(grid_latitudes)):
+    for j in range(len(grid_longitudes)):
+        cartesian_grid.append((grid_latitudes[i], grid_longitudes[j]))
+
+test_list = polar_to_cartesian(cartesian_grid)
 
 
 def plotting(fig, atmosphere, time):
@@ -35,16 +44,20 @@ def plotting(fig, atmosphere, time):
     regridded_v = np.transpose(regridded_v)
 
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.temperature_interp(GRID_LATS, GRID_LONS).T
+                 atmosphere.temperature_interp(test_list).reshape(len(grid_latitudes), len(grid_longitudes))
                  )
+    # plt.contourf(grid_longitudes, grid_latitudes,
+    #              atmosphere.flux_interp(test_list).reshape(len(grid_latitudes), len(grid_longitudes))
+    #              )
     plt.quiver(grid_longitudes, grid_latitudes,
                regridded_u, regridded_v,
                )
 
     # (very expensive) option to display where boundary/velocity points and resample points are located
+    # (for loop is obviously to blame)
     # for boundary in atmosphere.boundaries:
     #     plt.scatter(boundary.longitude, boundary.latitude, s=0.1, color='black')
-    # plt.scatter(GRID_LONS,GRID_LATS, s=0.2, color='green')
+    # plt.scatter(GRID_LONS, GRID_LATS, s=0.2, color='green')
 
     fig.canvas.set_window_title('CLAuDE')
     plt.xlabel('Longitude')
@@ -67,13 +80,13 @@ def plotting_init(atmosphere):
     return fig
 
 
-thresh = 0.35
-
-
 def visualise_pixels(atmosphere):
     '''display the pixels created in the atmosphere object, the centre points,
     boundaries, and voronoi vertices
     NB this looks DREADFUL with more than ~50 points, use cautiously'''
+
+    # height (unit sphere) above which points are plotted
+    thresh = 0.35
 
     # convert points stored in spherical polars to cartesians for plotting
     points_carte = [
@@ -119,7 +132,7 @@ def visualise_pixels(atmosphere):
 
     # plot the midpoint of each boundary
     for boundary in atmosphere.boundaries:
-        x, y, z = polar_to_cartesian((boundary.latitude, boundary.longitude))
+        x, y, z = polar_to_cartesian((boundary.latitude, boundary.longitude+np.pi))
         if z > thresh:
             ax.scatter(x, y, z, c='k')
 

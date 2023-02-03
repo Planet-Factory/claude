@@ -3,18 +3,21 @@ import construct_atmosphere as cs
 import simulation as simulation
 from claude_constants import *
 from claude_plotting import *
+import sys
 
 # initialise atmosphere, create points at initial temperatures
-atmosphere = cs.build_atmosphere(275)
+atmosphere = cs.build_atmosphere(250)
 
 # visualise_pixels(atmosphere)
 fig = plotting_init(atmosphere)
 
-sun_lon = 0                                                         # where the sun is initially overhead
-time = 0                                                            # start the clock
+sun_lon = 0  # where the sun is initially overhead
+time = 0     # start the clock
 
 while True:
 
-    print('TIME: ', str(round(time / DAY, 2)).zfill(2), "days")     # output how far we are into the simulation
+    # output how far we are into the simulation
+    print('TIME: ', str(round(time / DAY, 2)).zfill(2), "days")
 
-    sun_lon, time = simulation.run(sun_lon, time, atmosphere, fig)  # perform calculations, move onto the next time step
+    # perform calculations, move onto the next time step
+    sun_lon, time = simulation.run(sun_lon, time, atmosphere, fig)
