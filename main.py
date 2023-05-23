@@ -6,9 +6,10 @@ from claude_plotting import *
 import sys
 
 # initialise atmosphere, create points at initial temperatures
-atmosphere = cs.build_atmosphere(250)
+atmosphere = cs.build_atmosphere(150)
 
 # visualise_pixels(atmosphere)
+# polar_diagnostic_plotting(atmosphere)
 fig = plotting_init(atmosphere)
 
 sun_lon = 0  # where the sun is initially overhead

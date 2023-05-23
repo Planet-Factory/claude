@@ -6,8 +6,8 @@ def cartesian_to_polar(input_array: list):
     '''convert from 3D Cartesian coordinates to spherical polars'''
     x, y, z = input_array
     r = 1.0
-    theta = np.arctan2(math.sqrt(x**2 + y**2), z)
-    lambd = np.arctan2(y, x)
+    theta = math.atan2(math.sqrt(x**2 + y**2), z)
+    lambd = math.atan2(y, x)
 
     return (r, theta, lambd)
 

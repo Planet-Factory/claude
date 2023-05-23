@@ -21,7 +21,7 @@ def fibonacci(samples):
         z = math.sin(golden) * radius
 
         theta = math.acos(z)
-        varphi = np.arctan2(y, x) + np.pi
+        varphi = np.arctan2(y, x)
 
         threshold = 0.0*np.pi
 
