@@ -9,7 +9,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     for pixel in atmosphere.pixels:
         pixel.update_temp(sun_lon)
 
-    atmosphere.pixels[92].tracer = 10
+    atmosphere.pixels[92].tracer[0] = 10.0
 
     atmosphere.fetch_temps()
 
