@@ -39,6 +39,7 @@ class Boundary:
         self.relative_pos = [[-1, 0, 0], [-2, 0, 0]]            # store relative position relative to bordering pixels
 
         self.name = 0                                           # identify Boundary for debugging
+        self.calculated = False
 
     def add_pixel(self, pixel):
         # associate pixel with boundary
@@ -46,21 +47,8 @@ class Boundary:
         self.bordering_pixels.add(pixel)
 
     def dT_dlat(self, atmosphere):
-        res = 0.01  # increment in latitude either side of the boundary centre used to calculate the gradient
 
-        lat_shift_plus = self.latitude + res
-        lat_shift_minus = self.latitude - res
-
-        lon_plus = self.longitude
-        lon_minus = self.longitude
-
-        if lat_shift_plus > np.pi:
-            lat_shift_plus = math.pi - (lat_shift_plus - math.pi)
-            lon_plus = (lon_plus + math.pi) % 2*math.pi - math.pi
-
-        if lat_shift_minus < 0:
-            lat_shift_minus *= -1
-            lon_minus = (lon_minus + 2*math.pi) % 2*math.pi - math.pi
+        res = 0.01
 
         output = np.zeros(atmosphere.n_levels)
 
@@ -73,10 +61,8 @@ class Boundary:
         return output
 
     def dT_dlon(self, atmosphere):
-        res = 0.01  # increment in longitude either side of the boundary centre used to calculate the gradient
 
-        lon_shift_plus = self.longitude + res
-        lon_shift_minus = self.longitude - res
+        res = 0.01
 
         output = np.zeros(atmosphere.n_levels)
 
@@ -89,8 +75,10 @@ class Boundary:
         return output
 
     def update_wind(self, atmosphere):
-        self.wind_u += DT * (- self.f * self.wind_v - self.dT_dlon(atmosphere) - self.wind_u*1E-5)
-        self.wind_v += DT * (+ self.f * self.wind_u - self.dT_dlat(atmosphere) - self.wind_v*1E-5)
+        if not self.calculated:
+            self.wind_u += DT * (- self.f * self.wind_v - self.dT_dlon(atmosphere) - self.wind_u*1E-5)
+            self.wind_v += DT * (+ self.f * self.wind_u - self.dT_dlat(atmosphere) - self.wind_v*1E-5)
+            self.calculated = True
 
 
 class Pixel:
@@ -196,7 +184,7 @@ class Atmosphere:
         self.cartesian_coords = []
 
         self.pressure_levels = [1000, 950, 900, 800, 700, 500, 250, 100, 50, 10, 1]
-        self.pressure_levels *= 100
+        self.pressure_levels = [i * 100.0 for i in self.pressure_levels]
         self.n_levels = len(self.pressure_levels)
 
         self.boundaries: list[Boundary] = []                        # list of boundaries between pixels (contain velocity data) (metres per second)
@@ -253,6 +241,9 @@ class Atmosphere:
             self.wind_w[k] = [pixel.wind_w[k] for pixel in self.pixels]
 
         self.winds = [self.wind_u, self.wind_v, self.wind_w]
+
+        for boundary in self.boundaries:
+            boundary.calculated = False
 
     def fetch_flux(self):
         for k in range(self.n_levels):
