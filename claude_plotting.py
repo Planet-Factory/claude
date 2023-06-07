@@ -28,8 +28,10 @@ def plotting(fig, atmosphere, time):
 
     plt.cla()
 
+    plot_index = -1
+
     regridded_u = griddata(
-        atmosphere.boundary_locations, atmosphere.winds[0][0],
+        atmosphere.boundary_locations, atmosphere.winds[0][plot_index],
         (GRID_LATS, GRID_LONS),
         method='linear',
         fill_value=0.0
@@ -37,19 +39,19 @@ def plotting(fig, atmosphere, time):
     regridded_u = np.transpose(regridded_u)
 
     regridded_v = griddata(
-        atmosphere.boundary_locations, atmosphere.winds[1][0],
+        atmosphere.boundary_locations, atmosphere.winds[1][plot_index],
         (GRID_LATS, GRID_LONS),
         method='linear',
         fill_value=0.0
         )
     regridded_v = np.transpose(regridded_v)
 
-    # plt.contourf(grid_longitudes, grid_latitudes,
-                 # atmosphere.temperature_interp[0](test_list).reshape(len(grid_latitudes), len(grid_longitudes))
-                 # )
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.flux_interp[0](test_list).reshape(len(grid_latitudes), len(grid_longitudes))
+                 atmosphere.temperature_interp[plot_index](test_list).reshape(len(grid_latitudes), len(grid_longitudes))
                  )
+    # plt.contourf(grid_longitudes, grid_latitudes,
+                 # atmosphere.flux_interp[0](test_list).reshape(len(grid_latitudes), len(grid_longitudes))
+                 # )
     plt.quiver(grid_longitudes, grid_latitudes,
                regridded_u, regridded_v,
                )

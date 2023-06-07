@@ -1,13 +1,12 @@
 import math
 from claude_plotting import plotting, advection_diagnostic_plotting, polar_diagnostic_plotting
 from claude_constants import *
-from scipy.interpolate import CloughTocher2DInterpolator
 
 
 def run(sun_lon: float, time: float, atmosphere, fig):
 
     for pixel in atmosphere.pixels:
-        pixel.update_temp(sun_lon)
+        pixel.update_temp(np.array(atmosphere.pressure_levels), sun_lon)
 
     atmosphere.pixels[92].tracer[0] = 10.0
 
@@ -17,7 +16,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         boundary.update_wind(atmosphere)
 
     for pixel in atmosphere.pixels:
-        pixel.calculate_advection("air_temp")   # 'air_temp'
+        pixel.calculate_advection("air_temp")   # 'tracer'
 
     atmosphere.fetch_winds()
     atmosphere.fetch_flux()

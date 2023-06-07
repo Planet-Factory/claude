@@ -83,7 +83,7 @@ class Boundary:
 
 class Pixel:
 
-    def __init__(self, lat: float, lon: float, levels: int):
+    def __init__(self, lat: float, lon: float, init_temps: list, levels: list):
         self.latitude = lat                                                 # latitude of pixel centre (radians)
         self.longitude = lon                                                # longitude of pixel centre (radians)
         self.boundaries = []                                                # list of boundaries to this pixel
@@ -91,16 +91,30 @@ class Pixel:
 
         self.x, self.y, self.z = polar_to_cartesian([self.latitude, self.longitude])
 
+        self.air_temp = init_temps                                          # average temperature of air above pixel
+        self.air_temp = [x+20*math.sin(self.latitude) for x in self.air_temp]
         self.ground_temp = 270 + 20 * math.sin(self.latitude)               # average temperature of pixel (Kelvin)
-        self.air_temp = [270 + 10 * math.sin(self.latitude)] * levels       # average temperature of air above pixel
-        self.wind_w = [0.0] * levels                                        # up-down velocity in pixel centre (metres per second)
+        self.wind_w = [0.0] * len(levels)                                   # up-down velocity in pixel centre (metres per second)
+
+        levels = np.array(levels)
+
+        fl = 0.1
+        self.optical_depth = 4.0*(fl*(levels/levels[0]) + (1-fl)*(levels/levels[0])**4)
+        # NB see update_temp() for paper reference for the form of this
+        # basically the linear term fl is to improve representation of the
+        # stratosphere, which may become unnecessary with the addition of SW
+        # heating above a certain level
+
+        self.upward_radiation = np.zeros(len(levels))
+        self.downward_radiation = np.zeros(len(levels))
+        self.heating = np.zeros(len(levels))
 
         self.ground_heat_capacity = 1E5                                     # unit heat capacity of material (Joules per kilo per Kelvin)
         self.air_heat_capacity = 1E4                                        # unit heat capacity of material (Joules per kilo per Kelvin)
         self.albedo = 0.3                                                   # how reflective the ground in this pixel is (0-1)
 
-        self.flux = np.zeros(levels)                                        # magnitude of thermal flux into pixel (Kelvin per second)
-        self.tracer = np.zeros(levels)                                      # value of abstract tracer in pixel
+        self.flux = np.zeros(len(levels))                                   # magnitude of thermal flux into pixel (Kelvin per second)
+        self.tracer = np.zeros(len(levels))                                 # value of abstract tracer in pixel
 
         self.is_polar = False                                               # does the pixel contain a pole of the planet?
 
@@ -109,20 +123,55 @@ class Pixel:
     def __str__(self):
         return "Pixel " + str(self.name)
 
-    def update_temp(self, sun_lon: float):
+    def update_temp(self, pressure_levels, sun_lon: float):
+
+        # NB the grey radiation model here is based on Frierson, Held, and
+        # Zurita-Gotor, J. of the Atmos. Sci. (2006), with some modifications
+        # https://www.gfdl.noaa.gov/bibliography/related_files/dmwf0601.pdf
+
+        nlevels = len(pressure_levels)
+
+        # calculate LW upward radiation starting with thermal radiation from
+        # the surface, then add contibutions from successive layers
+        self.upward_radiation[0] = STEFAN_BOLTZMANN*(self.ground_temp**4)
+        for k in np.arange(1, nlevels):
+            self.upward_radiation[k] = self.upward_radiation[k-1] + (self.upward_radiation[k-1] - (STEFAN_BOLTZMANN*(self.air_temp[k-1]**4)))*(self.optical_depth[k] - self.optical_depth[k-1])
+
+        # calculate LW downward radiation, starting with thermal radiation
+        # from top layer, then add contributions from successive layers,
+        # working down through the atmosphere
+        # NB downward radiation is defined as 0 at top-of-atmosphere
+        # (incoming radiation is shortwave)
+        for k in np.arange(0, nlevels-1)[::-1]:
+            self.downward_radiation[k] = (self.downward_radiation[k+1] - STEFAN_BOLTZMANN*(self.air_temp[k]**4)*(self.optical_depth[k+1]-self.optical_depth[k]))/(1 + self.optical_depth[k] - self.optical_depth[k+1])
+
+        # take vertical gradient of the net LW flux
+        z_gradient = np.gradient(self.upward_radiation - self.downward_radiation, pressure_levels)
+
+        # insolation (also used for stratospheric heating)
+        solar = LUMINOSITY * max(0, math.sin(self.latitude)) * max(0, math.sin(self.longitude - sun_lon))
+
+        # calculate heating effect of net flux (I'm sure there's a way to do
+        # this without a for loop, I'm just a big dumb)
+        for k in np.arange(nlevels):
+            self.heating[k] = -287.0 * self.air_temp[k] * z_gradient[k] / (1000.0 * pressure_levels[k])
+
+            # approximate SW heating of ozone
+            # if pressure_levels[k] < 400*100:
+            #   heating[k] += solar*math.sin(self.latitude)*100/(1000.0*DAY*pressure_levels[k])
+            #   need to double check magnitude here
+
+        # apply heating to air and to the ground
+        self.air_temp += self.heating * DT
         self.ground_temp += DT * (
-            LUMINOSITY * (1 - self.albedo) *               # energy in from sun
-            max(0, math.sin(self.latitude)) *              # geometry of sphere
-            max(0, math.sin(self.longitude - sun_lon))     # geometry of sphere
-            + STEFAN_BOLTZMANN * 0.5 * (self.air_temp[0]**4)  # energy in from atmospheric blackbody radiation
-            - STEFAN_BOLTZMANN * (self.ground_temp**4)     # energy out from blackbody radiation
+            (1-self.albedo)*solar +
+            self.downward_radiation[0] - self.upward_radiation[0]
             ) / self.ground_heat_capacity
 
-        for k in range(len(self.air_temp)):
-            self.air_temp[k] += DT * (
-                STEFAN_BOLTZMANN * 0.75 * (self.ground_temp**4)
-                - STEFAN_BOLTZMANN * (self.air_temp[k]**4)
-                ) / self.air_heat_capacity
+        # reset the arrays for the next timestep
+        self.upward_radiation *= 0
+        self.downward_radiation *= 0
+        self.heating *= 0
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
@@ -227,6 +276,7 @@ class Atmosphere:
             self.air_temperature[k] = [pixel.air_temp[k] for pixel in self.pixels]
             self.temperature_interp[k] = RBFInterpolator(
                 y=self.cartesian_coords, d=self.air_temperature[k], kernel='linear')
+        print('Temp range in top layer:', round(max(self.air_temperature[-1]), 1), '-', round(min(self.air_temperature[-1]), 1), 'K')
 
     def fetch_tracer(self):
         for k in range(self.n_levels):
@@ -259,6 +309,25 @@ def build_atmosphere(n_points: int) -> list:
 
     atmosphere = Atmosphere()
 
+    # read temperature in from standard atmosphere,
+    # initialise air temperatures by interpolation
+
+    f = open("standard_atmosphere.txt", "r")
+    standard_temp = []
+    standard_pressure = []
+    for x in f:
+        h, t, r, p = x.split()
+        standard_temp.append(float(t))
+        standard_pressure.append(float(p))
+    f.close()
+
+    # this is the initial temperature profile
+    temp_profile = np.interp(
+        x=atmosphere.pressure_levels[::-1],
+        xp=standard_pressure[::-1],
+        fp=standard_temp[::-1]
+        )[::-1]
+
     # construct fibonacci sphere of points, record lats and lons for plotting
     points_list = fibonacci(n_points)
     longitudes = []
@@ -270,7 +339,7 @@ def build_atmosphere(n_points: int) -> list:
     # add each fibonacci point to the atmosphere object
     i = 0
     for point in points_list:
-        atmosphere.add_pixel(Pixel(point[1], point[0], atmosphere.n_levels), i)
+        atmosphere.add_pixel(Pixel(point[1], point[0], np.copy(temp_profile), atmosphere.pressure_levels), i)
         i += 1
 
     # create voronoi pattern around pixel points to calculate boundaries
