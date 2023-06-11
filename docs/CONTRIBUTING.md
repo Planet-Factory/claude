@@ -190,7 +190,7 @@ In addition to PEP8 styling, please note the following guidelines:
 
   - Single letter variable names are avoided. Sure, the equation you're implementing may use a symbol to represent a variable, but it is recommended to write the full name in code.
   - You expand acronyms. Again, this allows code to be more efficiently read, preventing the searching up of some arbitrary acronym.
-  - You provide a citation and link to a paper anytime you use an equation (or set of equations), other than fundamental laws of thermodynamics or a primitive equation.
+  - You provide a citation and link to a paper anytime you use an equation (or set of equations), other than fundamental laws of thermodynamics or a primitive equation. Citations should follow the conventions laid out [here](https://numpydoc.readthedocs.io/en/latest/format.html#references), and included in the docstring of the relevant function.
   - You follow the [Python Naming Conventions](https://pep8.org/#prescriptive-naming-conventions). `variable_names` and `function_names` should be `lower_case`, `CONSTANTS` in `UPPERCASE`, `ClassNames` should be `CamelCase`, etc.
 
 - We encourage the use of formatted string literals and Python [f-strings](https://realpython.com/python-f-strings/#f-strings-a-new-and-improved-way-to-format-strings-in-python) where they make the code easier to read.
