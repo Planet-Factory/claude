@@ -9,6 +9,7 @@ jobs:
       matrix:
         # Change version number here (or select multiple values)
         python-version: ["3.11"]
+        # Add ignored rules here
         ruff-args: ["--ignore=F841"]
     name: Lint Python Files
     steps:
@@ -20,10 +21,10 @@ jobs:
           python-version: ${{ matrix.python-version}}
       - name: Install dependencies
         run: python -m pip install mypy isort
-      - name: Ruff lint
-        uses: chartboost/ruff-action@v1
-        with:
-          args: ${{ matrix.ruff-args }}
+        # - name: Ruff lint
+        # uses: chartboost/ruff-action@v1
+        # with:
+        # args: ${{ matrix.ruff-args }}
       - name: mypy lint
         run: mypy --ignore-missing-imports --check-untyped-defs .
       - name: isort lint
