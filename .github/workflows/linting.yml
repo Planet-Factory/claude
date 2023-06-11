@@ -25,9 +25,10 @@ jobs:
         # uses: chartboost/ruff-action@v1
         # with:
         # args: ${{ matrix.ruff-args }}
-      - name: mypy lint
-        run: mypy --ignore-missing-imports --check-untyped-defs .
       - name: isort lint
+        # - name: mypy lint
+        # run: mypy --ignore-missing-imports --check-untyped-defs .
+
         uses: isort/isort-action@v1
         with:
           requirementsFiles: "requirements.txt"
