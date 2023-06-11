@@ -1,15 +1,29 @@
+name: Lint Python Files
 on: [push, pull_request]
+permissions:
+  contents: write
 jobs:
   python-lint:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Change version number here (or select multiple values)
+        python-version: ["3.11"]
     name: Lint Python Files
     steps:
-      - name: Checkout Source Repo
+      - name: Checkout repository
         uses: actions/checkout@v3
-      - name: Linting
-        uses: alexanderdamiani/pylinter@v1.4.0
+      - name: Set up Python
+        uses: actions/setup-python@v3
         with:
-          python-root: "."
-          flake8-flags: "--count --show-source --statistics --ignore=F401,F405"
-          mypy-flags: "--ignore-missing-imports --check-untyped-defs"
-          fail-on-isort: true
+          python-version: ${{ matrix.python-version}}
+      - name: Install dependencies
+        run: python -m pip install mypy isort
+      - name: Ruff lint
+        uses: chartboost/ruff-action@v1
+      - name: mypy lint
+        run: mypy --ignore-missing-imports --check-untyped-defs .
+      - name: isort lint
+        uses: isort/isort-action@v1
+        with:
+          requirementsFiles: "requirements.txt"
