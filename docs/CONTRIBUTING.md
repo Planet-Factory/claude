@@ -41,7 +41,7 @@ If you then still feel the need to ask a question and need clarification, we rec
 
 We will then take care of the issue as soon as possible.
 
-## I Want To Contribute
+## I Want To Contribute!
 
 > ### Legal Notice
 >
@@ -54,7 +54,7 @@ We will then take care of the issue as soon as possible.
 A good bug report shouldn't leave others needing to chase you up for more information. Therefore, we ask you to investigate carefully, collect information and describe the issue in detail in your report. Please complete the following steps in advance to help us fix any potential bug as fast as possible.
 
 - Make sure that you are using the latest version.
-- Determine if your bug is really a bug and not an error on your side e.g. using incompatible environment components/versions (Make sure that you have read the [documentation](). If you are looking for support, you might want to check [this section](#i-have-a-question)).
+- Determine if your bug is really a bug and not an error on your side e.g. using incompatible environment components/versions (Make sure that you have read the [documentation](). If you are looking for support, you might want to check [this section](#i-have-a-question), or check out the planet factory [discord channel](https://discord.com/channels/412010011825405972/724548486799949884)).
 - To see if other users have experienced (and potentially already solved) the same issue you are having, check if there is not already a bug report existing for your bug or error in the [bug tracker](https://github.com/Planet-Factory/claude/issues?q=label%3Abug).
 - Also make sure to search the internet (including Stack Overflow) to see if users outside the GitHub community have discussed the issue.
 - Collect information about the bug:
@@ -74,8 +74,6 @@ We use GitHub issues to track bugs and errors. If you run into an issue with the
 - Explain the behavior you would expect and the actual behavior.
 - Please provide as much context as possible and describe the _reproduction steps_ that someone else can follow to recreate the issue on their own. This usually includes your code. For good bug reports you should isolate the problem and create a reduced test case.
 - Provide the information you collected in the previous section.
-
-<!-- TODO: ISSUE TEMPATE -->
 
 Once it's filed:
 
@@ -103,10 +101,8 @@ Enhancement suggestions are tracked as [GitHub issues](https://github.com/Planet
 - Use a **clear and descriptive title** for the issue to identify the suggestion.
 - Provide a **step-by-step description of the suggested enhancement** in as many details as possible.
 - **Describe the current behavior** and **explain which behavior you expected to see instead** and why. At this point you can also tell which alternatives do not work for you.
-- You may want to **include screenshots and animated GIFs** which help you demonstrate the steps or point out the part which the suggestion is related to. You can use [this tool](https://www.cockos.com/licecap/) to record GIFs on macOS and Windows, and [this tool](https://github.com/colinkeenan/silentcast) or [this tool](https://github.com/GNOME/byzanz) on Linux. <!-- this should only be included if the project has a GUI -->
+- You may want to **include screenshots and animated GIFs** which help you demonstrate the steps or point out the part which the suggestion is related to. You can use [this tool](https://www.cockos.com/licecap/) to record GIFs on macOS and Windows, and [this tool](https://github.com/colinkeenan/silentcast) or [this tool](https://github.com/GNOME/byzanz) on Linux (NOTE: the Wayland display server makes screen-recording more difficult due to security policies, so you may have to find another tool).
 - **Explain why this enhancement would be useful** to most CLAuDE users. You may also want to point out the other projects that solved it better and which could serve as inspiration.
-
-<!-- TODO: ISSUE TEMPLATES -->
 
 ## Your First Code Contribution
 
@@ -164,13 +160,12 @@ Now install the required dependencies by running the command:
 
 To begin the process of merging your changes into the existing codebase, you will need to create a [Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests). This allows discussion and validation of your changes to occur, and potentially add follow-up commits.
 
-You can create a Pull Request either through GitHub.com or through the GitHub [CLI](https://cli.github.com). If this PR is linked to any issues, and might close that issue when merged, then make sure to link those Issues in the body of your Pull Request.
+You can create a Pull Request either through GitHub.com or through the GitHub [CLI](https://cli.github.com). If this PR is linked to any issues, and might close that issue when merged, then make sure to link those Issues in the body of your Pull Request. Please follow the structure laid out in the [Pull Request Template](/PULL_REQUEST_TEMPLATE.md) when creating a Pull Request to ensure that all the required information is there for review.
 
-### Improving The Documentation
+<!-- ### Improving The Documentation -->
 
 <!-- TODO
 Updating, improving and correcting the documentation
-
 -->
 
 ## Style guides
@@ -202,7 +197,7 @@ In addition to PEP8 styling, please note the following guidelines:
       return a + b
   ```
 
-  Instructions on how to install mypy can be found [here](https://github.com/python/mypy). Please use the command `mypy --ignore-missing-imports .` to test all files, or `mypy --ignore-missing-imports path/to/file.py` to test a specific file.
+  Instructions on how to install mypy can be found [here](https://github.com/python/mypy). Please use the command `mypy --ignore-missing-imports --check-untyped-defs .` to test all files, or `mypy --ignore-missing-imports --check-untyped-defs path/to/file.py` to test a specific file.
 
 - Docstrings should be used when introducing a new function or class. If you used a Wikipedia Article, and academic journal, or some other source, a persistent URL to that source should be added to the docstring. Trivial comments should not be used, only provide a comment when you think that more clarification might be needed for someone who doesn't understand the concept as well.
 
