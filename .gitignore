@@ -1,5 +1,21 @@
 # Ignore python build artifacts
 *.py[codx]
-
-# Ignore pycache
+#
+# # Ignore pycache
 __pycache__/
+#
+# # Ignore environment files
+.venv
+venv/
+env/
+.env
+
+# mypy artifacts
+.mypy_cache/
+
+# Various IDE / extraneous folders
+.DS_Store
+.idea
+.vscode/
+.vs/
+
