@@ -28,7 +28,7 @@ Amazing! All contributions are welcome, but please check out the [Contribution G
 **Discord**
 
 If you wish to discuss CLAuDE and other things related to climate and atmospheric dynamics, feel free
-to join the [Dr. Simon Clark Discord Server](https://discord.gg/SZu6e2F). This channel is a great way for you to ask questions and get help!
+to join the [Dr. Simon Clark Discord Server](https://discord.gg/SZu6e2F), and visit [#planet-factory](https://discord.com/channels/412010011825405972/724548486799949884). This channel is a great way for you to ask questions and get help!
 
 **YouTube**
 
