@@ -1,0 +1,15 @@
+on: [push, pull_request]
+jobs:
+  python-lint:
+    runs-on: ubuntu-latest
+    name: Lint Python Files
+    steps:
+      - name: Checkout Source Repo
+        uses: actions/checkout@v3
+      - name: Linting
+        uses: alexanderdamiani/pylinter@v1.4.0
+        with:
+          python-root: "."
+          flake8-flags: "--count --show-source --statistics --ignore=F401,F405"
+          mypy-flags: "--ignore-missing-imports --check-untyped-defs"
+          fail-on-isort: true
