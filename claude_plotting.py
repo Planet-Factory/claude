@@ -25,7 +25,7 @@ test_list = polar_to_cartesian(cartesian_grid)
 
 def plotting(fig, atmosphere, time):
     ''' use this within the simulation run() loop'''
-
+    plt.figure(num="CLAuDE")
     plt.cla()
 
     regridded_u = griddata(
@@ -73,7 +73,6 @@ def plotting(fig, atmosphere, time):
     # plt.scatter(GRID_LONS, GRID_LATS, s=0.2, color='green')
     ###
 
-    fig.canvas.set_window_title('CLAuDE')
     plt.xlabel('Longitude')
     plt.ylabel('Latitude')
     plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
@@ -94,7 +93,7 @@ def polar_diagnostic_plotting(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure()
+    fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)
@@ -144,7 +143,7 @@ def polar_diagnostic_plotting(atmosphere):
 
 def advection_diagnostic_plotting(fig, atmosphere):
     ''' use this within the simulation run() loop'''
-
+    plt.figure(num="CLAuDE")
     plt.cla()
 
     chosen_pixel = atmosphere.pixels[92]
@@ -195,7 +194,6 @@ def advection_diagnostic_plotting(fig, atmosphere):
         else:
             plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.03, 'in')
 
-    fig.canvas.set_window_title('CLAuDE')
     plt.gca().axis('equal')
     plt.xlabel('Longitude')
     plt.ylabel('Latitude')
@@ -204,8 +202,7 @@ def advection_diagnostic_plotting(fig, atmosphere):
 
 def plotting_init(atmosphere):
 
-    fig = plt.figure()
-    fig.canvas.set_window_title('CLAuDE')
+    fig = plt.figure(num="CLAuDE")
     fig.set_size_inches((7, 5))
 
     plt.ion()
@@ -234,7 +231,7 @@ def visualise_pixels(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure()
+    fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)
