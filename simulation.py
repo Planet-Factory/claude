@@ -1,6 +1,9 @@
 import math
-from claude_plotting import plotting, advection_diagnostic_plotting, polar_diagnostic_plotting
-from claude_constants import *
+
+import numpy as np
+
+from claude_constants import DAY, DT
+from claude_plotting import plotting
 
 
 def run(sun_lon: float, time: float, atmosphere, fig):
