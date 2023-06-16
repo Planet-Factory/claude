@@ -25,7 +25,7 @@ test_list = polar_to_cartesian(cartesian_grid)
 
 def plotting(fig, atmosphere, time):
     ''' use this within the simulation run() loop'''
-
+    plt.figure(num="CLAuDE")
     plt.cla()
 
     plot_index = 0
@@ -157,7 +157,7 @@ def polar_diagnostic_plotting(atmosphere):
 
 def advection_diagnostic_plotting(fig, atmosphere):
     ''' use this within the simulation run() loop'''
-
+    plt.figure(num="CLAuDE")
     plt.cla()
 
     chosen_pixel = atmosphere.pixels[92]

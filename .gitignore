@@ -3,3 +3,6 @@
 
 # Ignore pycache
 __pycache__/
+
+# JetBrains IDE Stuff
+.idea/
