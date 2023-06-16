@@ -105,7 +105,7 @@ class Boundary:
 class Pixel:
 
     def __init__(self, lat: float, lon: float,
-                 init_temps: NDArray, levels: list
+                 init_temps: NDArray, levels: NDArray
                  ):
         # latitude of pixel centre (radians)
         self.latitude = lat
@@ -127,14 +127,14 @@ class Pixel:
         # up-down velocity in pixel centre (ms^-1)
         self.wind_w = [0.0] * len(levels)
 
-        self.levels = np.array(levels)
+        levels = np.array(levels)
 
         fl = 0.0
         self.optical_depth = \
             (6.0 - 4.5 * math.cos(self.latitude)**2) \
             * (
-                (fl * (self.levels / self.levels[0]))
-                + (1-fl) * (self.levels / self.levels[0])**4
+                (fl * (levels / levels[0]))
+                + (1-fl) * (levels / levels[0])**4
             )
 
         # NB see update_temp() for paper reference for the form of this
@@ -143,11 +143,11 @@ class Pixel:
         # heating above a certain level
 
         # upwelling long wavelength radiation (W)
-        self.upward_radiation = np.zeros(len(self.levels))
+        self.upward_radiation = np.zeros(len(levels))
         # downwelling long wavelength radiation (W)
-        self.downward_radiation = np.zeros(len(self.levels))
+        self.downward_radiation = np.zeros(len(levels))
         # heating effect of long wavelength radiation (K / s)
-        self.heating = np.zeros(len(self.levels))
+        self.heating = np.zeros(len(levels))
 
         # unit heat capacity of material (Joules per kilo per Kelvin)
         self.ground_heat_capacity = 1E5
@@ -157,9 +157,9 @@ class Pixel:
         self.albedo = 0.3
 
         # magnitude of thermal flux into pixel (Kelvin per second)
-        self.flux = np.zeros(len(self.levels))
+        self.flux = np.zeros(len(levels))
         # value of abstract tracer in pixel
-        self.tracer = np.zeros(len(self.levels))
+        self.tracer = np.zeros(len(levels))
 
         # does the pixel contain a pole of the planet?
         self.is_polar = False
@@ -421,7 +421,7 @@ def build_atmosphere(n_points: int) -> Atmosphere:
     i = 0
     for point in points_list:
         atmosphere.add_pixel(Pixel(point[1], point[0], np.copy(
-            temp_profile), atmosphere.pressure_levels), i)
+            temp_profile), np.array(atmosphere.pressure_levels)), i)
         i += 1
 
     # create voronoi pattern around pixel points to calculate boundaries
@@ -595,8 +595,6 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
             sep_mag = math.sqrt(lon_diff**2 + lat_diff**2)
             sep_mag /= boundary.length
-
-            print(lon_diff, sep_mag)
 
             if boundary.relative_pos[0][0] == -1:
                 boundary.relative_pos[0][0] = pixel.name
