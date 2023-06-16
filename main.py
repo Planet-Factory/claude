@@ -1,8 +1,7 @@
 import construct_atmosphere as cs
 import simulation as simulation
-from claude_constants import *
-from claude_plotting import *
-
+from claude_constants import DAY
+from claude_plotting import plotting_init
 
 # initialise atmosphere, create points at initial temperatures
 atmosphere = cs.build_atmosphere(150)

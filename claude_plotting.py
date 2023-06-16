@@ -1,10 +1,10 @@
 import matplotlib.pyplot as plt
-from common_functions import polar_to_cartesian, cartesian_to_polar
-from scipy.spatial import SphericalVoronoi, geometric_slerp
-from scipy.interpolate import griddata
 import numpy as np
-from claude_constants import *
+from scipy.interpolate import griddata
+from scipy.spatial import SphericalVoronoi, geometric_slerp
 
+from claude_constants import DAY
+from common_functions import polar_to_cartesian
 
 # how many points to plot pole-to-pole,
 # plot twice this many across all longitudes
@@ -25,7 +25,7 @@ test_list = polar_to_cartesian(cartesian_grid)
 
 def plotting(fig, atmosphere, time):
     ''' use this within the simulation run() loop'''
-
+    plt.figure(num="CLAuDE")
     plt.cla()
 
     plot_index = 0
@@ -35,7 +35,7 @@ def plotting(fig, atmosphere, time):
         (GRID_LATS, GRID_LONS),
         method='linear',
         fill_value=0.0
-        )
+    )
     regridded_u = np.transpose(regridded_u)
 
     regridded_v = griddata(
@@ -43,39 +43,50 @@ def plotting(fig, atmosphere, time):
         (GRID_LATS, GRID_LONS),
         method='linear',
         fill_value=0.0
-        )
+    )
     regridded_v = np.transpose(regridded_v)
 
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.temperature_interp[plot_index](test_list).reshape(len(grid_latitudes), len(grid_longitudes))
+                 atmosphere.temperature_interp[plot_index](test_list).reshape(
+                     len(grid_latitudes), len(grid_longitudes))
                  )
+
     # plt.contourf(grid_longitudes, grid_latitudes,
-                 # atmosphere.flux_interp[0](test_list).reshape(len(grid_latitudes), len(grid_longitudes))
-                 # )
+    #              atmosphere.flux_interp[0](test_list).reshape(
+    #                  len(grid_latitudes), len(grid_longitudes))
+    #              )
+
     plt.quiver(grid_longitudes, grid_latitudes,
                regridded_u, regridded_v,
                )
 
-    ### option to display pixels and boundaries that go over the pole
+    # option to display pixels and boundaries that go over the pole
     # for pixel in atmosphere.pixels:
     #     if pixel.is_polar:
     #         plt.scatter(pixel.longitude, pixel.latitude, color='red')
     #         for boundary in pixel.boundaries:
     #             if boundary.is_polar:
-    #                 plt.scatter(boundary.longitude, boundary.latitude, color='green')
+    #                 plt.scatter(boundary.longitude,
+    #                             boundary.latitude, color='green')
     #             else:
-    #                 plt.scatter(boundary.longitude, boundary.latitude, color='green', s=0.25)
+    #                 plt.scatter(boundary.longitude,
+    #                             boundary.latitude, color='green', s=0.25)
     #     if not pixel.is_polar:
-    #         plt.scatter(pixel.longitude, pixel.latitude, color='black', s=0.2)
+    #         plt.scatter(
+    #             pixel.longitude, pixel.latitude,
+    #             color='black', s=0.2
+    #         )
     ###
 
-    ### option to display where boundary/velocity points and resample points are located ###
-    # plt.scatter(atmosphere.boundary_longitudes, atmosphere.boundary_latitudes, s=0.1, color='black')
-    # plt.scatter(atmosphere.longitudes, atmosphere.latitudes, s=0.8, color='blue')
+    # option to display where boundary/velocity points
+    # and resample points are located
+    # plt.scatter(atmosphere.boundary_longitudes,
+    #             atmosphere.boundary_latitudes, s=0.1, color='black')
+    # plt.scatter(atmosphere.longitudes,
+    #             atmosphere.latitudes, s=0.8, color='blue')
     # plt.scatter(GRID_LONS, GRID_LATS, s=0.2, color='green')
     ###
 
-    fig.canvas.set_window_title('CLAuDE')
     plt.xlabel('Longitude')
     plt.ylabel('Latitude')
     plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
@@ -96,7 +107,7 @@ def polar_diagnostic_plotting(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure()
+    fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)
@@ -140,18 +151,19 @@ def polar_diagnostic_plotting(atmosphere):
     fig.set_size_inches(8, 8)
     plt.suptitle(
         'blue = polar pixel locations, red = boundary midpoints, green = polar boundary'
-        )
+    )
     plt.show()
 
 
 def advection_diagnostic_plotting(fig, atmosphere):
     ''' use this within the simulation run() loop'''
-
+    plt.figure(num="CLAuDE")
     plt.cla()
 
     chosen_pixel = atmosphere.pixels[92]
     plt.scatter(chosen_pixel.longitude, chosen_pixel.latitude, color='red')
-    plt.text(chosen_pixel.longitude+0.01, chosen_pixel.latitude+0.01, str(chosen_pixel.flux))
+    plt.text(chosen_pixel.longitude+0.01,
+             chosen_pixel.latitude+0.01, str(chosen_pixel.flux))
 
     for boundary in chosen_pixel.boundaries:
 
@@ -182,22 +194,26 @@ def advection_diagnostic_plotting(fig, atmosphere):
             rp = boundary.relative_pos[1][1:]
 
         plt.scatter(boundary.longitude+pad, boundary.latitude, color='blue')
-        plt.text(boundary.longitude+0.05+pad, boundary.latitude-0.01, str(round(lon_diff, 2))+', '+str(round(lat_diff, 2)))
-        plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.01, str(round(rp[0], 2))+', '+str(round(rp[1], 2)))
-        plt.quiver(boundary.longitude+pad, boundary.latitude, boundary.wind_u, boundary.wind_v)
+        plt.text(boundary.longitude+0.05+pad, boundary.latitude-0.01,
+                 str(round(lon_diff, 2))+', '+str(round(lat_diff, 2)))
+        plt.text(boundary.longitude+0.01+pad, boundary.latitude +
+                 0.01, str(round(rp[0], 2))+', '+str(round(rp[1], 2)))
+        plt.quiver(boundary.longitude+pad, boundary.latitude,
+                   boundary.wind_u, boundary.wind_v)
 
         contribution = np.dot(
             [boundary.wind_u, boundary.wind_v], rp
-            )
+        )
 
-        plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.05, str(round(contribution, 2)))
+        plt.text(boundary.longitude+0.01+pad, boundary.latitude +
+                 0.05, str(round(contribution, 2)))
 
         if contribution > 0:
-            plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.03, 'out')
+            plt.text(boundary.longitude+0.01+pad,
+                     boundary.latitude+0.03, 'out')
         else:
             plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.03, 'in')
 
-    fig.canvas.set_window_title('CLAuDE')
     plt.gca().axis('equal')
     plt.xlabel('Longitude')
     plt.ylabel('Latitude')
@@ -206,8 +222,7 @@ def advection_diagnostic_plotting(fig, atmosphere):
 
 def plotting_init(atmosphere):
 
-    fig = plt.figure()
-    fig.canvas.set_window_title('CLAuDE')
+    fig = plt.figure(num="CLAuDE")
     fig.set_size_inches((7, 5))
 
     plt.ion()
@@ -236,7 +251,7 @@ def visualise_pixels(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure()
+    fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)
@@ -267,7 +282,7 @@ def visualise_pixels(atmosphere):
                 ax.plot(result[..., 0],
                         result[..., 1],
                         result[..., 2],
-                        c=f'k')
+                        c='k')
 
     # plot the midpoint of each boundary
     for boundary in atmosphere.boundaries:
@@ -286,6 +301,6 @@ def visualise_pixels(atmosphere):
     plt.suptitle(
         'blue = data locations, black = boundary midpoints'
         # 'blue = pixel locations, green = voronoi vertices, black = midpoints'
-        )
+    )
 
     plt.show()
