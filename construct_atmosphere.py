@@ -298,8 +298,6 @@ class Atmosphere:
         self.pressure_levels = [i * 100. for i in self.pressure_levels]
         self.n_levels = len(self.pressure_levels)
 
-        print(self.n_levels)
-
         # list of boundaries between pixels (contain velocity data) (ms^-1)
         self.boundaries: list[Boundary] = []
         # list of locations of those boundaries (latitude, longitude)
