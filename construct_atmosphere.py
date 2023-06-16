@@ -550,8 +550,8 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                         boundary.longitude -= 2*math.pi
 
                     # see if new location is closer to pixel
-                    new_test = (boundary.longitude - pixel.longitude)**2
-                    + (boundary.latitude - pixel.latitude)**2
+                    new_test = (boundary.longitude - pixel.longitude)**2 \
+                        + (boundary.latitude - pixel.latitude)**2
                     if new_test < avg_sep_sq[i]:
 
                         # this boundary goes over the pole, so
