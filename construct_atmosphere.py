@@ -98,16 +98,16 @@ class Pixel:
 
         levels = np.array(levels)
 
-        fl = 0.1
-        self.optical_depth = 4.0*(fl*(levels/levels[0]) + (1-fl)*(levels/levels[0])**4)
+        fl = 0.0
+        self.optical_depth = (6.0 + (1.5 - 6.0)*math.cos(self.latitude)**2)*(fl*(levels/levels[0]) + (1-fl)*(levels/levels[0])**4)
         # NB see update_temp() for paper reference for the form of this
         # basically the linear term fl is to improve representation of the
         # stratosphere, which may become unnecessary with the addition of SW
         # heating above a certain level
 
-        self.upward_radiation = np.zeros(len(levels))
-        self.downward_radiation = np.zeros(len(levels))
-        self.heating = np.zeros(len(levels))
+        self.upward_radiation = np.zeros(len(levels))                       # upwelling long wavelength radiation (W)
+        self.downward_radiation = np.zeros(len(levels))                     # downwelling long wavelength radiation (W)
+        self.heating = np.zeros(len(levels))                                # heating effect of long wavelength radiation (K / s)
 
         self.ground_heat_capacity = 1E5                                     # unit heat capacity of material (Joules per kilo per Kelvin)
         self.air_heat_capacity = 1E4                                        # unit heat capacity of material (Joules per kilo per Kelvin)
@@ -135,7 +135,7 @@ class Pixel:
         # the surface, then add contibutions from successive layers
         self.upward_radiation[0] = STEFAN_BOLTZMANN*(self.ground_temp**4)
         for k in np.arange(1, nlevels):
-            self.upward_radiation[k] = self.upward_radiation[k-1] + (self.upward_radiation[k-1] - (STEFAN_BOLTZMANN*(self.air_temp[k-1]**4)))*(self.optical_depth[k] - self.optical_depth[k-1])
+            self.upward_radiation[k] = (self.upward_radiation[k-1] + (self.optical_depth[k]-self.optical_depth[k-1])*(STEFAN_BOLTZMANN*(self.air_temp[k]**4)))/(1 + self.optical_depth[k-1] - self.optical_depth[k])
 
         # calculate LW downward radiation, starting with thermal radiation
         # from top layer, then add contributions from successive layers,
@@ -143,7 +143,7 @@ class Pixel:
         # NB downward radiation is defined as 0 at top-of-atmosphere
         # (incoming radiation is shortwave)
         for k in np.arange(0, nlevels-1)[::-1]:
-            self.downward_radiation[k] = (self.downward_radiation[k+1] - STEFAN_BOLTZMANN*(self.air_temp[k]**4)*(self.optical_depth[k+1]-self.optical_depth[k]))/(1 + self.optical_depth[k] - self.optical_depth[k+1])
+            self.downward_radiation[k] = (self.downward_radiation[k+1] - (self.optical_depth[k+1]-self.optical_depth[k])*STEFAN_BOLTZMANN*(self.air_temp[k]**4))/(1 + self.optical_depth[k] - self.optical_depth[k+1])
 
         # take vertical gradient of the net LW flux
         z_gradient = np.gradient(self.upward_radiation - self.downward_radiation, pressure_levels)
@@ -154,11 +154,11 @@ class Pixel:
         # calculate heating effect of net flux (I'm sure there's a way to do
         # this without a for loop, I'm just a big dumb)
         for k in np.arange(nlevels):
-            self.heating[k] = -287.0 * self.air_temp[k] * z_gradient[k] / (1000.0 * pressure_levels[k])
+            self.heating[k] = SPEC_GAS_CONST * self.air_temp[k] * z_gradient[k] / (SPEC_HC_DRY_AIR * pressure_levels[k])
 
             # approximate SW heating of ozone
             # if pressure_levels[k] < 400*100:
-            #   heating[k] += solar*math.sin(self.latitude)*100/(1000.0*DAY*pressure_levels[k])
+            #   heating[k] += solar/(10.0*DAY*pressure_levels[k])
             #   need to double check magnitude here
 
         # apply heating to air and to the ground
@@ -272,11 +272,11 @@ class Atmosphere:
         self.boundaries[-1].name = name
 
     def fetch_temps(self):
+        self.ground_temp = [pixel.ground_temp for pixel in self.pixels]
         for k in range(self.n_levels):
             self.air_temperature[k] = [pixel.air_temp[k] for pixel in self.pixels]
             self.temperature_interp[k] = RBFInterpolator(
                 y=self.cartesian_coords, d=self.air_temperature[k], kernel='linear')
-        print('Temp range in top layer:', round(max(self.air_temperature[-1]), 1), '-', round(min(self.air_temperature[-1]), 1), 'K')
 
     def fetch_tracer(self):
         for k in range(self.n_levels):

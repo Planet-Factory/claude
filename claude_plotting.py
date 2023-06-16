@@ -28,7 +28,7 @@ def plotting(fig, atmosphere, time):
 
     plt.cla()
 
-    plot_index = -1
+    plot_index = 0
 
     regridded_u = griddata(
         atmosphere.boundary_locations, atmosphere.winds[0][plot_index],
