@@ -1,5 +1,7 @@
 import math
-from claude_constants import *
+from typing import Tuple
+
+from claude_constants import PLANETARY_RADIUS
 
 
 def cartesian_to_polar(input_array: list):
@@ -12,7 +14,7 @@ def cartesian_to_polar(input_array: list):
     return (r, theta, lambd)
 
 
-def polar_to_cartesian(input_array: list):
+def polar_to_cartesian(input_array: list | Tuple):
     '''convert from spherical polar coordinates to 3D Cartesian'''
 
     if isinstance(input_array[0], (list, tuple)):
@@ -55,20 +57,21 @@ def great_circle(a, b, radius: float = PLANETARY_RADIUS):
 
     # Currently the Rest of the System exists in 0 <-> pi space,
     # but this only works in -pi/2 <-> pi/2 space
-    lat_a -= pi/2
-    lat_b -= pi/2
-    lon_a -= pi/2
-    lon_b -= pi/2
+    lat_a -= math.pi/2
+    lat_b -= math.pi/2
+    lon_a -= math.pi/2
+    lon_b -= math.pi/2
 
-    sin_lat_a, cos_lat_a = sin(lat_a), cos(lat_a)
-    sin_lat_b, cos_lat_b = sin(lat_b), cos(lat_b)
+    sin_lat_a, cos_lat_a = math.sin(lat_a), math.cos(lat_a)
+    sin_lat_b, cos_lat_b = math.sin(lat_b), math.cos(lat_b)
 
     delta_lon = b.longitude - a.longitude
-    cos_delta_lon, sin_delta_lon = cos(delta_lon), sin(delta_lon)
+    cos_delta_lon, sin_delta_lon = math.cos(delta_lon), math.sin(delta_lon)
 
-    d = atan2(sqrt((cos_lat_b * sin_delta_lon) ** 2 +
+    d = math.atan2(math.sqrt((cos_lat_b * sin_delta_lon) ** 2 +
                    (cos_lat_a * sin_lat_b -
                    sin_lat_a * cos_lat_b * cos_delta_lon) ** 2),
-              sin_lat_a * sin_lat_b + cos_lat_a * cos_lat_b * cos_delta_lon)
+                   sin_lat_a * sin_lat_b + cos_lat_a * cos_lat_b * cos_delta_lon
+                   )
 
     return radius * d

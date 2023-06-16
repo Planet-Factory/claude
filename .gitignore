@@ -12,10 +12,11 @@ env/
 
 # mypy artifacts
 .mypy_cache/
+.ruff_cache/
 
 # Various IDE / extraneous folders
 .DS_Store
-.idea
+.idea/
 .vscode/
 .vs/
 
