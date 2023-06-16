@@ -3,10 +3,11 @@
 # claude/claude_plotting.py: 1
 matplotlib==3.7.1
 # claude/claude_constants.py: 1
-# claude/claude_plotting.py: 5
-# claude/construct_atmosphere.py: 6
-# claude/fibonacci_spiral.py: 2
+# claude/claude_plotting.py: 2
+# claude/construct_atmosphere.py: 3,4
+# claude/fibonacci_spiral.py: 3
+# claude/simulation.py: 3
 numpy==1.24.3
 # claude/claude_plotting.py: 3,4
-# claude/construct_atmosphere.py: 4,5
+# claude/construct_atmosphere.py: 5,6
 scipy==1.10.1
