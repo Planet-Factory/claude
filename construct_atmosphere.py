@@ -99,7 +99,7 @@ class Pixel:
         levels = np.array(levels)
 
         fl = 0.0
-        self.optical_depth = (6.0 + (1.5 - 6.0)*math.cos(self.latitude)**2)*(fl*(levels/levels[0]) + (1-fl)*(levels/levels[0])**4)
+        self.optical_depth = (6.0 - 4.5*math.cos(self.latitude)**2)*(fl*(levels/levels[0]) + (1-fl)*(levels/levels[0])**4)
         # NB see update_temp() for paper reference for the form of this
         # basically the linear term fl is to improve representation of the
         # stratosphere, which may become unnecessary with the addition of SW
@@ -135,7 +135,7 @@ class Pixel:
         # the surface, then add contibutions from successive layers
         self.upward_radiation[0] = STEFAN_BOLTZMANN*(self.ground_temp**4)
         for k in np.arange(1, nlevels):
-            self.upward_radiation[k] = (self.upward_radiation[k-1] + (self.optical_depth[k]-self.optical_depth[k-1])*(STEFAN_BOLTZMANN*(self.air_temp[k]**4)))/(1 + self.optical_depth[k-1] - self.optical_depth[k])
+            self.upward_radiation[k] = (self.upward_radiation[k-1] + (self.optical_depth[k]-self.optical_depth[k-1]) * (STEFAN_BOLTZMANN*(self.air_temp[k]**4)))/ (1 + self.optical_depth[k-1] - self.optical_depth[k])
 
         # calculate LW downward radiation, starting with thermal radiation
         # from top layer, then add contributions from successive layers,
@@ -148,7 +148,7 @@ class Pixel:
         # take vertical gradient of the net LW flux
         z_gradient = np.gradient(self.upward_radiation - self.downward_radiation, pressure_levels)
 
-        # insolation (also used for stratospheric heating)
+        # insolation
         solar = LUMINOSITY * max(0, math.sin(self.latitude)) * max(0, math.sin(self.longitude - sun_lon))
 
         # calculate heating effect of net flux (I'm sure there's a way to do
