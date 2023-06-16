@@ -107,7 +107,7 @@ def polar_diagnostic_plotting(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure()
+    fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)
@@ -222,7 +222,7 @@ def advection_diagnostic_plotting(fig, atmosphere):
 
 def plotting_init(atmosphere):
 
-    fig = plt.figure("CLaUDE")
+    fig = plt.figure(num="CLAuDE")
     fig.set_size_inches((7, 5))
 
     plt.ion()
@@ -251,7 +251,7 @@ def visualise_pixels(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure()
+    fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)
