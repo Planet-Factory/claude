@@ -19,6 +19,7 @@ Please select all that are appropriate.
 - [ ] Bug fix (Non-breaking change that fixes an issue)
 - [ ] New Feature (Non-breaking change which adds functionality)
 - [ ] Breaking Change (fix or feature that would cause existing functionality to not work as expected)
+- [ ] Speed Improvement (improving the speed at which the model can run)
 - [ ] Meta-Commit (changes to the repository rather than code)
 - [ ] This change requires an update to the documentation
 
