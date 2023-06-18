@@ -1,3 +1,4 @@
+from collections import defaultdict
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.interpolate import griddata
@@ -5,6 +6,7 @@ from scipy.spatial import SphericalVoronoi, geometric_slerp
 
 from claude_constants import DAY
 from common_functions import polar_to_cartesian
+from construct_atmosphere import Atmosphere, Boundary
 
 # how many points to plot pole-to-pole,
 # plot twice this many across all longitudes
@@ -304,3 +306,88 @@ def visualise_pixels(atmosphere):
     )
 
     plt.show()
+
+
+
+def zonal_visualisation(atmosphere: Atmosphere):
+    '''Creates a Basic 'Zonal' Slice of the Atmosphere.
+        Takes a slice of every longitude and converts the 3D Lat/Lon/Pressure into 2D Lat/Avg. Pressure
+    '''
+    ### Currently Binning the stuff is not perfect, and I think might be negatively influencing the output
+
+    # Sort the boundaries by their longitude, this helps in the binning
+    sorted_boundaries = sorted(atmosphere.boundaries, key= lambda boundary: boundary.longitude)
+
+    #Default dict allows us to just create new dictionary elements and it'll immediately create an empty List
+    buckets: defaultdict[list[Boundary]] = defaultdict(list)
+
+    # This just takes (total / num_bins) boundaries and puts them in each bin
+    num_bins = 40.0
+    num_boundaries = len(atmosphere.boundaries)
+    number_per_bin = int(num_boundaries / num_bins)
+    number_currently_in_bin = 0
+    current_bin_index = 0
+    for boundary in sorted_boundaries:
+        buckets[current_bin_index].append(boundary)
+        number_currently_in_bin += 1
+        if number_currently_in_bin > number_per_bin:
+            number_currently_in_bin = 0
+            current_bin_index += 1
+
+    ### End Bucketing
+
+    ### We now take the buckets and convert them into only the data we desire per bucket
+    results = []
+    for index in buckets:
+        boundaries = buckets[index]
+        referenced_pixels = np.ravel([list(boundary.bordering_pixels) for boundary in boundaries])
+        gnd_temp = np.mean([pixel.ground_temp for pixel in referenced_pixels])
+
+        # Takes the property from every pixel and then takes the mean of that list, over every Pressure Level
+        # This is probably not the best way to reshape them
+
+        air_temps_gross = [pixel.air_temp for pixel in referenced_pixels]
+        air_temps = []
+        for i in range(len(air_temps_gross[0])):
+            air_temps.append(np.mean([air_temp[i] for air_temp in air_temps_gross]))
+
+        wind_gross = [boundary.wind_u for boundary in boundaries]
+        wind_us = []
+        for i in range(len(wind_gross[0])):
+            wind_us.append(np.mean([wind[i] for wind in wind_gross]))
+
+        wind_gross = [boundary.wind_v for boundary in boundaries]
+        wind_vs = []
+        for i in range(len(wind_gross[0])):
+            wind_vs.append(np.mean([wind[i] for wind in wind_gross]))
+
+        longitudes = [boundary.longitude for boundary in boundaries]
+        #lon_min = min(longitudes)
+        #lon_max = max(longitudes)
+        lon_mid = np.mean(longitudes)
+
+        results.append([np.full(len(air_temps), lon_mid), atmosphere.pressure_levels, air_temps, wind_us, wind_vs])
+    # The transposition converts it from slices of longitudes to slices of the data inside each longitude,
+    # This means drawing it can be done with list indexing, rather than decomposing them
+    # This step could be redone with variables of lists instead of the variable 'results'
+    transposed = np.transpose(np.array(results), (1, 0, 2))
+    # End Reformatting
+
+    # Finally, draw the data
+
+    fig = plt.figure(num="Zonal")
+    fig.clf()
+    plt.xlabel("Longitude")
+    plt.ylabel("Pressure")
+
+    
+    contour = plt.contourf(transposed[0], transposed[1], transposed[2])
+    plt.colorbar()
+    plt.quiver(transposed[0], transposed[1], transposed[3], transposed[4], color='blue')
+
+    plt.yscale('log')
+    plt.xlim(left=-np.pi, right=np.pi)
+    plt.ylim(bottom= max(atmosphere.pressure_levels), top= min(atmosphere.pressure_levels))
+
+    plt.show()
+    # print("Line")
