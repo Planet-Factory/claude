@@ -102,7 +102,7 @@ def polar_to_cartesian(input_array: list):
     return (x, y, z)
 
 
-def build_atmosphere(n_points: int) -> list:
+def build_atmosphere(n_points: int) -> Atmosphere:
     atmosphere = Atmosphere()
 
     # construct fibonacci sphere of points, record lats and lons for plotting
@@ -129,12 +129,12 @@ def build_atmosphere(n_points: int) -> list:
     seen_boundaries = dict()
 
     # loop through each pixel
-    for i, region in enumerate(sv.regions):
+    for first_pixel_idx, region in enumerate(sv.regions):
 
-        atmosphere.pixels[i].area = pixel_areas[i]
+        atmosphere.pixels[first_pixel_idx].area = pixel_areas[first_pixel_idx]
 
-        n = len(region)  # number of boundaries to that region
-        for j in range(n):
+        nrof_boundaries = len(region)  # number of boundaries to that region
+        for second_pixel_idx in range(nrof_boundaries):
 
             # for each Voronoi vertex,
             # connect to the next vertex to create a boundary,
@@ -144,16 +144,23 @@ def build_atmosphere(n_points: int) -> list:
             # the boundary here to avoid numerical errors when computing the
             # same boundary from its other region.
 
-            a = sv.vertices[region][j]
-            b = sv.vertices[region][(j + 1) % n]
+            endpoint_one = sv.vertices[region][second_pixel_idx]
+            endpoint_two = sv.vertices[region][(second_pixel_idx + 1) % nrof_boundaries]
 
-            # compare the two endpoints lexicographically, and swap them so
-            # that the smaller one is a and the larger one is b
-            idx = np.where((a > b) != (a < b))[0][0]
-            a, b = min(a, b, key=lambda p: p[idx]), max(a, b, key=lambda p: p[idx])
+            # compare the two endpoints lexicographically, which means that we first
+            # compare the x coordinate to determine which vertex is first, and if the x
+            # coordinate is equal we look at the y coordinate, and if they are equal we
+            # look at the z coordinate. For vertices a and b, where a > b, it means that
+            # either x_a > x_b or y_a > y_b if x_a == x_b or z_a > z_b if x_a == x_b &&
+            # y_a == y_b. We don't use == however, due to floating point number
+            # equality, so instead we use a > b && a < b. Hence, we extract the first
+            # coordinate for which a != b.
+            coord_idx = np.where((endpoint_one > endpoint_two) != (endpoint_one < endpoint_two))[0][0]
+            endpoint_one, endpoint_two = min(endpoint_one, endpoint_two, key=lambda p: p[coord_idx]), \
+                max(endpoint_one, endpoint_two, key=lambda p: p[coord_idx])
 
-            boundary_lat, boundary_lon = cartesian_to_polar(geometric_slerp(a, b, 0.5))[1:]
-            boundary_length = math.acos(np.dot(a, b)) * PLANETARY_RADIUS
+            boundary_lat, boundary_lon = cartesian_to_polar(geometric_slerp(endpoint_one, endpoint_two, 0.5))[1:]
+            boundary_length = math.acos(np.dot(endpoint_one, endpoint_two)) * PLANETARY_RADIUS
 
             # create boundary object
             boundary_point = Boundary(
@@ -161,7 +168,7 @@ def build_atmosphere(n_points: int) -> list:
                 )
 
             # add boundary to associated pixel object
-            atmosphere.pixels[i].add_boundary(boundary_point)
+            atmosphere.pixels[first_pixel_idx].add_boundary(boundary_point)
 
             # check if the boundary is already represented in the atmosphere
             # object - if the pixel IS new it is added to the atmosphere and a
@@ -170,11 +177,11 @@ def build_atmosphere(n_points: int) -> list:
             try:
                 # attempt to look up the point in seen_boundaries
                 existing_boundary = seen_boundaries[(boundary_lat, boundary_lon)]
-                existing_boundary.add_pixel(atmosphere.pixels[i])
+                existing_boundary.add_pixel(atmosphere.pixels[first_pixel_idx])
             except KeyError:
                 # it's not in seen_boundaries, hence it's a new point
                 atmosphere.add_boundary(boundary_point)
-                atmosphere.boundaries[-1].add_pixel(atmosphere.pixels[i])
+                atmosphere.boundaries[-1].add_pixel(atmosphere.pixels[first_pixel_idx])
                 seen_boundaries[(boundary_lat, boundary_lon)] = atmosphere.boundaries[-1]
 
     print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
