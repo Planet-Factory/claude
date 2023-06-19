@@ -321,6 +321,8 @@ class Atmosphere:
         self.ground_temperature = []
         # list of temperatures above pixels (K)
         self.air_temperature: list = [[] for x in range(self.n_levels)]
+        # list of geopotentials above pixels (K)
+        self.geopotential: list = [[] for x in range(self.n_levels)]
 
         # list of east-west winds (u) at boundary locations (ms^-1)
         self.wind_u: list = [[] for x in range(self.n_levels)]
@@ -335,6 +337,7 @@ class Atmosphere:
         self.tracer: list = [[] for x in range(self.n_levels)]
 
         self.temperature_interp = [None] * self.n_levels
+        self.geopotential_interp = [None] * self.n_levels
         self.tracer_interp = [None] * self.n_levels
         self.flux_interp = [None] * self.n_levels
 
@@ -363,6 +366,16 @@ class Atmosphere:
             self.temperature_interp[k] = RBFInterpolator(
                 y=self.cartesian_coords,
                 d=self.air_temperature[k],
+                kernel='linear'
+            )
+
+    def fetch_geopotential(self):
+        for k in range(self.n_levels):
+            self.geopotential[k] = [pixel.geopotential[k]
+                                       for pixel in self.pixels]
+            self.geopotential_interp[k] = RBFInterpolator(
+                y=self.cartesian_coords,
+                d=self.geopotential[k],
                 kernel='linear'
             )
 

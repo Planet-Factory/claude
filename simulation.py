@@ -15,6 +15,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     atmosphere.pixels[92].tracer[0] = 10.0
 
     atmosphere.fetch_temps()
+    atmosphere.fetch_geopotential()
 
     for boundary in atmosphere.boundaries:
         boundary.update_wind(atmosphere)
