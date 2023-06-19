@@ -93,12 +93,38 @@ class Boundary:
 
         return output
 
+    def dgeopotential_dlat(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.geopotential_interp[k](self.lat_plus_coords)[0]
+                - atmosphere.geopotential_interp[k](self.lat_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS)
+
+        return output
+
+    def dgeopotential_dlon(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.geopotential_interp[k](self.lon_plus_coords)[0]
+                - atmosphere.geopotential_interp[k](self.lon_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
+
+        return output
+
     def update_wind(self, atmosphere):
         if not self.calculated:
-            self.wind_u += DT * (- self.f * self.wind_v -
-                                 self.dT_dlon(atmosphere) - self.wind_u*1E-5)
-            self.wind_v += DT * (+ self.f * self.wind_u -
-                                 self.dT_dlat(atmosphere) - self.wind_v*1E-5)
+            self.wind_u += DT * (- self.f * self.wind_v - self.dgeopotential_dlon(atmosphere) - self.wind_u*1E-5)
+            self.wind_v += DT * (+ self.f * self.wind_u - self.dgeopotential_dlat(atmosphere) - self.wind_v*1E-5)
             self.calculated = True
 
 
@@ -240,7 +266,7 @@ class Pixel:
             self.geopotential[k] = (
                 self.geopotential[k-1] -
                 (pressure_levels[k]-pressure_levels[k-1])
-                * (SPEC_GAS_CONST*(self.air_temp[k-1]**4))
+                * (SPEC_GAS_CONST*self.air_temp[k-1])
             ) / pressure_levels[k-1]
 
     def add_boundary(self, boundary_point):
