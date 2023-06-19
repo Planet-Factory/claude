@@ -10,6 +10,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     for pixel in atmosphere.pixels:
         pixel.update_temp(np.array(atmosphere.pressure_levels), sun_lon)
+        pixel.update_geopotential(np.array(atmosphere.pressure_levels))
 
     atmosphere.pixels[92].tracer[0] = 10.0
 

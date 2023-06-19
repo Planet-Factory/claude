@@ -107,6 +107,7 @@ class Pixel:
     def __init__(self, lat: float, lon: float,
                  init_temps: NDArray, levels: NDArray
                  ):
+
         # latitude of pixel centre (radians)
         self.latitude = lat
         # longitude of pixel centre (radians)
@@ -121,13 +122,15 @@ class Pixel:
 
         # average temperature of air above pixel
         # self.air_temp = init_temps
-        self.air_temp = [x+20*math.sin(self.latitude) for x in init_temps]
+        self.air_temp = [x + 20*math.sin(self.latitude) for x in init_temps]
         # average temperature of pixel (Kelvin)
         self.ground_temp = 270 + 20 * math.sin(self.latitude)
         # up-down velocity in pixel centre (ms^-1)
         self.wind_w = [0.0] * len(levels)
 
         levels = np.array(levels)
+
+        self.geopotential = np.zeros_like(levels)
 
         fl = 0.0
         self.optical_depth = \
@@ -230,6 +233,15 @@ class Pixel:
         self.upward_radiation *= 0
         self.downward_radiation *= 0
         self.heating *= 0
+
+    def update_geopotential(self, pressure_levels):
+        self.geopotential *= 0
+        for k in np.arange(1, len(pressure_levels)):
+            self.geopotential[k] = (
+                self.geopotential[k-1] -
+                (pressure_levels[k]-pressure_levels[k-1])
+                * (SPEC_GAS_CONST*(self.air_temp[k-1]**4))
+            ) / pressure_levels[k-1]
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
