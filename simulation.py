@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from claude_constants import DAY, DT
-from claude_plotting import plotting
+from claude_plotting import plotting, zonal_visualisation
 
 
 def run(sun_lon: float, time: float, atmosphere, fig):
@@ -27,7 +27,8 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
-    plotting(fig, atmosphere, time)
+    # plotting(fig, atmosphere, time)
+    zonal_visualisation(fig, atmosphere, time)
     # advection_diagnostic_plotting(fig, atmosphere)
 
     ###

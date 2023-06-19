@@ -308,21 +308,20 @@ def visualise_pixels(atmosphere):
     plt.show()
 
 
-
-def zonal_visualisation(atmosphere: Atmosphere):
+def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     '''Creates a Basic 'Zonal' Slice of the Atmosphere.
         Takes a slice of every longitude and converts the 3D Lat/Lon/Pressure into 2D Lat/Avg. Pressure
     '''
     ### Currently Binning the stuff is not perfect, and I think might be negatively influencing the output
 
     # Sort the boundaries by their longitude, this helps in the binning
-    sorted_boundaries = sorted(atmosphere.boundaries, key= lambda boundary: boundary.longitude)
+    sorted_boundaries = sorted(atmosphere.boundaries, key= lambda boundary: boundary.latitude)
 
     #Default dict allows us to just create new dictionary elements and it'll immediately create an empty List
     buckets: defaultdict[list[Boundary]] = defaultdict(list)
 
     # This just takes (total / num_bins) boundaries and puts them in each bin
-    num_bins = 40.0
+    num_bins = 20.0
     num_boundaries = len(atmosphere.boundaries)
     number_per_bin = int(num_boundaries / num_bins)
     number_currently_in_bin = 0
@@ -335,6 +334,8 @@ def zonal_visualisation(atmosphere: Atmosphere):
             current_bin_index += 1
 
     ### End Bucketing
+
+    plotting_pressure = [x/100 for x in atmosphere.pressure_levels]
 
     ### We now take the buckets and convert them into only the data we desire per bucket
     results = []
@@ -361,12 +362,15 @@ def zonal_visualisation(atmosphere: Atmosphere):
         for i in range(len(wind_gross[0])):
             wind_vs.append(np.mean([wind[i] for wind in wind_gross]))
 
-        longitudes = [boundary.longitude for boundary in boundaries]
-        #lon_min = min(longitudes)
-        #lon_max = max(longitudes)
-        lon_mid = np.mean(longitudes)
+        wind_gross = [pixel.wind_w for pixel in referenced_pixels]
+        wind_ws = []
+        for i in range(len(wind_gross[0])):
+            wind_ws.append(np.mean([wind[i] for wind in wind_gross]))
 
-        results.append([np.full(len(air_temps), lon_mid), atmosphere.pressure_levels, air_temps, wind_us, wind_vs])
+        lats = [boundary.latitude for boundary in boundaries]
+        lat_mid = np.mean(lats)
+
+        results.append([np.full(len(air_temps), lat_mid), plotting_pressure, air_temps, wind_us, wind_vs, wind_ws])
     # The transposition converts it from slices of longitudes to slices of the data inside each longitude,
     # This means drawing it can be done with list indexing, rather than decomposing them
     # This step could be redone with variables of lists instead of the variable 'results'
@@ -375,19 +379,20 @@ def zonal_visualisation(atmosphere: Atmosphere):
 
     # Finally, draw the data
 
-    fig = plt.figure(num="Zonal")
+    # fig = plt.figure(num="Zonal")
     fig.clf()
-    plt.xlabel("Longitude")
-    plt.ylabel("Pressure")
+    plt.xlabel("Latitude")
+    plt.ylabel("Pressure (hPa)")
 
-    
     contour = plt.contourf(transposed[0], transposed[1], transposed[2])
-    plt.colorbar()
-    plt.quiver(transposed[0], transposed[1], transposed[3], transposed[4], color='blue')
+    cbar = plt.colorbar()
+    cbar.set_label('Temperature (K)', rotation=270, labelpad=15)
+    plt.contour(transposed[0], transposed[1], transposed[3], colors='white')
+    plt.quiver(transposed[0], transposed[1], transposed[4], transposed[5], color='blue')
 
     plt.yscale('log')
-    plt.xlim(left=-np.pi, right=np.pi)
-    plt.ylim(bottom= max(atmosphere.pressure_levels), top= min(atmosphere.pressure_levels))
+    plt.xlim(left=0, right=np.pi)
+    plt.ylim(bottom=max(atmosphere.pressure_levels)/100, top=min(atmosphere.pressure_levels)/100)
+    plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
 
-    plt.show()
-    # print("Line")
+    plt.pause(0.01)
