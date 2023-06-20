@@ -159,13 +159,16 @@ def polar_diagnostic_plotting(atmosphere):
 
 def advection_diagnostic_plotting(fig, atmosphere):
     ''' use this within the simulation run() loop'''
+
+    index = -1
+
     plt.figure(num="CLAuDE")
     plt.cla()
 
     chosen_pixel = atmosphere.pixels[92]
     plt.scatter(chosen_pixel.longitude, chosen_pixel.latitude, color='red')
     plt.text(chosen_pixel.longitude+0.01,
-             chosen_pixel.latitude+0.01, str(chosen_pixel.flux))
+             chosen_pixel.latitude+0.01, str(chosen_pixel.flux[index]))
 
     for boundary in chosen_pixel.boundaries:
 
@@ -201,14 +204,14 @@ def advection_diagnostic_plotting(fig, atmosphere):
         plt.text(boundary.longitude+0.01+pad, boundary.latitude +
                  0.01, str(round(rp[0], 2))+', '+str(round(rp[1], 2)))
         plt.quiver(boundary.longitude+pad, boundary.latitude,
-                   boundary.wind_u, boundary.wind_v)
+                   boundary.wind_u[index], boundary.wind_v[index])
 
         contribution = np.dot(
-            [boundary.wind_u, boundary.wind_v], rp
+            [boundary.wind_u[index], boundary.wind_v[index]], rp
         )
 
         plt.text(boundary.longitude+0.01+pad, boundary.latitude +
-                 0.05, str(round(contribution, 2)))
+                 0.05, str(round(contribution, 3)))
 
         if contribution > 0:
             plt.text(boundary.longitude+0.01+pad,

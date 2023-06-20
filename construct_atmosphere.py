@@ -150,7 +150,7 @@ class Pixel:
         # self.air_temp = init_temps
         self.air_temp = [x + 20*math.sin(self.latitude) for x in init_temps]
         # average temperature of pixel (Kelvin)
-        self.ground_temp = 270 + 20 * math.sin(self.latitude)
+        self.ground_temp = 250 + 20 * math.sin(self.latitude)
         # up-down velocity in pixel centre (ms^-1)
         self.wind_w = [0.0] * len(levels)
 
@@ -214,7 +214,7 @@ class Pixel:
             self.upward_radiation[k] = (
                 self.upward_radiation[k-1] +
                 (self.optical_depth[k]-self.optical_depth[k-1])
-                * (STEFAN_BOLTZMANN*(self.air_temp[k]**4))
+                * (STEFAN_BOLTZMANN*(self.air_temp[k-1]**4))
             ) / (1 + self.optical_depth[k-1] - self.optical_depth[k])
 
         # calculate LW downward radiation, starting with thermal radiation
@@ -274,7 +274,7 @@ class Pixel:
 
     def calculate_advection(self, attr_name):
 
-        self.flux = np.zeros(len(self.air_temp))
+        self.flux *= 0
 
         # get value of advected property (e.g. tracer, air_temp)
         # in this pixel
@@ -434,7 +434,7 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
         for pixel in self.pixels:
-            pixel.air_temp += pixel.flux*DT
+            pixel.air_temp += pixel.flux
 
 
 def build_atmosphere(n_points: int) -> Atmosphere:
