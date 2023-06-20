@@ -30,7 +30,7 @@ def plotting(fig, atmosphere, time):
     plt.figure(num="CLAuDE")
     plt.cla()
 
-    plot_index = 0
+    plot_index = -1
 
     regridded_u = griddata(
         atmosphere.boundary_locations, atmosphere.winds[0][plot_index],
@@ -387,7 +387,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     contour = plt.contourf(transposed[0], transposed[1], transposed[2])
     cbar = plt.colorbar()
     cbar.set_label('Temperature (K)', rotation=270, labelpad=15)
-    plt.contour(transposed[0], transposed[1], transposed[3], colors='white')
+    plt.contour(transposed[0], transposed[1], transposed[3], colors='white', levels=np.arange(-15, 15, 1), extend='both')
     plt.quiver(transposed[0], transposed[1], transposed[4], transposed[5], color='blue')
 
     plt.yscale('log')
