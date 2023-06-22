@@ -10,8 +10,12 @@ from claude_plotting import (plotting, zonal_visualisation,
 def run(sun_lon: float, time: float, atmosphere, fig):
 
     for pixel in atmosphere.pixels:
-        pixel.update_temp(np.array(atmosphere.pressure_levels), sun_lon)
-        pixel.update_geopotential(np.array(atmosphere.pressure_levels))
+        p_levels = np.array(atmosphere.pressure_levels)
+        pixel.update_temp(p_levels, sun_lon)
+        pixel.update_geopotential(p_levels)
+        pixel.update_potential_temp(p_levels)
+        pixel.calculate_w(p_levels)
+        pixel.calculate_vertical_flux(p_levels)
 
     atmosphere.pixels[92].tracer[0] = 10.0
 

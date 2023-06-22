@@ -152,11 +152,12 @@ class Pixel:
         # average temperature of pixel (Kelvin)
         self.ground_temp = 250 + 20 * math.sin(self.latitude)
         # up-down velocity in pixel centre (ms^-1)
-        self.wind_w = [0.0] * len(levels)
+        self.wind_w = np.zeros_like(levels)
 
         levels = np.array(levels)
 
         self.geopotential = np.zeros_like(levels)
+        self.potential_temp = np.zeros_like(levels)
 
         fl = 0.0
         self.optical_depth = \
@@ -189,6 +190,8 @@ class Pixel:
         self.flux = np.zeros(len(levels))
         # value of abstract tracer in pixel
         self.tracer = np.zeros(len(levels))
+
+        self.vertical_flux = np.zeros_like(self.flux)
 
         # does the pixel contain a pole of the planet?
         self.is_polar = False
@@ -269,6 +272,9 @@ class Pixel:
                 * (SPEC_GAS_CONST*self.air_temp[k-1])
             ) / pressure_levels[k-1]
 
+    def update_potential_temp(self, pressure_levels):
+        self.potential_temp = self.air_temp*(pressure_levels[0]/pressure_levels[:])**0.286
+
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
 
@@ -315,6 +321,41 @@ class Pixel:
 
         # scale total influx or outflux by pixel area
         self.flux /= self.area
+
+    def calculate_w(self, pressure_levels):
+
+        # the divergence in the 2D velocity field, per sq m
+        div = np.zeros_like(pressure_levels)
+
+        for boundary in self.boundaries:
+
+            if boundary.relative_pos[0][0] == self.name:
+                rp = boundary.relative_pos[0][1:]
+            else:
+                rp = boundary.relative_pos[1][1:]
+
+            for k in range(len(self.flux)):
+                contribution = np.dot(
+                    [boundary.wind_u[k], boundary.wind_v[k]], rp
+                )
+
+                # to represent u and v being "flipped" when going over the pole
+                if boundary.is_polar and self.is_polar:
+                    contribution *= -1
+
+                div -= contribution
+
+        div /= self.area
+
+        # remember omega is defined at top of voxel
+        for k in range(len(pressure_levels)-1):
+            self.wind_w[k] = np.trapz(div[:k], pressure_levels[:k])
+
+    def calculate_vertical_flux(self, pressure_levels):
+
+        theta_deriv = np.gradient(self.potential_temp, pressure_levels)
+
+        self.vertical_flux = -self.wind_w * self.air_temp * theta_deriv / self.potential_temp
 
 
 class Atmosphere:
