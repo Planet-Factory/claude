@@ -13,7 +13,7 @@ fig = plotting_init(atmosphere)
 sun_lon = 0  # where the sun is initially overhead
 time = 0  # start the clock
 
-while False:
+while True:
     # output how far we are into the simulation
     print("TIME: ", str(round(time / DAY, 2)).zfill(2), "days")
 
