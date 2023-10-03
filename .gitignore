@@ -11,7 +11,8 @@ env/
 .env
 
 # mypy artifacts
-.mypy_cache/
+mypy_cache/
+# ruff artifacts
 .ruff_cache/
 
 # Various IDE / extraneous folders
@@ -19,4 +20,3 @@ env/
 .idea/
 .vscode/
 .vs/
-
