@@ -25,7 +25,7 @@ for i in range(len(grid_latitudes)):
 test_list = polar_to_cartesian(cartesian_grid)
 
 
-def plotting(fig, atmosphere, time):
+def plotting(fig, atmosphere, time, plot_index):
     ''' use this within the simulation run() loop'''
     plt.figure(num="CLAuDE")
     plt.cla()
@@ -48,13 +48,18 @@ def plotting(fig, atmosphere, time):
     )
     regridded_v = np.transpose(regridded_v)
 
+    # plt.contourf(grid_longitudes, grid_latitudes,
+    #              atmosphere.temperature_interp[plot_index](test_list).reshape(
+    #                  len(grid_latitudes), len(grid_longitudes))
+    #              )
+
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.temperature_interp[plot_index](test_list).reshape(
+                 atmosphere.flux_interp[plot_index](test_list).reshape(
                      len(grid_latitudes), len(grid_longitudes))
                  )
 
     # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.flux_interp[0](test_list).reshape(
+    #              atmosphere.sp_interp(test_list).reshape(
     #                  len(grid_latitudes), len(grid_longitudes))
     #              )
 

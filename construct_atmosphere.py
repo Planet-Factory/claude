@@ -122,9 +122,21 @@ class Boundary:
         return output
 
     def update_wind(self, atmosphere):
+
+        # if not self.calculated:
+        #     self.wind_u += DT * (- self.f * self.wind_v -
+        #                          self.dT_dlon(atmosphere) - self.wind_u*1E-5)
+        #     self.wind_v += DT * (+ self.f * self.wind_u -
+        #                          self.dT_dlat(atmosphere) - self.wind_v*1E-5)
+        #     self.calculated = True
+        
         if not self.calculated:
-            self.wind_u += DT * (- self.f * self.wind_v - self.dgeopotential_dlon(atmosphere) - self.wind_u*1E-5)
-            self.wind_v += DT * (+ self.f * self.wind_u - self.dgeopotential_dlat(atmosphere) - self.wind_v*1E-5)
+
+            self.wind_u *= 0.99
+            self.wind_v *= 0.99
+
+            self.wind_u += DT * (- self.f * self.wind_v + self.wind_u*self.wind_v*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS - self.dgeopotential_dlon(atmosphere))
+            self.wind_v += DT * (+ self.f * self.wind_u - self.wind_u**2*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS - self.dgeopotential_dlat(atmosphere))
             self.calculated = True
 
 
@@ -133,7 +145,6 @@ class Pixel:
     def __init__(self, lat: float, lon: float,
                  init_temps: NDArray, levels: NDArray
                  ):
-
         # latitude of pixel centre (radians)
         self.latitude = lat
         # longitude of pixel centre (radians)
@@ -146,13 +157,20 @@ class Pixel:
         self.x, self.y, self.z = polar_to_cartesian(
             [self.latitude, self.longitude])
 
-        # average temperature of air above pixel
-        # self.air_temp = init_temps
-        self.air_temp = [x + 20*math.sin(self.latitude) for x in init_temps]
+        # average surface pressure in pixel (Pascals)
+        self.surface_pressure = 101300
+        # average temperature of air above pixel (Kelvin)
+        # self.air_temp = [x+20*math.sin(self.latitude) for x in init_temps]
+        self.air_temp = init_temps
         # average temperature of pixel (Kelvin)
-        self.ground_temp = 250 + 20 * math.sin(self.latitude)
+        # self.ground_temp = 270 + 20 * math.sin(self.latitude)
+        self.ground_temp = 270
         # up-down velocity in pixel centre (ms^-1)
-        self.wind_w = np.zeros_like(levels)
+        self.wind_w = [0.0] * len(levels)
+        # pressure velocity (Pa s^-1)
+        self.omega = np.zeros_like(self.wind_w)
+        # value of the horizontal wind divergence
+        self.horiz_div = np.zeros_like(self.omega)
 
         levels = np.array(levels)
 
@@ -160,13 +178,15 @@ class Pixel:
         self.potential_temp = np.zeros_like(levels)
 
         fl = 0.0
-        self.optical_depth = \
-            (6.0 - 4.5 * math.cos(self.latitude)**2) \
-            * (
-                (fl * (levels / levels[0]))
-                + (1-fl) * (levels / levels[0])**4
-            )
+        # self.optical_depth = \
+        #     (6.0 - 4.5 * math.cos(self.latitude)**2) \
+        #     * (
+        #         (fl * (levels / levels[0]))
+        #         + (1-fl) * (levels / levels[0])**4
+        #     )
 
+        # version without latitudinal dependence
+        self.optical_depth = 4.0 * ((fl * (levels / levels[0])) + (1-fl) * (levels / levels[0])**4)
         # NB see update_temp() for paper reference for the form of this
         # basically the linear term fl is to improve representation of the
         # stratosphere, which may become unnecessary with the addition of SW
@@ -190,8 +210,6 @@ class Pixel:
         self.flux = np.zeros(len(levels))
         # value of abstract tracer in pixel
         self.tracer = np.zeros(len(levels))
-
-        self.vertical_flux = np.zeros_like(self.flux)
 
         # does the pixel contain a pole of the planet?
         self.is_polar = False
@@ -217,7 +235,7 @@ class Pixel:
             self.upward_radiation[k] = (
                 self.upward_radiation[k-1] +
                 (self.optical_depth[k]-self.optical_depth[k-1])
-                * (STEFAN_BOLTZMANN*(self.air_temp[k-1]**4))
+                * (STEFAN_BOLTZMANN*(self.air_temp[k]**4))
             ) / (1 + self.optical_depth[k-1] - self.optical_depth[k])
 
         # calculate LW downward radiation, starting with thermal radiation
@@ -263,28 +281,52 @@ class Pixel:
         self.downward_radiation *= 0
         self.heating *= 0
 
-    def update_geopotential(self, pressure_levels):
-        self.geopotential *= 0
-        for k in np.arange(1, len(pressure_levels)):
-            self.geopotential[k] = (
-                self.geopotential[k-1] -
-                (pressure_levels[k]-pressure_levels[k-1])
-                * (SPEC_GAS_CONST*self.air_temp[k-1])
-            ) / pressure_levels[k-1]
-
     def update_potential_temp(self, pressure_levels):
-        self.potential_temp = self.air_temp*(pressure_levels[0]/pressure_levels[:])**0.286
+        self.potential_temp = self.air_temp*((pressure_levels[0]/pressure_levels[:])**0.286)
+
+    def update_geopotential(self, pressure_levels):
+        # reset the geopotential field
+        self.geopotential *= 0
+
+        # find which pressure levels the surface pressure sits between
+        pressure_below_surface = list(filter(lambda i: i > self.surface_pressure, pressure_levels))[-1]
+        pressure_above_surface = list(filter(lambda i: i < self.surface_pressure, pressure_levels))[0]
+
+        self.index_below = np.where(pressure_levels == pressure_below_surface)[0]
+        self.index_above = np.where(pressure_levels == pressure_above_surface)[0]
+
+        # for levels above surface
+        k = self.index_above
+        self.geopotential[k] = -(pressure_levels[k] - self.surface_pressure)*(SPEC_GAS_CONST*self.air_temp[k-1])/self.surface_pressure
+
+        for k in np.arange(self.index_above+1, len(pressure_levels)):
+            self.geopotential[k] = self.geopotential[k-1] - (pressure_levels[k]-pressure_levels[k-1])*(SPEC_GAS_CONST*self.air_temp[k-1])/pressure_levels[k-1]
+
+        # for levels below the surface
+        k = self.index_below
+        self.geopotential[k] = (self.surface_pressure - pressure_levels[k])*(SPEC_GAS_CONST*self.air_temp[k])/self.surface_pressure
+
+        for k in np.arange(0, self.index_below)[::-1]:
+            self.geopotential[k] = self.geopotential[k+1] - (pressure_levels[k]-pressure_levels[k+1])*(SPEC_GAS_CONST*self.air_temp[k])/pressure_levels[k]
+
+    def update_surface_pressure(self, pressure_levels):
+        for k in np.arange(0, len(pressure_levels)-1)[::-1]:
+            self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
+
+        omega_gradient = (self.omega[self.index_above] - self.omega[self.index_below])/(pressure_levels[self.index_above] - pressure_levels[self.index_below])
+        omega_surface = self.omega[self.index_above] + omega_gradient*(pressure_levels[self.index_above] - self.surface_pressure)
+        self.surface_pressure += DT*omega_surface
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
 
     def calculate_advection(self, attr_name):
 
-        self.flux *= 0
-
         # get value of advected property (e.g. tracer, air_temp)
         # in this pixel
         own_property = getattr(self, attr_name)
+        self.flux = np.zeros(len(own_property))
+        self.horiz_div = np.zeros(len(own_property))
 
         for boundary in self.boundaries:
 
@@ -315,47 +357,23 @@ class Pixel:
                 # or out of pixel
 
                 if contribution > 0:
-                    self.flux[k] -= contribution*own_property[k]
+                    self.flux[k] -= 0.00001*contribution*own_property[k]
                 else:
-                    self.flux[k] -= contribution*neighbour_property[k]
+                    self.flux[k] -= 0.00001*contribution*neighbour_property[k]
+                    
+                self.horiz_div[k] -= contribution
 
         # scale total influx or outflux by pixel area
         self.flux /= self.area
+        self.horiz_div /= self.area
 
-    def calculate_w(self, pressure_levels):
+    def calculate_vertical_advection(self, pressure_levels):
 
-        # the divergence in the 2D velocity field, per sq m
-        div = np.zeros_like(pressure_levels)
+        k = 0
+        self.flux[k] -= 0#self.omega[k]*self.air_temp[k]*((self.potential_temp[k+1]-self.potential_temp[k])/(pressure_levels[k+1]-pressure_levels[k]))/self.potential_temp[k]
 
-        for boundary in self.boundaries:
-
-            if boundary.relative_pos[0][0] == self.name:
-                rp = boundary.relative_pos[0][1:]
-            else:
-                rp = boundary.relative_pos[1][1:]
-
-            for k in range(len(self.flux)):
-                contribution = np.dot(
-                    [boundary.wind_u[k], boundary.wind_v[k]], rp
-                )
-
-                # to represent u and v being "flipped" when going over the pole
-                if boundary.is_polar and self.is_polar:
-                    contribution *= -1
-
-                div -= contribution
-
-        div /= self.area
-
-        # remember omega is defined at top of voxel
-        for k in range(len(pressure_levels)-1):
-            self.wind_w[k] = np.trapz(div[:k], pressure_levels[:k])
-
-    def calculate_vertical_flux(self, pressure_levels):
-
-        theta_deriv = np.gradient(self.potential_temp, pressure_levels)
-
-        self.vertical_flux = -self.wind_w * self.air_temp * theta_deriv / self.potential_temp
+        for k in np.arange(1, len(self.flux)):
+            self.flux[k] -= 0#self.omega[k]*self.air_temp[k]*((self.potential_temp[k]-self.potential_temp[k-1])/(pressure_levels[k]-pressure_levels[k-1]))/self.potential_temp[k]
 
 
 class Atmosphere:
@@ -372,7 +390,7 @@ class Atmosphere:
         self.cartesian_coords = []
 
         self.pressure_levels: list[float] = [
-            1000, 950, 900, 800, 700, 500, 250, 100, 50, 10, 1
+            1050, 1025, 1000, 950, 900, 800, 700, 500, 250, 100, 50, 10, 1
         ]
         self.pressure_levels = [i * 100. for i in self.pressure_levels]
         self.n_levels = len(self.pressure_levels)
@@ -388,7 +406,8 @@ class Atmosphere:
         self.ground_temperature = []
         # list of temperatures above pixels (K)
         self.air_temperature: list = [[] for x in range(self.n_levels)]
-        # list of geopotentials above pixels (K)
+
+        # list of geopotential above pixels (m^2 s^-2)
         self.geopotential: list = [[] for x in range(self.n_levels)]
 
         # list of east-west winds (u) at boundary locations (ms^-1)
@@ -426,7 +445,7 @@ class Atmosphere:
         self.boundaries[-1].name = name
 
     def fetch_temps(self):
-        self.ground_temp = [pixel.ground_temp for pixel in self.pixels]
+        self.ground_temperature = [pixel.ground_temp for pixel in self.pixels]
         for k in range(self.n_levels):
             self.air_temperature[k] = [pixel.air_temp[k]
                                        for pixel in self.pixels]
@@ -475,7 +494,12 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
         for pixel in self.pixels:
-            pixel.air_temp += pixel.flux
+            pixel.air_temp += DT*pixel.flux # tracer
+
+    def fetch_surface_pressure(self):
+        pressures = [pixel.surface_pressure/100 for pixel in self.pixels]
+        print(round(np.min(pressures),2), round(np.max(pressures),2))
+        self.sp_interp = RBFInterpolator(y=self.cartesian_coords, d=pressures, kernel='linear')
 
 
 def build_atmosphere(n_points: int) -> Atmosphere:
@@ -494,12 +518,32 @@ def build_atmosphere(n_points: int) -> Atmosphere:
         standard_pressure.append(float(p))
     f.close()
 
-    # this is the initial temperature profile
+    # resample the US standard atmosphere to initialise temperatures
+    # not all pressure levels are guaranteed to be in the limits of the data
+    # so we first sample the levels we know will be within the data
+
+    pressure_sample = []
+    for x in atmosphere.pressure_levels:
+        if x < 101300:
+            pressure_sample.append(x)
+
+    # this is the initial temperature profile for levels
     temp_profile = np.interp(
-        x=atmosphere.pressure_levels[::-1],
+        x=pressure_sample[::-1],
         xp=standard_pressure[::-1],
         fp=standard_temp[::-1]
     )[::-1]
+
+    # now we extrapolate temperatures at higher pressures by defining a lower
+    # atmosphere lapse rate
+    temp_gradient = (temp_profile[1]-temp_profile[0]) / (pressure_sample[1]-pressure_sample[0])
+    missing_levels = list(set(atmosphere.pressure_levels) - set(pressure_sample))
+    bottom_temp = temp_profile[0]
+
+    # and add extrapolate temperatures to the start of our temperature profile
+    for level in missing_levels[::-1]:
+        new_temp = bottom_temp + temp_gradient*(level - pressure_sample[0])
+        temp_profile = np.insert(temp_profile, 0, new_temp)
 
     # construct fibonacci sphere of points, record lats and lons for plotting
     points_list = fibonacci(n_points)

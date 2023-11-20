@@ -2,6 +2,7 @@ import construct_atmosphere as cs
 import simulation as simulation
 from claude_constants import DAY
 from claude_plotting import plotting_init
+import json
 
 # initialise atmosphere, create points at initial temperatures
 atmosphere = cs.build_atmosphere(150)
@@ -13,6 +14,8 @@ fig = plotting_init(atmosphere)
 sun_lon = 0  # where the sun is initially overhead
 time = 0     # start the clock
 
+# time, sun_lon = simulation.load(atmosphere)
+
 while True:
 
     # output how far we are into the simulation
@@ -20,3 +23,5 @@ while True:
 
     # perform calculations, move onto the next time step
     sun_lon, time = simulation.run(sun_lon, time, atmosphere, fig)
+
+    simulation.save(sun_lon, time, atmosphere)
