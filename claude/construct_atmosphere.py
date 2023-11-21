@@ -5,15 +5,20 @@ from numpy._typing import NDArray
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import SphericalVoronoi, geometric_slerp
 
-from claude_constants import (ANGULAR_SPEED, DT, LUMINOSITY, PLANETARY_RADIUS,
-                              SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
-                              STEFAN_BOLTZMANN)
+from claude_constants import (
+    ANGULAR_SPEED,
+    DT,
+    LUMINOSITY,
+    PLANETARY_RADIUS,
+    SPEC_GAS_CONST,
+    SPEC_HC_DRY_AIR,
+    STEFAN_BOLTZMANN,
+)
 from common_functions import cartesian_to_polar, polar_to_cartesian
 from fibonacci_spiral import fibonacci
 
 
 class Boundary:
-
     def __init__(self, lat: float, lon: float, length: float, levels: int):
         # length of this boundary (metres)
         self.length = length
@@ -23,25 +28,28 @@ class Boundary:
         self.longitude = lon
         self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)
 
-        self.x, self.y, self.z = polar_to_cartesian(
-            [self.latitude, self.longitude])
+        self.x, self.y, self.z = polar_to_cartesian([self.latitude, self.longitude])
         self._coords = [self.x, self.y, self.z]
         self.coords = np.reshape(self._coords, (-1, 3))
 
-        self._lat_plus_coords = [polar_to_cartesian(
-            [self.latitude+0.01, self.longitude])]
+        self._lat_plus_coords = [
+            polar_to_cartesian([self.latitude + 0.01, self.longitude])
+        ]
         self.lat_plus_coords = np.reshape(self._lat_plus_coords, (-1, 3))
 
-        self._lat_minus_coords = [polar_to_cartesian(
-            [self.latitude-0.01, self.longitude])]
+        self._lat_minus_coords = [
+            polar_to_cartesian([self.latitude - 0.01, self.longitude])
+        ]
         self.lat_minus_coords = np.reshape(self._lat_minus_coords, (-1, 3))
 
-        self._lon_plus_coords = [polar_to_cartesian(
-            [self.latitude, self.longitude+0.01])]
+        self._lon_plus_coords = [
+            polar_to_cartesian([self.latitude, self.longitude + 0.01])
+        ]
         self.lon_plus_coords = np.reshape(self._lon_plus_coords, (-1, 3))
 
-        self._lon_minus_coords = [polar_to_cartesian(
-            [self.latitude, self.longitude-0.01])]
+        self._lon_minus_coords = [
+            polar_to_cartesian([self.latitude, self.longitude - 0.01])
+        ]
         self.lon_minus_coords = np.reshape(self._lon_minus_coords, (-1, 3))
 
         # east-west velocity at boundary centre (ms^-1)
@@ -66,7 +74,6 @@ class Boundary:
         self.bordering_pixels.add(pixel)
 
     def dT_dlat(self, atmosphere):
-
         res = 0.01
 
         output = np.zeros(atmosphere.n_levels)
@@ -75,12 +82,11 @@ class Boundary:
             output[k] = (
                 atmosphere.temperature_interp[k](self.lat_plus_coords)[0]
                 - atmosphere.temperature_interp[k](self.lat_minus_coords)[0]
-            )/(2*res*PLANETARY_RADIUS)
+            ) / (2 * res * PLANETARY_RADIUS)
 
         return output
 
     def dT_dlon(self, atmosphere):
-
         res = 0.01
 
         output = np.zeros(atmosphere.n_levels)
@@ -89,24 +95,23 @@ class Boundary:
             output[k] = (
                 atmosphere.temperature_interp[k](self.lon_plus_coords)[0]
                 - atmosphere.temperature_interp[k](self.lon_minus_coords)[0]
-            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
+            ) / (2 * res * PLANETARY_RADIUS * math.sin(self.latitude))
 
         return output
 
     def update_wind(self, atmosphere):
         if not self.calculated:
-            self.wind_u += DT * (- self.f * self.wind_v -
-                                 self.dT_dlon(atmosphere) - self.wind_u*1E-5)
-            self.wind_v += DT * (+ self.f * self.wind_u -
-                                 self.dT_dlat(atmosphere) - self.wind_v*1E-5)
+            self.wind_u += DT * (
+                -self.f * self.wind_v - self.dT_dlon(atmosphere) - self.wind_u * 1e-5
+            )
+            self.wind_v += DT * (
+                +self.f * self.wind_u - self.dT_dlat(atmosphere) - self.wind_v * 1e-5
+            )
             self.calculated = True
 
 
 class Pixel:
-
-    def __init__(self, lat: float, lon: float,
-                 init_temps: NDArray, levels: NDArray
-                 ):
+    def __init__(self, lat: float, lon: float, init_temps: NDArray, levels: NDArray):
         # latitude of pixel centre (radians)
         self.latitude = lat
         # longitude of pixel centre (radians)
@@ -116,12 +121,11 @@ class Pixel:
         # area of the pixel (square metres)
         self.area = 0.0
 
-        self.x, self.y, self.z = polar_to_cartesian(
-            [self.latitude, self.longitude])
+        self.x, self.y, self.z = polar_to_cartesian([self.latitude, self.longitude])
 
         # average temperature of air above pixel
         # self.air_temp = init_temps
-        self.air_temp = [x+20*math.sin(self.latitude) for x in init_temps]
+        self.air_temp = [x + 20 * math.sin(self.latitude) for x in init_temps]
         # average temperature of pixel (Kelvin)
         self.ground_temp = 270 + 20 * math.sin(self.latitude)
         # up-down velocity in pixel centre (ms^-1)
@@ -130,12 +134,9 @@ class Pixel:
         levels = np.array(levels)
 
         fl = 0.0
-        self.optical_depth = \
-            (6.0 - 4.5 * math.cos(self.latitude)**2) \
-            * (
-                (fl * (levels / levels[0]))
-                + (1-fl) * (levels / levels[0])**4
-            )
+        self.optical_depth = (6.0 - 4.5 * math.cos(self.latitude) ** 2) * (
+            (fl * (levels / levels[0])) + (1 - fl) * (levels / levels[0]) ** 4
+        )
 
         # NB see update_temp() for paper reference for the form of this
         # basically the linear term fl is to improve representation of the
@@ -150,9 +151,9 @@ class Pixel:
         self.heating = np.zeros(len(levels))
 
         # unit heat capacity of material (Joules per kilo per Kelvin)
-        self.ground_heat_capacity = 1E5
+        self.ground_heat_capacity = 1e5
         # unit heat capacity of material (Joules per kilo per Kelvin)
-        self.air_heat_capacity = 1E4
+        self.air_heat_capacity = 1e4
         # how reflective the ground in this pixel is (0-1)
         self.albedo = 0.3
 
@@ -171,7 +172,6 @@ class Pixel:
         return "Pixel " + str(self.name)
 
     def update_temp(self, pressure_levels, sun_lon: float):
-
         # NB the grey radiation model here is based on Frierson, Held, and
         # Zurita-Gotor, J. of the Atmos. Sci. (2006), with some modifications
         # https://www.gfdl.noaa.gov/bibliography/related_files/dmwf0601.pdf
@@ -180,39 +180,48 @@ class Pixel:
 
         # calculate LW upward radiation starting with thermal radiation from
         # the surface, then add contibutions from successive layers
-        self.upward_radiation[0] = STEFAN_BOLTZMANN*(self.ground_temp**4)
+        self.upward_radiation[0] = STEFAN_BOLTZMANN * (self.ground_temp**4)
         for k in np.arange(1, nlevels):
             self.upward_radiation[k] = (
-                self.upward_radiation[k-1] +
-                (self.optical_depth[k]-self.optical_depth[k-1])
-                * (STEFAN_BOLTZMANN*(self.air_temp[k]**4))
-            ) / (1 + self.optical_depth[k-1] - self.optical_depth[k])
+                self.upward_radiation[k - 1]
+                + (self.optical_depth[k] - self.optical_depth[k - 1])
+                * (STEFAN_BOLTZMANN * (self.air_temp[k] ** 4))
+            ) / (1 + self.optical_depth[k - 1] - self.optical_depth[k])
 
         # calculate LW downward radiation, starting with thermal radiation
         # from top layer, then add contributions from successive layers,
         # working down through the atmosphere
         # NB downward radiation is defined as 0 at top-of-atmosphere
         # (incoming radiation is shortwave)
-        for k in np.arange(0, nlevels-1)[::-1]:
+        for k in np.arange(0, nlevels - 1)[::-1]:
             self.downward_radiation[k] = (
-                self.downward_radiation[k+1]
-                - (self.optical_depth[k+1] - self.optical_depth[k])
-                * STEFAN_BOLTZMANN*(self.air_temp[k]**4)
-            ) / (1 + self.optical_depth[k] - self.optical_depth[k+1])
+                self.downward_radiation[k + 1]
+                - (self.optical_depth[k + 1] - self.optical_depth[k])
+                * STEFAN_BOLTZMANN
+                * (self.air_temp[k] ** 4)
+            ) / (1 + self.optical_depth[k] - self.optical_depth[k + 1])
 
         # take vertical gradient of the net LW flux
         z_gradient = np.gradient(
-            self.upward_radiation - self.downward_radiation, pressure_levels)
+            self.upward_radiation - self.downward_radiation, pressure_levels
+        )
 
         # insolation
-        solar = LUMINOSITY * max(0, math.sin(self.latitude)) * \
-            max(0, math.sin(self.longitude - sun_lon))
+        solar = (
+            LUMINOSITY
+            * max(0, math.sin(self.latitude))
+            * max(0, math.sin(self.longitude - sun_lon))
+        )
 
         # calculate heating effect of net flux (I'm sure there's a way to do
         # this without a for loop, I'm just a big dumb)
         for k in np.arange(nlevels):
-            self.heating[k] = SPEC_GAS_CONST * self.air_temp[k] * \
-                z_gradient[k] / (SPEC_HC_DRY_AIR * pressure_levels[k])
+            self.heating[k] = (
+                SPEC_GAS_CONST
+                * self.air_temp[k]
+                * z_gradient[k]
+                / (SPEC_HC_DRY_AIR * pressure_levels[k])
+            )
 
             # approximate SW heating of ozone
             # if pressure_levels[k] < 400*100:
@@ -221,10 +230,15 @@ class Pixel:
 
         # apply heating to air and to the ground
         self.air_temp += self.heating * DT
-        self.ground_temp += DT * (
-            (1-self.albedo)*solar +
-            self.downward_radiation[0] - self.upward_radiation[0]
-        ) / self.ground_heat_capacity
+        self.ground_temp += (
+            DT
+            * (
+                (1 - self.albedo) * solar
+                + self.downward_radiation[0]
+                - self.upward_radiation[0]
+            )
+            / self.ground_heat_capacity
+        )
 
         # reset the arrays for the next timestep
         self.upward_radiation *= 0
@@ -235,7 +249,6 @@ class Pixel:
         self.boundaries.append(boundary_point)
 
     def calculate_advection(self, attr_name):
-
         self.flux = np.zeros(len(self.air_temp))
 
         # get value of advected property (e.g. tracer, air_temp)
@@ -243,12 +256,11 @@ class Pixel:
         own_property = getattr(self, attr_name)
 
         for boundary in self.boundaries:
-
             # get value of advected property in pixel on the other
             # side of this boundary
             neighbour_property = getattr(
-                boundary.bordering_pixels.difference([self]).pop(),
-                attr_name)
+                boundary.bordering_pixels.difference([self]).pop(), attr_name
+            )
 
             if boundary.relative_pos[0][0] == self.name:
                 rp = boundary.relative_pos[0][1:]
@@ -259,9 +271,7 @@ class Pixel:
                 # dot product of velocity vector and normalised relative
                 # position vector of the boundary
                 # positive if out of pixel, negative if into pixel
-                contribution = np.dot(
-                    [boundary.wind_u[k], boundary.wind_v[k]], rp
-                )
+                contribution = np.dot([boundary.wind_u[k], boundary.wind_v[k]], rp)
 
                 # to represent u and v being "flipped" when going over the pole
                 if boundary.is_polar and self.is_polar:
@@ -271,18 +281,16 @@ class Pixel:
                 # or out of pixel
 
                 if contribution > 0:
-                    self.flux[k] -= contribution*own_property[k]
+                    self.flux[k] -= contribution * own_property[k]
                 else:
-                    self.flux[k] -= contribution*neighbour_property[k]
+                    self.flux[k] -= contribution * neighbour_property[k]
 
         # scale total influx or outflux by pixel area
         self.flux /= self.area
 
 
 class Atmosphere:
-
     def __init__(self):
-
         # list of pixels (horizontal grid points) in the atmosphere
         self.pixels: list[Pixel] = []
 
@@ -293,9 +301,19 @@ class Atmosphere:
         self.cartesian_coords = []
 
         self.pressure_levels: list[float] = [
-            1000, 950, 900, 800, 700, 500, 250, 100, 50, 10, 1
+            1000,
+            950,
+            900,
+            800,
+            700,
+            500,
+            250,
+            100,
+            50,
+            10,
+            1,
         ]
-        self.pressure_levels = [i * 100. for i in self.pressure_levels]
+        self.pressure_levels = [i * 100.0 for i in self.pressure_levels]
         self.n_levels = len(self.pressure_levels)
 
         # list of boundaries between pixels (contain velocity data) (ms^-1)
@@ -338,7 +356,8 @@ class Atmosphere:
     def add_boundary(self, boundary_point, name):
         self.boundaries.append(boundary_point)
         self.boundary_locations.append(
-            (boundary_point.latitude, boundary_point.longitude))
+            (boundary_point.latitude, boundary_point.longitude)
+        )
         self.boundary_latitudes.append(boundary_point.latitude)
         self.boundary_longitudes.append(boundary_point.longitude)
         self.boundaries[-1].name = name
@@ -346,29 +365,22 @@ class Atmosphere:
     def fetch_temps(self):
         self.ground_temp = [pixel.ground_temp for pixel in self.pixels]
         for k in range(self.n_levels):
-            self.air_temperature[k] = [pixel.air_temp[k]
-                                       for pixel in self.pixels]
+            self.air_temperature[k] = [pixel.air_temp[k] for pixel in self.pixels]
             self.temperature_interp[k] = RBFInterpolator(
-                y=self.cartesian_coords,
-                d=self.air_temperature[k],
-                kernel='linear'
+                y=self.cartesian_coords, d=self.air_temperature[k], kernel="linear"
             )
 
     def fetch_tracer(self):
         for k in range(self.n_levels):
             self.tracer[k] = [pixel.tracer[k] for pixel in self.pixels]
             self.tracer_interp[k] = RBFInterpolator(
-                y=self.cartesian_coords,
-                d=self.tracer[k],
-                kernel='linear'
+                y=self.cartesian_coords, d=self.tracer[k], kernel="linear"
             )
 
     def fetch_winds(self):
         for k in range(self.n_levels):
-            self.wind_u[k] = [boundary.wind_u[k]
-                              for boundary in self.boundaries]
-            self.wind_v[k] = [boundary.wind_v[k]
-                              for boundary in self.boundaries]
+            self.wind_u[k] = [boundary.wind_u[k] for boundary in self.boundaries]
+            self.wind_v[k] = [boundary.wind_v[k] for boundary in self.boundaries]
             self.wind_w[k] = [pixel.wind_w[k] for pixel in self.pixels]
 
         self.winds = [self.wind_u, self.wind_v, self.wind_w]
@@ -380,14 +392,14 @@ class Atmosphere:
         for k in range(self.n_levels):
             self.flux[k] = [pixel.flux[k] for pixel in self.pixels]
             self.flux_interp[k] = RBFInterpolator(
-                y=self.cartesian_coords, d=self.flux[k], kernel='linear')
+                y=self.cartesian_coords, d=self.flux[k], kernel="linear"
+            )
 
         for pixel in self.pixels:
-            pixel.air_temp += pixel.flux*DT
+            pixel.air_temp += pixel.flux * DT
 
 
 def build_atmosphere(n_points: int) -> Atmosphere:
-
     atmosphere = Atmosphere()
 
     # read temperature in from standard atmosphere,
@@ -406,7 +418,7 @@ def build_atmosphere(n_points: int) -> Atmosphere:
     temp_profile = np.interp(
         x=atmosphere.pressure_levels[::-1],
         xp=standard_pressure[::-1],
-        fp=standard_temp[::-1]
+        fp=standard_temp[::-1],
     )[::-1]
 
     # construct fibonacci sphere of points, record lats and lons for plotting
@@ -420,53 +432,58 @@ def build_atmosphere(n_points: int) -> Atmosphere:
     # add each fibonacci point to the atmosphere object
     i = 0
     for point in points_list:
-        atmosphere.add_pixel(Pixel(point[1], point[0], np.copy(
-            temp_profile), np.array(atmosphere.pressure_levels)), i)
+        atmosphere.add_pixel(
+            Pixel(
+                point[1],
+                point[0],
+                np.copy(temp_profile),
+                np.array(atmosphere.pressure_levels),
+            ),
+            i,
+        )
         i += 1
 
     # create voronoi pattern around pixel points to calculate boundaries
     sv = SphericalVoronoi(
         [polar_to_cartesian(point) for point in atmosphere.pixel_locations],
-        radius=1.0, threshold=1e-6
+        radius=1.0,
+        threshold=1e-6,
     )
     sv.sort_vertices_of_regions()
-    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS ** 2
+    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS**2
 
     # loop through each pixel
     ii = 0
     for i, region in enumerate(sv.regions):
-
         atmosphere.pixels[i].area = pixel_areas[i]
-        atmosphere.cartesian_coords.append([
-            atmosphere.pixels[i].x,
-            atmosphere.pixels[i].y,
-            atmosphere.pixels[i].z
-        ])
+        atmosphere.cartesian_coords.append(
+            [atmosphere.pixels[i].x, atmosphere.pixels[i].y, atmosphere.pixels[i].z]
+        )
 
         n = len(region)  # number of boundaries to that region
         for j in range(n):
-
             # for each Voronoi vertex,
             # connect to the next vertex to create a boundary,
             # calculate the centre of this boundary and its length
             boundary_lat, boundary_lon = cartesian_to_polar(
                 geometric_slerp(
-                    sv.vertices[region][j],
-                    sv.vertices[region][(j + 1) % n],
-                    0.5
+                    sv.vertices[region][j], sv.vertices[region][(j + 1) % n], 0.5
                 )
             )[1:]
 
-            boundary_length = math.acos(
-                np.dot(
-                    sv.vertices[region][j], sv.vertices[region][(j + 1) % n]
+            boundary_length = (
+                math.acos(
+                    np.dot(sv.vertices[region][j], sv.vertices[region][(j + 1) % n])
                 )
-            ) * PLANETARY_RADIUS
+                * PLANETARY_RADIUS
+            )
 
             # create boundary object
             boundary_point = Boundary(
-                lat=boundary_lat, lon=boundary_lon, length=boundary_length,
-                levels=atmosphere.n_levels
+                lat=boundary_lat,
+                lon=boundary_lon,
+                length=boundary_length,
+                levels=atmosphere.n_levels,
             )
 
             # Check if the boundary is already represented in the atmosphere
@@ -500,7 +517,6 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
     # now find out which pixels contain the poles
     for pixel in atmosphere.pixels:
-
         # firstly calculate distance from boundary centre
         # to pixel centre
 
@@ -511,7 +527,6 @@ def build_atmosphere(n_points: int) -> Atmosphere:
         avg_sep_sq = []
 
         for boundary in pixel.boundaries:
-
             dlat = boundary.latitude - pixel.latitude
             dlon = boundary.longitude - pixel.longitude
 
@@ -519,10 +534,10 @@ def build_atmosphere(n_points: int) -> Atmosphere:
             # this means it's over the longitude boundary and so
             # can be corrected to remove false positives
 
-            if dlon > 1.5*math.pi:
-                dlon -= 2*math.pi
-            elif dlon < -1.5*math.pi:
-                dlon += 2*math.pi
+            if dlon > 1.5 * math.pi:
+                dlon -= 2 * math.pi
+            elif dlon < -1.5 * math.pi:
+                dlon += 2 * math.pi
 
             avg_sep_sq.append(dlat**2 + dlon**2)
 
@@ -537,23 +552,21 @@ def build_atmosphere(n_points: int) -> Atmosphere:
             num_changes = 0
             first_time = False
             for i in range(len(pixel.boundaries)):
-
                 mean = np.mean(avg_sep_sq)
                 boundary = pixel.boundaries[i]
 
                 # if boundary is anomalously far away
                 if avg_sep_sq[i] > mean:
-
                     # move boundary along by pi radians
                     boundary.longitude += math.pi
                     if boundary.longitude > math.pi:
-                        boundary.longitude -= 2*math.pi
+                        boundary.longitude -= 2 * math.pi
 
                     # see if new location is closer to pixel
-                    new_test = (boundary.longitude - pixel.longitude)**2 \
-                        + (boundary.latitude - pixel.latitude)**2
+                    new_test = (boundary.longitude - pixel.longitude) ** 2 + (
+                        boundary.latitude - pixel.latitude
+                    ) ** 2
                     if new_test < avg_sep_sq[i]:
-
                         # this boundary goes over the pole, so
                         # this pixel contains the pole
 
@@ -570,28 +583,27 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                     # reset boundary position
                     boundary.longitude -= math.pi
                     if boundary.longitude < -math.pi:
-                        boundary.longitude += 2*math.pi
+                        boundary.longitude += 2 * math.pi
 
         for boundary in pixel.boundaries:
-
             lon_diff: float = boundary.longitude - pixel.longitude
             lat_diff: float = boundary.latitude - pixel.latitude
 
             # check if boundary goes over longitude (circular)
             # boundary and move boundary to effective location
-            if lon_diff < - 1.75*math.pi:
-                lon_diff += 2*math.pi
-            elif lon_diff > 1.75*math.pi:
-                lon_diff -= 2*math.pi
+            if lon_diff < -1.75 * math.pi:
+                lon_diff += 2 * math.pi
+            elif lon_diff > 1.75 * math.pi:
+                lon_diff -= 2 * math.pi
 
             # check if boundary goes over the pole and
             # move boundary to effective location
             if boundary.is_polar:
                 lon_diff -= math.pi
-                if boundary.latitude < 0.5*math.pi:
-                    lat_diff += 2*boundary.latitude
-                elif boundary.latitude > 0.5*math.pi:
-                    lat_diff += 2*(math.pi - boundary.latitude)
+                if boundary.latitude < 0.5 * math.pi:
+                    lat_diff += 2 * boundary.latitude
+                elif boundary.latitude > 0.5 * math.pi:
+                    lat_diff += 2 * (math.pi - boundary.latitude)
 
             sep_mag = math.sqrt(lon_diff**2 + lat_diff**2)
             sep_mag /= boundary.length
@@ -605,7 +617,12 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                 boundary.relative_pos[1][1] = lon_diff / sep_mag
                 boundary.relative_pos[1][2] = lat_diff / sep_mag
 
-    print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
-          + str(len(atmosphere.boundaries)) + ' boundaries')
+    print(
+        "Atmosphere constructed, "
+        + str(len(atmosphere.pixels))
+        + " points, "
+        + str(len(atmosphere.boundaries))
+        + " boundaries"
+    )
 
     return atmosphere

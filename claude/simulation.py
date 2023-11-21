@@ -7,7 +7,6 @@ from claude_plotting import plotting
 
 
 def run(sun_lon: float, time: float, atmosphere, fig):
-
     for pixel in atmosphere.pixels:
         pixel.update_temp(np.array(atmosphere.pressure_levels), sun_lon)
 
@@ -19,7 +18,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         boundary.update_wind(atmosphere)
 
     for pixel in atmosphere.pixels:
-        pixel.calculate_advection("air_temp")   # 'tracer'
+        pixel.calculate_advection("air_temp")  # 'tracer'
 
     atmosphere.fetch_winds()
     atmosphere.fetch_flux()
