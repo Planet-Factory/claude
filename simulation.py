@@ -17,7 +17,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         pixel.update_potential_temp(p_levels)
         pixel.update_geopotential(p_levels)
         pixel.update_surface_pressure(p_levels)
-        
+
         # for k in range(len(atmosphere.pressure_levels)):
             # if pixel.tracer[k] < 0.0: pixel.tracer[k] = 0.0
 
@@ -40,9 +40,9 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
-    plotting(fig, atmosphere, time, plot_index=-1)
+    plotting(fig, atmosphere, time, plot_index=3)
     # zonal_visualisation(fig, atmosphere, time)
-    # advection_diagnostic_plotting(fig, atmosphere)
+    # advection_diagnostic_plotting(fig, atmosphere, 68)
 
     ###
 

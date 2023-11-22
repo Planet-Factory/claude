@@ -18,4 +18,4 @@ PLANETARY_RADIUS = 6.4E6 			# radius of planet (metres)
 
 ###
 
-DT = 60.0*14.0						# time step (seconds)
+DT = 60.0*7						# time step (seconds)

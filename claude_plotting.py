@@ -54,9 +54,14 @@ def plotting(fig, atmosphere, time, plot_index):
     #              )
 
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.flux_interp[plot_index](test_list).reshape(
+                 atmosphere.geopotential_interp[plot_index](test_list).reshape(
                      len(grid_latitudes), len(grid_longitudes))
                  )
+
+    # plt.contourf(grid_longitudes, grid_latitudes,
+    #              atmosphere.flux_interp[plot_index](test_list).reshape(
+    #                  len(grid_latitudes), len(grid_longitudes))
+    #              )
 
     # plt.contourf(grid_longitudes, grid_latitudes,
     #              atmosphere.sp_interp(test_list).reshape(
@@ -162,7 +167,7 @@ def polar_diagnostic_plotting(atmosphere):
     plt.show()
 
 
-def advection_diagnostic_plotting(fig, atmosphere):
+def advection_diagnostic_plotting(fig, atmosphere, pixel_number):
     ''' use this within the simulation run() loop'''
 
     index = -1
@@ -170,10 +175,9 @@ def advection_diagnostic_plotting(fig, atmosphere):
     plt.figure(num="CLAuDE")
     plt.cla()
 
-    chosen_pixel = atmosphere.pixels[92]
+    chosen_pixel = atmosphere.pixels[pixel_number]
     plt.scatter(chosen_pixel.longitude, chosen_pixel.latitude, color='red')
-    plt.text(chosen_pixel.longitude+0.01,
-             chosen_pixel.latitude+0.01, str(chosen_pixel.flux[index]))
+    plt.text(chosen_pixel.longitude+0.01, chosen_pixel.latitude+0.01, 'total flux: '+str(round(chosen_pixel.flux[index], 2)))
 
     for boundary in chosen_pixel.boundaries:
 
@@ -196,33 +200,32 @@ def advection_diagnostic_plotting(fig, atmosphere):
             elif boundary.latitude > 0.5*np.pi:
                 lat_diff += 2*(np.pi - boundary.latitude)
 
-        pad = 0
+        pad = -0.06
 
         if boundary.relative_pos[0][0] == chosen_pixel.name:
             rp = boundary.relative_pos[0][1:]
         elif boundary.relative_pos[1][0] == chosen_pixel.name:
             rp = boundary.relative_pos[1][1:]
 
-        plt.scatter(boundary.longitude+pad, boundary.latitude, color='blue')
-        plt.text(boundary.longitude+0.05+pad, boundary.latitude-0.01,
-                 str(round(lon_diff, 2))+', '+str(round(lat_diff, 2)))
-        plt.text(boundary.longitude+0.01+pad, boundary.latitude +
-                 0.01, str(round(rp[0], 2))+', '+str(round(rp[1], 2)))
-        plt.quiver(boundary.longitude+pad, boundary.latitude,
+        plt.scatter(boundary.longitude, boundary.latitude, color='blue')
+
+        plt.quiver(boundary.longitude, boundary.latitude,
                    boundary.wind_u[index], boundary.wind_v[index])
 
-        contribution = np.dot(
-            [boundary.wind_u[index], boundary.wind_v[index]], rp
-        )
+        u = boundary.wind_u[index]
+        v = boundary.wind_v[index]
 
-        plt.text(boundary.longitude+0.01+pad, boundary.latitude +
-                 0.05, str(round(contribution, 3)))
+        contribution = np.dot([u, v], rp)/boundary.length
+
+        plt.text(boundary.longitude+0.01+pad, boundary.latitude + 0.07, 'u: ('+str(round(u, 3))+','+str(round(v, 3))+')')
+
+        plt.text(boundary.longitude+0.01+pad, boundary.latitude + 0.05, 'contribution: '+str(round(contribution, 3)))
 
         if contribution > 0:
             plt.text(boundary.longitude+0.01+pad,
-                     boundary.latitude+0.03, 'out')
+                     boundary.latitude+0.03, 'flow: out')
         else:
-            plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.03, 'in')
+            plt.text(boundary.longitude+0.01+pad, boundary.latitude+0.03, 'flow: in')
 
     plt.gca().axis('equal')
     plt.xlabel('Longitude')
@@ -309,7 +312,7 @@ def visualise_pixels(atmosphere):
     ax.set_zticks([])
     fig.set_size_inches(8, 8)
     plt.suptitle(
-        'blue = data locations, black = boundary midpoints'
+        'blue = data locations, black = boundary locations'
         # 'blue = pixel locations, green = voronoi vertices, black = midpoints'
     )
 
@@ -404,3 +407,28 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
 
     plt.pause(0.01)
+
+
+def pixel_boundaries_viz(pixel):
+
+    plt.scatter(0, 0, color='red')
+
+    for boundary in pixel.boundaries:
+
+        if boundary.relative_pos[0][0] == pixel.name:
+            rp = boundary.relative_pos[0][1:]
+        else:
+            rp = boundary.relative_pos[1][1:]
+
+        rp[0] /= boundary.length
+        rp[1] /= boundary.length
+
+        perp = [rp[1], -rp[0]]
+
+        plt.axline((rp[0]-rp[1], rp[1]+rp[0]), (rp[0]+rp[1], rp[1]-rp[0]), alpha=0.5)
+        plt.scatter(rp[0], rp[1], color='black')
+
+    plt.title('pixel '+str(pixel.name)+', (lat,lon) = ('+str(round(pixel.latitude, 2))+', '+str(round(pixel.longitude, 2))+')')
+    plt.xlim(-1.5, 1.5)
+    plt.ylim(-1.5, 1.5)
+    plt.show()

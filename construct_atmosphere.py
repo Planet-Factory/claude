@@ -356,11 +356,15 @@ class Pixel:
                 # add contribution of this boundary to total flux into
                 # or out of pixel
 
+                if boundary.name == 155:
+                    if k == 10:
+                        print(self.name, boundary.name, contribution, rp[0]/boundary.length, rp[1]/boundary.length)
+
                 if contribution > 0:
-                    self.flux[k] -= 0.00001*contribution*own_property[k]
+                    self.flux[k] -= contribution*own_property[k]
                 else:
-                    self.flux[k] -= 0.00001*contribution*neighbour_property[k]
-                    
+                    self.flux[k] -= contribution*neighbour_property[k]
+
                 self.horiz_div[k] -= contribution
 
         # scale total influx or outflux by pixel area
@@ -494,11 +498,12 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
         for pixel in self.pixels:
-            pixel.air_temp += DT*pixel.flux # tracer
+            if pixel.flux[-1] > 0.03: print(pixel.name)
+            pixel.air_temp += DT*pixel.flux  # tracer
 
     def fetch_surface_pressure(self):
         pressures = [pixel.surface_pressure/100 for pixel in self.pixels]
-        print(round(np.min(pressures),2), round(np.max(pressures),2))
+        print(round(np.min(pressures), 2), round(np.max(pressures), 2))
         self.sp_interp = RBFInterpolator(y=self.cartesian_coords, d=pressures, kernel='linear')
 
 
@@ -582,6 +587,25 @@ def build_atmosphere(n_points: int) -> Atmosphere:
         n = len(region)  # number of boundaries to that region
         for j in range(n):
 
+            vertex1 = region[j]
+            vertex2 = region[(j+1) % n]
+
+            matching = []
+            for k in range(len(sv.regions)):
+                if vertex1 in sv.regions[k]:
+                    if vertex2 in sv.regions[k]:
+                        matching.append(k)
+
+            print(matching)
+            matching.remove(i)
+
+            if abs(points_list[i][0] - points_list[matching[0]][0]) > np.pi:
+                x = (points_list[i][0] + points_list[matching[0]][0] + 2*np.pi) % 2*np.pi
+                lon_b = x - np.pi
+            else:
+                lon_b = (points_list[i][0] + points_list[matching[0]][0]) / 2
+                lat_b = (points_list[i][1] + points_list[matching[0]][1]) / 2
+
             # for each Voronoi vertex,
             # connect to the next vertex to create a boundary,
             # calculate the centre of this boundary and its length
@@ -592,6 +616,11 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                     0.5
                 )
             )[1:]
+
+
+            boundary_lat = lat_b
+            boundary_lon = lon_b
+
 
             boundary_length = math.acos(
                 np.dot(
@@ -635,6 +664,7 @@ def build_atmosphere(n_points: int) -> Atmosphere:
             pixel.add_boundary(boundary)
 
     # now find out which pixels contain the poles
+    # and calculate the relative position vectors for advection
     for pixel in atmosphere.pixels:
 
         # firstly calculate distance from boundary centre
@@ -715,9 +745,9 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
             # check if boundary goes over longitude (circular)
             # boundary and move boundary to effective location
-            if lon_diff < - 1.75*math.pi:
+            if lon_diff < - 1.5*math.pi:
                 lon_diff += 2*math.pi
-            elif lon_diff > 1.75*math.pi:
+            elif lon_diff > 1.5*math.pi:
                 lon_diff -= 2*math.pi
 
             # check if boundary goes over the pole and
