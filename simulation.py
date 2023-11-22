@@ -40,7 +40,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
-    plotting(fig, atmosphere, time, plot_index=3)
+    plotting(fig, atmosphere, time, plot_index=-1)
     # zonal_visualisation(fig, atmosphere, time)
     # advection_diagnostic_plotting(fig, atmosphere, 68)
 

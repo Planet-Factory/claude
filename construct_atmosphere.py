@@ -358,7 +358,7 @@ class Pixel:
 
                 if boundary.name == 155:
                     if k == 10:
-                        print(self.name, boundary.name, contribution, rp[0]/boundary.length, rp[1]/boundary.length)
+                        print(self.name, boundary.name, contribution, '(', round(rp[0]/boundary.length, 3), ',', round(rp[1]/boundary.length, 3), ')')
 
                 if contribution > 0:
                     self.flux[k] -= contribution*own_property[k]
@@ -596,15 +596,35 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                     if vertex2 in sv.regions[k]:
                         matching.append(k)
 
-            print(matching)
             matching.remove(i)
 
-            if abs(points_list[i][0] - points_list[matching[0]][0]) > np.pi:
-                x = (points_list[i][0] + points_list[matching[0]][0] + 2*np.pi) % 2*np.pi
-                lon_b = x - np.pi
-            else:
-                lon_b = (points_list[i][0] + points_list[matching[0]][0]) / 2
-                lat_b = (points_list[i][1] + points_list[matching[0]][1]) / 2
+            # points_list[i] is the current pixel
+            # points_list[matching[0]] is the pixel over the boundary
+
+
+
+            ### METHOD 1 - USE GEOMETRIC_SLERP
+
+            pixel1_loc_cart = polar_to_cartesian(points_list[i][::-1])
+            pixel2_loc_cart = polar_to_cartesian(points_list[matching[0]][::-1])
+
+            lat_b, lon_b = cartesian_to_polar(
+                geometric_slerp(
+                    pixel1_loc_cart,
+                    pixel2_loc_cart,
+                    0.5
+                )
+            )[1:]
+
+            ### METHOD 2 - LAT/LON DIFFERENCE
+
+            # if abs(points_list[i][0] - points_list[matching[0]][0]) > np.pi:
+            #     x = (points_list[i][0] + points_list[matching[0]][0] + 2*np.pi) % 2*np.pi
+            #     lon_b = x - np.pi
+            # else:
+            #     lon_b = (points_list[i][0] + points_list[matching[0]][0]) / 2
+            #     lat_b = (points_list[i][1] + points_list[matching[0]][1]) / 2
+
 
             # for each Voronoi vertex,
             # connect to the next vertex to create a boundary,
@@ -617,9 +637,14 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                 )
             )[1:]
 
-
+            ### REPLACE VERSION CALCULATED AT MIDPOINTS
             boundary_lat = lat_b
             boundary_lon = lon_b
+
+
+
+
+
 
 
             boundary_length = math.acos(
@@ -740,8 +765,10 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
         for boundary in pixel.boundaries:
 
-            lon_diff: float = boundary.longitude - pixel.longitude
-            lat_diff: float = boundary.latitude - pixel.latitude
+            other_pixel = boundary.bordering_pixels.difference([pixel]).pop()
+
+            lon_diff: float = other_pixel.longitude - pixel.longitude
+            lat_diff: float = other_pixel.latitude - pixel.latitude
 
             # check if boundary goes over longitude (circular)
             # boundary and move boundary to effective location
