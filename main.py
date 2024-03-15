@@ -2,7 +2,6 @@ import construct_atmosphere as cs
 import simulation as simulation
 from claude_constants import DAY
 from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels
-import json
 
 # initialise atmosphere, create points at initial temperatures
 atmosphere = cs.build_atmosphere(150)
@@ -11,7 +10,7 @@ atmosphere = cs.build_atmosphere(150)
 #     print(pixel.name)
 #     pixel_boundaries_viz(pixel)
 
-visualise_pixels(atmosphere)
+# visualise_pixels(atmosphere)
 # polar_diagnostic_plotting(atmosphere)
 fig = plotting_init(atmosphere)
 

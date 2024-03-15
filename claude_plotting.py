@@ -30,8 +30,6 @@ def plotting(fig, atmosphere, time, plot_index):
     plt.figure(num="CLAuDE")
     plt.cla()
 
-    plot_index = -1
-
     regridded_u = griddata(
         atmosphere.boundary_locations, atmosphere.winds[0][plot_index],
         (GRID_LATS, GRID_LONS),
@@ -54,9 +52,14 @@ def plotting(fig, atmosphere, time, plot_index):
     #              )
 
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.geopotential_interp[plot_index](test_list).reshape(
+                 atmosphere.gt_interp(test_list).reshape(
                      len(grid_latitudes), len(grid_longitudes))
                  )
+
+    # plt.contourf(grid_longitudes, grid_latitudes,
+    #              atmosphere.omega_interp[plot_index](test_list).reshape(
+    #                  len(grid_latitudes), len(grid_longitudes))
+    #              )
 
     # plt.contourf(grid_longitudes, grid_latitudes,
     #              atmosphere.flux_interp[plot_index](test_list).reshape(
@@ -358,7 +361,8 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
         # Takes the property from every pixel and then takes the mean of that list, over every Pressure Level
         # This is probably not the best way to reshape them
 
-        air_temps_gross = [pixel.air_temp for pixel in referenced_pixels]
+        air_temps_gross = [pixel.geopotential for pixel in referenced_pixels]
+        # air_temps_gross = [pixel.air_temp for pixel in referenced_pixels]
         air_temps = []
         for i in range(len(air_temps_gross[0])):
             air_temps.append(np.mean([air_temp[i] for air_temp in air_temps_gross]))

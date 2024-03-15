@@ -16,7 +16,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         pixel.update_temp(p_levels, sun_lon)
         pixel.update_potential_temp(p_levels)
         pixel.update_geopotential(p_levels)
-        pixel.update_surface_pressure(p_levels)
+        pixel.update_density(p_levels)
 
         # for k in range(len(atmosphere.pressure_levels)):
             # if pixel.tracer[k] < 0.0: pixel.tracer[k] = 0.0
@@ -25,22 +25,36 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     atmosphere.fetch_temps()
     atmosphere.fetch_geopotential()
+    atmosphere.fetch_surface_pressure()
+
+    atmosphere.fetch_u()
+    atmosphere.fetch_v()
+    atmosphere.fetch_omega()
 
     for boundary in atmosphere.boundaries:
         boundary.update_wind(atmosphere)
 
     for pixel in atmosphere.pixels:
-        pixel.calculate_advection("air_temp")   # 'tracer'
-        pixel.calculate_vertical_advection(np.array(atmosphere.pressure_levels))
+        pl = np.array(atmosphere.pressure_levels)
+        pixel.calculate_advection("air_temp", pl)   # 'tracer'
+        pixel.update_omega(pl)
+        pixel.calculate_vertical_advection(pl)
 
-    atmosphere.fetch_winds()
+    for pixel in atmosphere.pixels:
+        pixel.update_surface_pressure(p_levels)
+
     atmosphere.fetch_flux()
     atmosphere.fetch_tracer()
-    atmosphere.fetch_surface_pressure()
+    atmosphere.fetch_div()
+    # atmosphere.fetch_u()
+    # atmosphere.fetch_v()
+    # atmosphere.fetch_omega()
+    atmosphere.fetch_winds()
+    atmosphere.fetch_surface_temp()
 
     ###
 
-    plotting(fig, atmosphere, time, plot_index=-1)
+    plotting(fig, atmosphere, time, plot_index=-10)
     # zonal_visualisation(fig, atmosphere, time)
     # advection_diagnostic_plotting(fig, atmosphere, 68)
 
@@ -51,29 +65,31 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     return sun_lon, time
 
+
 def save(sun_lon: float, time: float, atmosphere):
-    
+
     python_data = {
         'time': time,
         'sun_lon': sun_lon,
-        'pixel_latitudes': atmosphere.latitudes, 
-        'pixel_longitudes': atmosphere.longitudes, 
+        'pixel_latitudes': atmosphere.latitudes,
+        'pixel_longitudes': atmosphere.longitudes,
         'boundary_latitudes': atmosphere.boundary_latitudes,
         'boundary_longitudes': atmosphere.boundary_longitudes,
-        'u': atmosphere.wind_u, 
-        'v':atmosphere.wind_v, 
-        'air_temp':atmosphere.air_temperature, 
-        'ground_temp':atmosphere.ground_temperature
+        'u': atmosphere.wind_u,
+        'v': atmosphere.wind_v,
+        'air_temp': atmosphere.air_temperature,
+        'ground_temp': atmosphere.ground_temperature
         }
-        
+
     with open('data.json', 'w') as file:
         json.dump(python_data, file)
 
+
 def load(atmosphere):
-    
+
     with open("data.json", "r") as f:
         my_dict = json.load(f)
-    
+
     n_pixels = len(my_dict["air_temp"][0])
     n_boundaries = len(my_dict["u"][0])
 

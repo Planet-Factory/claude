@@ -7,7 +7,7 @@ from scipy.spatial import SphericalVoronoi, geometric_slerp
 
 from claude_constants import (ANGULAR_SPEED, DT, LUMINOSITY, PLANETARY_RADIUS,
                               SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
-                              STEFAN_BOLTZMANN)
+                              STEFAN_BOLTZMANN, DAY)
 from common_functions import cartesian_to_polar, polar_to_cartesian
 from fibonacci_spiral import fibonacci
 
@@ -105,6 +105,14 @@ class Boundary:
                 - atmosphere.geopotential_interp[k](self.lat_minus_coords)[0]
             )/(2*res*PLANETARY_RADIUS)
 
+            flag = False
+
+            for pix in self.bordering_pixels:
+                if pix.surface_pressure < atmosphere.pressure_levels[k]:
+                    if not flag:
+                        output[k] *= -1
+                        flag = True
+
         return output
 
     def dgeopotential_dlon(self, atmosphere):
@@ -119,6 +127,69 @@ class Boundary:
                 - atmosphere.geopotential_interp[k](self.lon_minus_coords)[0]
             )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
 
+            flag = False
+
+            for pix in self.bordering_pixels:
+                if pix.surface_pressure < atmosphere.pressure_levels[k]:
+                    if not flag:
+                        output[k] *= -1
+                        flag = True
+        return output
+
+    def du_dlat(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.u_interp[k](self.lat_plus_coords)[0]
+                - atmosphere.u_interp[k](self.lat_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS)
+
+        return output
+
+    def du_dlon(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.u_interp[k](self.lon_plus_coords)[0]
+                - atmosphere.u_interp[k](self.lon_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
+
+        return output
+
+    def dv_dlat(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.v_interp[k](self.lat_plus_coords)[0]
+                - atmosphere.v_interp[k](self.lat_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS)
+
+        return output
+
+    def dv_dlon(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.v_interp[k](self.lon_plus_coords)[0]
+                - atmosphere.v_interp[k](self.lon_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
+
         return output
 
     def update_wind(self, atmosphere):
@@ -129,14 +200,20 @@ class Boundary:
         #     self.wind_v += DT * (+ self.f * self.wind_u -
         #                          self.dT_dlat(atmosphere) - self.wind_v*1E-5)
         #     self.calculated = True
-        
+
         if not self.calculated:
 
             self.wind_u *= 0.99
             self.wind_v *= 0.99
 
-            self.wind_u += DT * (- self.f * self.wind_v + self.wind_u*self.wind_v*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS - self.dgeopotential_dlon(atmosphere))
-            self.wind_v += DT * (+ self.f * self.wind_u - self.wind_u**2*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS - self.dgeopotential_dlat(atmosphere))
+            self.wind_u += DT * (- self.wind_u*self.du_dlon(atmosphere) - self.wind_v*self.du_dlat(atmosphere) 
+                - self.f * self.wind_v 
+                # + self.wind_u*self.wind_v*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS 
+                - self.dgeopotential_dlon(atmosphere))
+            self.wind_v += DT * (- self.wind_u*self.dv_dlon(atmosphere) - self.wind_v*self.dv_dlat(atmosphere) 
+                + self.f * self.wind_u 
+                # - self.wind_u**2*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS 
+                - self.dgeopotential_dlat(atmosphere))
             self.calculated = True
 
 
@@ -169,13 +246,19 @@ class Pixel:
         self.wind_w = [0.0] * len(levels)
         # pressure velocity (Pa s^-1)
         self.omega = np.zeros_like(self.wind_w)
+        self.solar_heating = 0
+
         # value of the horizontal wind divergence
         self.horiz_div = np.zeros_like(self.omega)
+
+        self.density = np.zeros_like(self.omega)
+        self.total_mass_flux = 0
 
         levels = np.array(levels)
 
         self.geopotential = np.zeros_like(levels)
         self.potential_temp = np.zeros_like(levels)
+        self.div = np.zeros_like(levels)
 
         fl = 0.0
         # self.optical_depth = \
@@ -257,6 +340,7 @@ class Pixel:
         # insolation
         solar = LUMINOSITY * max(0, math.sin(self.latitude)) * \
             max(0, math.sin(self.longitude - sun_lon))
+        self.solar_heating = solar
 
         # calculate heating effect of net flux (I'm sure there's a way to do
         # this without a for loop, I'm just a big dumb)
@@ -266,7 +350,7 @@ class Pixel:
 
             # approximate SW heating of ozone
             # if pressure_levels[k] < 400*100:
-            #   heating[k] += solar/(10.0*DAY*pressure_levels[k])
+                # self.heating[k] += solar/(100.0*DAY*pressure_levels[k])
             #   need to double check magnitude here
 
         # apply heating to air and to the ground
@@ -309,23 +393,36 @@ class Pixel:
         for k in np.arange(0, self.index_below)[::-1]:
             self.geopotential[k] = self.geopotential[k+1] - (pressure_levels[k]-pressure_levels[k+1])*(SPEC_GAS_CONST*self.air_temp[k])/pressure_levels[k]
 
+    def update_density(self, pressure_levels):
+        self.density = pressure_levels/(287*self.air_temp)
+
     def update_surface_pressure(self, pressure_levels):
+        # for k in np.arange(0, len(pressure_levels)-1)[::-1]:
+        #     self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
+
+        # omega_gradient = (self.omega[self.index_above] - self.omega[self.index_below])/(pressure_levels[self.index_above] - pressure_levels[self.index_below])
+        # omega_surface = self.omega[self.index_above] + omega_gradient*(pressure_levels[self.index_above] - self.surface_pressure)
+        # self.surface_pressure += DT*omega_surface
+
+        self.surface_pressure += DT*self.total_mass_flux
+
+    def update_omega(self, pressure_levels):
         for k in np.arange(0, len(pressure_levels)-1)[::-1]:
             self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
-
-        omega_gradient = (self.omega[self.index_above] - self.omega[self.index_below])/(pressure_levels[self.index_above] - pressure_levels[self.index_below])
-        omega_surface = self.omega[self.index_above] + omega_gradient*(pressure_levels[self.index_above] - self.surface_pressure)
-        self.surface_pressure += DT*omega_surface
+            if pressure_levels[k] > self.surface_pressure:
+                self.omega[k] = 0     
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
 
-    def calculate_advection(self, attr_name):
+    def calculate_advection(self, attr_name, pressure_levels):
 
         # get value of advected property (e.g. tracer, air_temp)
         # in this pixel
         own_property = getattr(self, attr_name)
-        self.flux = np.zeros(len(own_property))
+        # self.flux = np.zeros(len(own_property))
+        self.flux *= 0
+        self.total_mass_flux *= 0
         self.horiz_div = np.zeros(len(own_property))
 
         for boundary in self.boundaries:
@@ -355,11 +452,6 @@ class Pixel:
 
                 # add contribution of this boundary to total flux into
                 # or out of pixel
-
-                if boundary.name == 155:
-                    if k == 10:
-                        print(self.name, boundary.name, contribution, '(', round(rp[0]/boundary.length, 3), ',', round(rp[1]/boundary.length, 3), ')')
-
                 if contribution > 0:
                     self.flux[k] -= contribution*own_property[k]
                 else:
@@ -367,17 +459,22 @@ class Pixel:
 
                 self.horiz_div[k] -= contribution
 
+                if pressure_levels[k] < self.surface_pressure:
+                    if contribution > 0:
+                        self.total_mass_flux -= contribution*self.density[k]*(self.geopotential[k]-self.geopotential[k-1])
+                    else:
+                        neighbour_density = getattr(boundary.bordering_pixels.difference([self]).pop(), "density")
+                        self.total_mass_flux -= contribution*neighbour_density[k]*(self.geopotential[k]-self.geopotential[k-1])
+
         # scale total influx or outflux by pixel area
         self.flux /= self.area
         self.horiz_div /= self.area
+        self.total_mass_flux /= self.area
 
     def calculate_vertical_advection(self, pressure_levels):
 
-        k = 0
-        self.flux[k] -= 0#self.omega[k]*self.air_temp[k]*((self.potential_temp[k+1]-self.potential_temp[k])/(pressure_levels[k+1]-pressure_levels[k]))/self.potential_temp[k]
-
-        for k in np.arange(1, len(self.flux)):
-            self.flux[k] -= 0#self.omega[k]*self.air_temp[k]*((self.potential_temp[k]-self.potential_temp[k-1])/(pressure_levels[k]-pressure_levels[k-1]))/self.potential_temp[k]
+        for k in np.arange(0, len(self.flux)-1):
+            self.flux[k] -= self.omega[k]*((self.air_temp[k+1]-self.air_temp[k])/(pressure_levels[k+1]-pressure_levels[k]))           
 
 
 class Atmosphere:
@@ -392,9 +489,10 @@ class Atmosphere:
         self.latitudes = []
         self.longitudes = []
         self.cartesian_coords = []
+        self.cartesian_coords_boundaries = []
 
         self.pressure_levels: list[float] = [
-            1050, 1025, 1000, 950, 900, 800, 700, 500, 250, 100, 50, 10, 1
+            1100, 1075, 1050, 1025, 1000, 950, 900, 850, 800, 700, 500, 250, 100, 50, 10, 1
         ]
         self.pressure_levels = [i * 100. for i in self.pressure_levels]
         self.n_levels = len(self.pressure_levels)
@@ -423,6 +521,8 @@ class Atmosphere:
 
         # thermal flux within pixels (Kelvin per second)
         self.flux: list = [[] for x in range(self.n_levels)]
+        self.div: list = [[] for x in range(self.n_levels)]
+        self.omega: list = [[] for x in range(self.n_levels)]
         # concentration of abstract tracer within pixels
         self.tracer: list = [[] for x in range(self.n_levels)]
 
@@ -430,6 +530,10 @@ class Atmosphere:
         self.geopotential_interp = [None] * self.n_levels
         self.tracer_interp = [None] * self.n_levels
         self.flux_interp = [None] * self.n_levels
+        self.div_interp = [None] * self.n_levels
+        self.omega_interp = [None] * self.n_levels
+        self.u_interp = [None] * self.n_levels
+        self.v_interp = [None] * self.n_levels
 
         self.winds = [self.wind_u, self.wind_v, self.wind_w]
 
@@ -459,6 +563,14 @@ class Atmosphere:
                 kernel='linear'
             )
 
+    def fetch_solar(self):
+        self.solar_heating = [pixel.solar_heating for pixel in self.pixels]
+        self.solar_heating_interp = RBFInterpolator(
+            y=self.cartesian_coords,
+            d=self.solar_heating,
+            kernel='linear'
+        )        
+
     def fetch_geopotential(self):
         for k in range(self.n_levels):
             self.geopotential[k] = [pixel.geopotential[k]
@@ -466,6 +578,26 @@ class Atmosphere:
             self.geopotential_interp[k] = RBFInterpolator(
                 y=self.cartesian_coords,
                 d=self.geopotential[k],
+                kernel='linear'
+            )
+
+    def fetch_u(self):
+        for k in range(self.n_levels):
+            self.wind_u[k] = [boundary.wind_u[k]
+                                       for boundary in self.boundaries]
+            self.u_interp[k] = RBFInterpolator(
+                y=self.cartesian_coords_boundaries,
+                d=self.wind_u[k],
+                kernel='linear'
+            )
+
+    def fetch_v(self):
+        for k in range(self.n_levels):
+            self.wind_v[k] = [boundary.wind_v[k]
+                                       for boundary in self.boundaries]
+            self.v_interp[k] = RBFInterpolator(
+                y=self.cartesian_coords_boundaries,
+                d=self.wind_v[k],
                 kernel='linear'
             )
 
@@ -479,12 +611,12 @@ class Atmosphere:
             )
 
     def fetch_winds(self):
-        for k in range(self.n_levels):
-            self.wind_u[k] = [boundary.wind_u[k]
-                              for boundary in self.boundaries]
-            self.wind_v[k] = [boundary.wind_v[k]
-                              for boundary in self.boundaries]
-            self.wind_w[k] = [pixel.wind_w[k] for pixel in self.pixels]
+        # for k in range(self.n_levels):
+        #     self.wind_u[k] = [boundary.wind_u[k]
+        #                       for boundary in self.boundaries]
+        #     self.wind_v[k] = [boundary.wind_v[k]
+        #                       for boundary in self.boundaries]
+        #     self.wind_w[k] = [pixel.wind_w[k] for pixel in self.pixels]
 
         self.winds = [self.wind_u, self.wind_v, self.wind_w]
 
@@ -498,13 +630,29 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
         for pixel in self.pixels:
-            if pixel.flux[-1] > 0.03: print(pixel.name)
+            # if pixel.flux[-1] > 0.03: print(pixel.name)
             pixel.air_temp += DT*pixel.flux  # tracer
+
+    def fetch_div(self):
+        for k in range(self.n_levels):
+            self.div[k] = [pixel.horiz_div[k] for pixel in self.pixels]
+            self.div_interp[k] = RBFInterpolator(
+                y=self.cartesian_coords, d=self.div[k], kernel='linear')
+
+    def fetch_omega(self):
+        for k in range(self.n_levels):
+            self.omega[k] = [pixel.omega[k] for pixel in self.pixels]
+            self.omega_interp[k] = RBFInterpolator(
+                y=self.cartesian_coords, d=self.omega[k], kernel='linear')
 
     def fetch_surface_pressure(self):
         pressures = [pixel.surface_pressure/100 for pixel in self.pixels]
         print(round(np.min(pressures), 2), round(np.max(pressures), 2))
         self.sp_interp = RBFInterpolator(y=self.cartesian_coords, d=pressures, kernel='linear')
+
+    def fetch_surface_temp(self):
+        temps = [pixel.ground_temp/100 for pixel in self.pixels]
+        self.gt_interp = RBFInterpolator(y=self.cartesian_coords, d=temps, kernel='linear')
 
 
 def build_atmosphere(n_points: int) -> Atmosphere:
@@ -641,12 +789,6 @@ def build_atmosphere(n_points: int) -> Atmosphere:
             boundary_lat = lat_b
             boundary_lon = lon_b
 
-
-
-
-
-
-
             boundary_length = math.acos(
                 np.dot(
                     sv.vertices[region][j], sv.vertices[region][(j + 1) % n]
@@ -685,6 +827,10 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
     # for each boundary, add it to whichever pixels it borders
     for boundary in atmosphere.boundaries:
+
+        x,y,z = polar_to_cartesian([boundary.longitude, boundary.latitude])
+        atmosphere.cartesian_coords_boundaries.append([x, y, z])
+
         for pixel in boundary.bordering_pixels:
             pixel.add_boundary(boundary)
 
