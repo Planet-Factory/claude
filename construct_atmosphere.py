@@ -296,13 +296,13 @@ class Pixel:
     def __str__(self):
         return "Pixel " + str(self.name)
 
-    def update_temp(self, pressure_levels, sun_lon: float):
+    def update_temp(self, levels, sun_lon: float):
 
         # NB the grey radiation model here is based on Frierson, Held, and
         # Zurita-Gotor, J. of the Atmos. Sci. (2006), with some modifications
         # https://www.gfdl.noaa.gov/bibliography/related_files/dmwf0601.pdf
 
-        nlevels = len(pressure_levels)
+        nlevels = len(levels)
 
         # calculate LW upward radiation starting with thermal radiation from
         # the surface, then add contibutions from successive layers
@@ -328,7 +328,7 @@ class Pixel:
 
         # take vertical gradient of the net LW flux
         z_gradient = np.gradient(
-            self.upward_radiation - self.downward_radiation, pressure_levels)
+            self.upward_radiation - self.downward_radiation, levels)
 
         # insolation
         solar = LUMINOSITY * max(0, math.sin(self.latitude)) * \
@@ -339,12 +339,7 @@ class Pixel:
         # this without a for loop, I'm just a big dumb)
         for k in np.arange(nlevels):
             self.heating[k] = SPEC_GAS_CONST * self.air_temp[k] * \
-                z_gradient[k] / (SPEC_HC_DRY_AIR * pressure_levels[k])
-
-            # approximate SW heating of ozone
-            # if pressure_levels[k] < 400*100:
-                # self.heating[k] += solar/(100.0*DAY*pressure_levels[k])
-            #   need to double check magnitude here
+                z_gradient[k] / (SPEC_HC_DRY_AIR * levels[k])
 
         # apply heating to air and to the ground
         self.air_temp += self.heating * DT
@@ -489,7 +484,7 @@ class Atmosphere:
         # sigma = 0 is top of atmosphere
 
         self.n_levels = 20
-        self.levels = np.linspace(0, 1, n_levels)[::-1] # reversing order so start of array is bottom
+        self.levels = np.linspace(0, 1, self.n_levels)[::-1]  # reversing order so start of array is bottom
 
         # list of boundaries between pixels (contain velocity data) (ms^-1)
         self.boundaries: list[Boundary] = []

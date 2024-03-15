@@ -12,14 +12,11 @@ from scipy.interpolate import RBFInterpolator
 def run(sun_lon: float, time: float, atmosphere, fig):
 
     for pixel in atmosphere.pixels:
-        p_levels = np.array(atmosphere.pressure_levels)
-        pixel.update_temp(p_levels, sun_lon)
-        pixel.update_potential_temp(p_levels)
-        pixel.update_geopotential(p_levels)
-        pixel.update_density(p_levels)
-
-        # for k in range(len(atmosphere.pressure_levels)):
-            # if pixel.tracer[k] < 0.0: pixel.tracer[k] = 0.0
+        levels = atmosphere.levels
+        pixel.update_temp(levels, sun_lon)
+        pixel.update_potential_temp(levels)
+        pixel.update_geopotential(levels)
+        pixel.update_density(levels)
 
     atmosphere.pixels[92].tracer[1] = 10.0
 
