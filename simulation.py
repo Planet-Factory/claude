@@ -14,7 +14,6 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     for pixel in atmosphere.pixels:
         levels = atmosphere.levels
         pixel.update_temp(levels, sun_lon)
-        # pixel.update_potential_temp(levels)
         pixel.update_geopotential(levels)
         pixel.update_density(levels)
 

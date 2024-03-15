@@ -387,15 +387,10 @@ class Pixel:
         # self.density = pressure_levels/(287*self.air_temp)
 
     def update_surface_pressure(self, pressure_levels):
-        pass
-        # for k in np.arange(0, len(pressure_levels)-1)[::-1]:
-        #     self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
 
-        # omega_gradient = (self.omega[self.index_above] - self.omega[self.index_below])/(pressure_levels[self.index_above] - pressure_levels[self.index_below])
-        # omega_surface = self.omega[self.index_above] + omega_gradient*(pressure_levels[self.index_above] - self.surface_pressure)
-        # self.surface_pressure += DT*omega_surface
-
-        # self.surface_pressure += DT*self.total_mass_flux
+        self.surface_pressure -= DT*np.nansum(self.horiz_div)/(len(self.horiz_div)-1)
+        # NB removing 1 from length of array as top layer contributes nothing
+        # but NaNs
 
     def update_omega(self, pressure_levels):
         pass
@@ -408,60 +403,50 @@ class Pixel:
         self.boundaries.append(boundary_point)
 
     def calculate_advection(self, attr_name, pressure_levels):
-        pass
-        # # get value of advected property (e.g. tracer, air_temp)
-        # # in this pixel
-        # own_property = getattr(self, attr_name)
-        # # self.flux = np.zeros(len(own_property))
-        # self.flux *= 0
-        # self.total_mass_flux *= 0
-        # self.horiz_div = np.zeros(len(own_property))
+        # get value of advected property (e.g. tracer, air_temp)
+        # in this pixel
+        own_property = getattr(self, attr_name)
 
-        # for boundary in self.boundaries:
+        self.flux *= 0
+        self.horiz_div *= 0
 
-        #     # get value of advected property in pixel on the other
-        #     # side of this boundary
-        #     neighbour_property = getattr(
-        #         boundary.bordering_pixels.difference([self]).pop(),
-        #         attr_name)
+        for boundary in self.boundaries:
 
-        #     if boundary.relative_pos[0][0] == self.name:
-        #         rp = boundary.relative_pos[0][1:]
-        #     else:
-        #         rp = boundary.relative_pos[1][1:]
+            # get value of advected property in pixel on the other
+            # side of this boundary
+            neighbour_property = getattr(
+                boundary.bordering_pixels.difference([self]).pop(),
+                attr_name)
 
-        #     for k in range(len(self.flux)):
-        #         # dot product of velocity vector and normalised relative
-        #         # position vector of the boundary
-        #         # positive if out of pixel, negative if into pixel
-        #         contribution = np.dot(
-        #             [boundary.wind_u[k], boundary.wind_v[k]], rp
-        #         )
+            if boundary.relative_pos[0][0] == self.name:
+                rp = boundary.relative_pos[0][1:]
+            else:
+                rp = boundary.relative_pos[1][1:]
 
-        #         # to represent u and v being "flipped" when going over the pole
-        #         if boundary.is_polar and self.is_polar:
-        #             contribution *= -1
+            for k in range(len(self.flux)-1):
+                # dot product of velocity vector and normalised relative
+                # position vector of the boundary
+                # positive if out of pixel, negative if into pixel
+                contribution = np.dot(
+                    [boundary.wind_u[k], boundary.wind_v[k]], rp
+                )
 
-        #         # add contribution of this boundary to total flux into
-        #         # or out of pixel
-        #         if contribution > 0:
-        #             self.flux[k] -= contribution*own_property[k]
-        #         else:
-        #             self.flux[k] -= contribution*neighbour_property[k]
+                # to represent u and v being "flipped" when going over the pole
+                if boundary.is_polar and self.is_polar:
+                    contribution *= -1
 
-        #         self.horiz_div[k] -= contribution
+                # add contribution of this boundary to total flux into
+                # or out of pixel
+                if contribution > 0:
+                    self.flux[k] -= contribution*own_property[k]
+                else:
+                    self.flux[k] -= contribution*neighbour_property[k]
 
-        #         if pressure_levels[k] < self.surface_pressure:
-        #             if contribution > 0:
-        #                 self.total_mass_flux -= contribution*self.density[k]*(self.geopotential[k]-self.geopotential[k-1])
-        #             else:
-        #                 neighbour_density = getattr(boundary.bordering_pixels.difference([self]).pop(), "density")
-        #                 self.total_mass_flux -= contribution*neighbour_density[k]*(self.geopotential[k]-self.geopotential[k-1])
+                self.horiz_div[k] -= contribution
 
-        # # scale total influx or outflux by pixel area
-        # self.flux /= self.area
-        # self.horiz_div /= self.area
-        # self.total_mass_flux /= self.area
+        # scale total influx or outflux by pixel area
+        self.flux /= self.area
+        self.horiz_div /= self.area
 
     def calculate_vertical_advection(self, pressure_levels):
         pass
@@ -623,7 +608,6 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
         for pixel in self.pixels:
-            # if pixel.flux[-1] > 0.03: print(pixel.name)
             pixel.air_temp += DT*pixel.flux  # tracer
 
     def fetch_div(self):
