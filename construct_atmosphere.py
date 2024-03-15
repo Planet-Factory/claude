@@ -356,30 +356,12 @@ class Pixel:
     def update_potential_temp(self, pressure_levels):
         self.potential_temp = self.air_temp*((pressure_levels[0]/pressure_levels[:])**0.286)
 
-    def update_geopotential(self, pressure_levels):
+    def update_geopotential(self, levels):
         # reset the geopotential field
         self.geopotential *= 0
 
-        # find which pressure levels the surface pressure sits between
-        pressure_below_surface = list(filter(lambda i: i > self.surface_pressure, pressure_levels))[-1]
-        pressure_above_surface = list(filter(lambda i: i < self.surface_pressure, pressure_levels))[0]
-
-        self.index_below = np.where(pressure_levels == pressure_below_surface)[0]
-        self.index_above = np.where(pressure_levels == pressure_above_surface)[0]
-
-        # for levels above surface
-        k = self.index_above
-        self.geopotential[k] = -(pressure_levels[k] - self.surface_pressure)*(SPEC_GAS_CONST*self.air_temp[k-1])/self.surface_pressure
-
-        for k in np.arange(self.index_above+1, len(pressure_levels)):
-            self.geopotential[k] = self.geopotential[k-1] - (pressure_levels[k]-pressure_levels[k-1])*(SPEC_GAS_CONST*self.air_temp[k-1])/pressure_levels[k-1]
-
-        # for levels below the surface
-        k = self.index_below
-        self.geopotential[k] = (self.surface_pressure - pressure_levels[k])*(SPEC_GAS_CONST*self.air_temp[k])/self.surface_pressure
-
-        for k in np.arange(0, self.index_below)[::-1]:
-            self.geopotential[k] = self.geopotential[k+1] - (pressure_levels[k]-pressure_levels[k+1])*(SPEC_GAS_CONST*self.air_temp[k])/pressure_levels[k]
+        for k in np.arange(1, len(levels)):
+            self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k]
 
     def update_density(self, pressure_levels):
         self.density = pressure_levels/(287*self.air_temp)
