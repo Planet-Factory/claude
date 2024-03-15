@@ -263,13 +263,13 @@ class Pixel:
         self.wind_w = [0.0] * len(levels)
 
         # pressure velocity (Pa s^-1)
-        self.omega = np.zeros_like(self.wind_w)
+        self.sigma_dot = np.zeros_like(self.wind_w)
         self.solar_heating = 0
 
         # value of the horizontal wind divergence
-        self.horiz_div = np.zeros_like(self.omega)
+        self.horiz_div = np.zeros_like(self.sigma_dot)
 
-        self.density = np.zeros_like(self.omega)
+        self.density = - math.exp(self.surface_pressure)/9.81
         self.total_mass_flux = 0
 
         levels = np.array(levels)
@@ -371,10 +371,6 @@ class Pixel:
         self.downward_radiation *= 0
         self.heating *= 0
 
-    def update_potential_temp(self, pressure_levels):
-        pass
-        # self.potential_temp = self.air_temp*((pressure_levels[0]/pressure_levels[:])**0.286)
-
     def update_geopotential(self, levels):
         # reset the geopotential field
         self.geopotential *= 0
@@ -382,17 +378,20 @@ class Pixel:
         for k in np.arange(1, len(levels)):
             self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k]
 
-    def update_density(self, pressure_levels):
+    def update_density(self, levels):
         self.density = -math.exp(self.surface_pressure)/9.81  # should this not be exp(p_s)?
 
-    def update_surface_pressure(self, pressure_levels):
+    def update_surface_pressure(self, levels):
         # pass
         self.surface_pressure = math.exp(self.surface_pressure)
         self.surface_pressure -= DT*self.total_mass_flux
         self.surface_pressure = math.log(self.surface_pressure)
 
-    def update_omega(self, pressure_levels):
-        pass
+    def update_sigma_dot(self, levels):
+        self.sigma_dot *= 0
+        for k in range(len(levels)-1):
+            pass
+
         # for k in np.arange(0, len(pressure_levels)-1)[::-1]:
         #     self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
         #     if pressure_levels[k] > self.surface_pressure:
@@ -509,7 +508,7 @@ class Atmosphere:
         # thermal flux within pixels (Kelvin per second)
         self.flux: list = [[] for x in range(self.n_levels)]
         self.div: list = [[] for x in range(self.n_levels)]
-        self.omega: list = [[] for x in range(self.n_levels)]
+        self.sigma_dot: list = [[] for x in range(self.n_levels)]
         # concentration of abstract tracer within pixels
         self.tracer: list = [[] for x in range(self.n_levels)]
 
@@ -518,7 +517,7 @@ class Atmosphere:
         self.tracer_interp = [None] * self.n_levels
         self.flux_interp = [None] * self.n_levels
         self.div_interp = [None] * self.n_levels
-        self.omega_interp = [None] * self.n_levels
+        self.sigma_dot_interp = [None] * self.n_levels
         self.u_interp = [None] * self.n_levels
         self.v_interp = [None] * self.n_levels
 
@@ -617,7 +616,8 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
         for pixel in self.pixels:
-            pixel.air_temp += DT*pixel.flux  # tracer
+            pass
+            # pixel.air_temp += DT*pixel.flux  # tracer
 
     def fetch_div(self):
         for k in range(self.n_levels):
@@ -625,11 +625,11 @@ class Atmosphere:
             self.div_interp[k] = RBFInterpolator(
                 y=self.cartesian_coords, d=self.div[k], kernel='linear')
 
-    def fetch_omega(self):
+    def fetch_sigma_dot(self):
         for k in range(self.n_levels):
-            self.omega[k] = [pixel.omega[k] for pixel in self.pixels]
-            self.omega_interp[k] = RBFInterpolator(
-                y=self.cartesian_coords, d=self.omega[k], kernel='linear')
+            self.sigma_dot[k] = [pixel.sigma_dot[k] for pixel in self.pixels]
+            self.sigma_dot_interp[k] = RBFInterpolator(
+                y=self.cartesian_coords, d=self.sigma_dot[k], kernel='linear')
 
     def fetch_surface_pressure(self):
         pressures = [pixel.surface_pressure for pixel in self.pixels]

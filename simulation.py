@@ -11,8 +11,9 @@ from scipy.interpolate import RBFInterpolator
 
 def run(sun_lon: float, time: float, atmosphere, fig):
 
+    levels = atmosphere.levels
+
     for pixel in atmosphere.pixels:
-        levels = atmosphere.levels
         pixel.update_temp(levels, sun_lon)
         pixel.update_geopotential(levels)
         pixel.update_density(levels)
@@ -25,17 +26,16 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     atmosphere.fetch_u()
     atmosphere.fetch_v()
-    atmosphere.fetch_omega()
+    atmosphere.fetch_sigma_dot()
     atmosphere.fetch_winds()
 
     for boundary in atmosphere.boundaries:
         boundary.update_wind(atmosphere)
 
     for pixel in atmosphere.pixels:
-        pl = atmosphere.levels
-        pixel.calculate_advection("air_temp", pl)   # 'tracer'
-        pixel.update_omega(pl)
-        pixel.calculate_vertical_advection(pl)
+        pixel.calculate_advection("air_temp", levels)   # 'tracer'
+        pixel.update_sigma_dot(levels)
+        pixel.calculate_vertical_advection(levels)
 
     for pixel in atmosphere.pixels:
         pixel.update_surface_pressure(levels)
