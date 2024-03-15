@@ -136,6 +136,38 @@ class Boundary:
             #             flag = True
         return output
 
+    def dlogps_dlat(self, atmosphere):
+
+        res = 0.01
+
+        output = (
+            atmosphere.sp_interp(self.lat_plus_coords)[0]
+            - atmosphere.sp_interp(self.lat_minus_coords)[0]
+        )/(2*res*PLANETARY_RADIUS)
+
+        return output
+
+    def dlogps_dlon(self, atmosphere):
+
+        res = 0.01
+
+        output = np.zeros(atmosphere.n_levels)
+
+        for k in range(atmosphere.n_levels):
+            output[k] = (
+                atmosphere.sp_interp[k](self.lon_plus_coords)[0]
+                - atmosphere.sp_interp[k](self.lon_minus_coords)[0]
+            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
+
+            flag = False
+
+            # for pix in self.bordering_pixels:
+            #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
+            #         if not flag:
+            #             output[k] *= -1
+            #             flag = True
+        return output
+
     def du_dlat(self, atmosphere):
 
         res = 0.01
@@ -206,14 +238,22 @@ class Boundary:
             self.wind_u *= 0.99
             self.wind_v *= 0.99
 
+            air_temp = np.zeros(atmosphere.n_levels)
+            for k in range(atmosphere.n_levels):
+                air_temp = atmosphere.temperature_interp[k](self.coords)
+
             self.wind_u += DT * (- self.wind_u*self.du_dlon(atmosphere) - self.wind_v*self.du_dlat(atmosphere) 
-                - self.f * self.wind_v 
-                # + self.wind_u*self.wind_v*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS 
-                - self.dgeopotential_dlon(atmosphere))
+                - self.f * self.wind_v
+                - self.dgeopotential_dlon(atmosphere)
+                # - SPEC_GAS_CONST*air_temp*self.dlogps_dlat(atmosphere)
+                )
+
             self.wind_v += DT * (- self.wind_u*self.dv_dlon(atmosphere) - self.wind_v*self.dv_dlat(atmosphere) 
-                + self.f * self.wind_u 
-                # - self.wind_u**2*math.tan(self.latitude-math.pi/2)/PLANETARY_RADIUS 
-                - self.dgeopotential_dlat(atmosphere))
+                + self.f * self.wind_u
+                - self.dgeopotential_dlat(atmosphere)
+                # - SPEC_GAS_CONST*air_temp*self.dlogps_dlon(atmosphere)
+                )
+
             self.calculated = True
 
 
@@ -623,8 +663,8 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.omega[k], kernel='linear')
 
     def fetch_surface_pressure(self):
-        pressures = [pixel.surface_pressure/100 for pixel in self.pixels]
-        print(round(np.min(pressures), 2), round(np.max(pressures), 2))
+        pressures = [math.log(pixel.surface_pressure) for pixel in self.pixels]
+        print(round(math.exp(np.min(pressures))/100, 2), round(math.exp(np.max(pressures))/100, 2))
         self.sp_interp = RBFInterpolator(y=self.cartesian_coords, d=pressures, kernel='linear')
 
     def fetch_surface_temp(self):

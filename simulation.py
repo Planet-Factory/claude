@@ -14,7 +14,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     for pixel in atmosphere.pixels:
         levels = atmosphere.levels
         pixel.update_temp(levels, sun_lon)
-        pixel.update_potential_temp(levels)
+        # pixel.update_potential_temp(levels)
         pixel.update_geopotential(levels)
         pixel.update_density(levels)
 
@@ -27,6 +27,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     atmosphere.fetch_u()
     atmosphere.fetch_v()
     atmosphere.fetch_omega()
+    atmosphere.fetch_winds()
 
     for boundary in atmosphere.boundaries:
         boundary.update_wind(atmosphere)
@@ -41,13 +42,9 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         pixel.update_surface_pressure(levels)
 
     atmosphere.fetch_flux()
-    atmosphere.fetch_tracer()
-    atmosphere.fetch_div()
-    # atmosphere.fetch_u()
-    # atmosphere.fetch_v()
-    # atmosphere.fetch_omega()
-    atmosphere.fetch_winds()
-    atmosphere.fetch_surface_temp()
+    # atmosphere.fetch_tracer()
+    # atmosphere.fetch_div()
+    # atmosphere.fetch_surface_temp()
 
     ###
 
