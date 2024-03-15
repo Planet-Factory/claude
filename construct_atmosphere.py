@@ -659,44 +659,17 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
     atmosphere = Atmosphere()
 
-    # read temperature in from standard atmosphere,
-    # initialise air temperatures by interpolation
+    n_levels = 20
 
-    f = open("standard_atmosphere.txt", "r")
-    standard_temp = []
-    standard_pressure = []
-    for x in f:
-        h, t, r, p = x.split()
-        standard_temp.append(float(t))
-        standard_pressure.append(float(p))
-    f.close()
+    # introduce sigma coordinates
+    # sigma = 1 is ground
+    # sigma = 0 is top of atmosphere
 
-    # resample the US standard atmosphere to initialise temperatures
-    # not all pressure levels are guaranteed to be in the limits of the data
-    # so we first sample the levels we know will be within the data
+    sigma_levels = np.linspace(0, 1, n_levels)
 
-    pressure_sample = []
-    for x in atmosphere.pressure_levels:
-        if x < 101300:
-            pressure_sample.append(x)
+    # atmosphere is initialised to be isothermal
 
-    # this is the initial temperature profile for levels
-    temp_profile = np.interp(
-        x=pressure_sample[::-1],
-        xp=standard_pressure[::-1],
-        fp=standard_temp[::-1]
-    )[::-1]
-
-    # now we extrapolate temperatures at higher pressures by defining a lower
-    # atmosphere lapse rate
-    temp_gradient = (temp_profile[1]-temp_profile[0]) / (pressure_sample[1]-pressure_sample[0])
-    missing_levels = list(set(atmosphere.pressure_levels) - set(pressure_sample))
-    bottom_temp = temp_profile[0]
-
-    # and add extrapolate temperatures to the start of our temperature profile
-    for level in missing_levels[::-1]:
-        new_temp = bottom_temp + temp_gradient*(level - pressure_sample[0])
-        temp_profile = np.insert(temp_profile, 0, new_temp)
+    initial_temp = 273
 
     # construct fibonacci sphere of points, record lats and lons for plotting
     points_list = fibonacci(n_points)
@@ -709,8 +682,7 @@ def build_atmosphere(n_points: int) -> Atmosphere:
     # add each fibonacci point to the atmosphere object
     i = 0
     for point in points_list:
-        atmosphere.add_pixel(Pixel(point[1], point[0], np.copy(
-            temp_profile), np.array(atmosphere.pressure_levels)), i)
+        atmosphere.add_pixel(Pixel(point[1], point[0], np.ones(n_levels)*initial_temp, sigma_levels), i)
         i += 1
 
     # create voronoi pattern around pixel points to calculate boundaries
