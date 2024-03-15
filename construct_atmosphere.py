@@ -389,13 +389,11 @@ class Pixel:
 
     def update_sigma_dot(self, levels):
         self.sigma_dot *= 0
+        # NB may need to fix sigma_dot = 0 at surface?
         for k in range(len(levels)-1):
-            pass
-
-        # for k in np.arange(0, len(pressure_levels)-1)[::-1]:
-        #     self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
-        #     if pressure_levels[k] > self.surface_pressure:
-        #         self.omega[k] = 0     
+            self.sigma_dot[k] = (1-levels[k])*np.sum(self.horiz_div)/(len(levels)-1) \
+                - np.sum(self.horiz_div[:k])/k \
+                pass  
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
