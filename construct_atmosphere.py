@@ -151,15 +151,10 @@ class Boundary:
 
         res = 0.01
 
-        output = np.zeros(atmosphere.n_levels)
-
-        for k in range(atmosphere.n_levels):
-            output[k] = (
-                atmosphere.sp_interp[k](self.lon_plus_coords)[0]
-                - atmosphere.sp_interp[k](self.lon_minus_coords)[0]
-            )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
-
-            flag = False
+        output = (
+            atmosphere.sp_interp(self.lon_plus_coords)[0]
+            - atmosphere.sp_interp(self.lon_minus_coords)[0]
+        )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
 
             # for pix in self.bordering_pixels:
             #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
@@ -245,13 +240,13 @@ class Boundary:
             self.wind_u += DT * (- self.wind_u*self.du_dlon(atmosphere) - self.wind_v*self.du_dlat(atmosphere) 
                 - self.f * self.wind_v
                 - self.dgeopotential_dlon(atmosphere)
-                # - SPEC_GAS_CONST*air_temp*self.dlogps_dlat(atmosphere)
+                - SPEC_GAS_CONST*air_temp*self.dlogps_dlat(atmosphere)
                 )
 
             self.wind_v += DT * (- self.wind_u*self.dv_dlon(atmosphere) - self.wind_v*self.dv_dlat(atmosphere) 
                 + self.f * self.wind_u
                 - self.dgeopotential_dlat(atmosphere)
-                # - SPEC_GAS_CONST*air_temp*self.dlogps_dlon(atmosphere)
+                - SPEC_GAS_CONST*air_temp*self.dlogps_dlon(atmosphere)
                 )
 
             self.calculated = True
