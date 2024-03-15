@@ -383,12 +383,13 @@ class Pixel:
             self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k]
 
     def update_density(self, pressure_levels):
-        self.density = - math.log(self.surface_pressure)/9.81
-        # self.density = pressure_levels/(287*self.air_temp)
+        self.density = -math.exp(self.surface_pressure)/9.81  # should this not be exp(p_s)?
 
     def update_surface_pressure(self, pressure_levels):
         # pass
+        self.surface_pressure = math.exp(self.surface_pressure)
         self.surface_pressure -= DT*self.total_mass_flux
+        self.surface_pressure = math.log(self.surface_pressure)
 
     def update_omega(self, pressure_levels):
         pass
