@@ -46,15 +46,15 @@ def plotting(fig, atmosphere, time, plot_index):
     )
     regridded_v = np.transpose(regridded_v)
 
-    # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.temperature_interp[plot_index](test_list).reshape(
-    #                  len(grid_latitudes), len(grid_longitudes))
-    #              )
-
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.gt_interp(test_list).reshape(
+                 atmosphere.temperature_interp[plot_index](test_list).reshape(
                      len(grid_latitudes), len(grid_longitudes))
                  )
+
+    # plt.contourf(grid_longitudes, grid_latitudes,
+    #              atmosphere.gt_interp(test_list).reshape(
+    #                  len(grid_latitudes), len(grid_longitudes))
+    #              )
 
     # plt.contourf(grid_longitudes, grid_latitudes,
     #              atmosphere.omega_interp[plot_index](test_list).reshape(
@@ -349,8 +349,6 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
 
     ### End Bucketing
 
-    plotting_pressure = [x/100 for x in atmosphere.pressure_levels]
-
     ### We now take the buckets and convert them into only the data we desire per bucket
     results = []
     for index in buckets:
@@ -361,7 +359,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
         # Takes the property from every pixel and then takes the mean of that list, over every Pressure Level
         # This is probably not the best way to reshape them
 
-        air_temps_gross = [pixel.geopotential for pixel in referenced_pixels]
+        air_temps_gross = [pixel.air_temp for pixel in referenced_pixels]
         # air_temps_gross = [pixel.air_temp for pixel in referenced_pixels]
         air_temps = []
         for i in range(len(air_temps_gross[0])):
@@ -385,7 +383,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
         lats = [boundary.latitude for boundary in boundaries]
         lat_mid = np.mean(lats)
 
-        results.append([np.full(len(air_temps), lat_mid), plotting_pressure, air_temps, wind_us, wind_vs, wind_ws])
+        results.append([np.full(len(air_temps), lat_mid), atmosphere.levels, air_temps, wind_us, wind_vs, wind_ws])
     # The transposition converts it from slices of longitudes to slices of the data inside each longitude,
     # This means drawing it can be done with list indexing, rather than decomposing them
     # This step could be redone with variables of lists instead of the variable 'results'
@@ -397,7 +395,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     # fig = plt.figure(num="Zonal")
     fig.clf()
     plt.xlabel("Latitude")
-    plt.ylabel("Pressure (hPa)")
+    plt.ylabel("Sigma")
 
     contour = plt.contourf(transposed[0], transposed[1], transposed[2])
     cbar = plt.colorbar()
@@ -405,9 +403,8 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     plt.contour(transposed[0], transposed[1], transposed[3], colors='white', levels=np.arange(-15, 15, 1), extend='both')
     plt.quiver(transposed[0], transposed[1], transposed[4], transposed[5], color='blue')
 
-    plt.yscale('log')
     plt.xlim(left=0, right=np.pi)
-    plt.ylim(bottom=max(atmosphere.pressure_levels)/100, top=min(atmosphere.pressure_levels)/100)
+    plt.ylim(bottom=max(atmosphere.levels), top=min(atmosphere.levels))
     plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
 
     plt.pause(0.01)

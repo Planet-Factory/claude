@@ -107,11 +107,11 @@ class Boundary:
 
             flag = False
 
-            for pix in self.bordering_pixels:
-                if pix.surface_pressure < atmosphere.pressure_levels[k]:
-                    if not flag:
-                        output[k] *= -1
-                        flag = True
+            # for pix in self.bordering_pixels:
+            #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
+            #         if not flag:
+            #             output[k] *= -1
+            #             flag = True
 
         return output
 
@@ -129,11 +129,11 @@ class Boundary:
 
             flag = False
 
-            for pix in self.bordering_pixels:
-                if pix.surface_pressure < atmosphere.pressure_levels[k]:
-                    if not flag:
-                        output[k] *= -1
-                        flag = True
+            # for pix in self.bordering_pixels:
+            #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
+            #         if not flag:
+            #             output[k] *= -1
+            #             flag = True
         return output
 
     def du_dlat(self, atmosphere):
@@ -338,10 +338,10 @@ class Pixel:
             max(0, math.sin(self.longitude - sun_lon))
         self.solar_heating = solar
 
-        # calculate heating effect of net flux (I'm sure there's a way to do
-        # this without a for loop, I'm just a big dumb)
-        for k in np.arange(nlevels):
-            self.heating[k] = 9.81**2 * vert_gradient[k] / (SPEC_HC_DRY_AIR * self.surface_pressure * geopotential_gradient[k])
+        # calculate heating effect of net flux
+        # for k in np.arange(nlevels):
+        #     self.heating[k] = 9.81**2 * vert_gradient[k] / (SPEC_HC_DRY_AIR * self.surface_pressure * geopotential_gradient[k])
+        self.heating[:] = - 9.81**2 * vert_gradient[:] / (SPEC_HC_DRY_AIR * self.surface_pressure * geopotential_gradient[:])
 
         # apply heating to air and to the ground
         self.air_temp += self.heating * DT
@@ -356,7 +356,8 @@ class Pixel:
         self.heating *= 0
 
     def update_potential_temp(self, pressure_levels):
-        self.potential_temp = self.air_temp*((pressure_levels[0]/pressure_levels[:])**0.286)
+        pass
+        # self.potential_temp = self.air_temp*((pressure_levels[0]/pressure_levels[:])**0.286)
 
     def update_geopotential(self, levels):
         # reset the geopotential field
@@ -366,9 +367,11 @@ class Pixel:
             self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k]
 
     def update_density(self, pressure_levels):
-        self.density = pressure_levels/(287*self.air_temp)
+        self.density = - self.surface_pressure/9.81
+        # self.density = pressure_levels/(287*self.air_temp)
 
     def update_surface_pressure(self, pressure_levels):
+        pass
         # for k in np.arange(0, len(pressure_levels)-1)[::-1]:
         #     self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
 
@@ -376,77 +379,78 @@ class Pixel:
         # omega_surface = self.omega[self.index_above] + omega_gradient*(pressure_levels[self.index_above] - self.surface_pressure)
         # self.surface_pressure += DT*omega_surface
 
-        self.surface_pressure += DT*self.total_mass_flux
+        # self.surface_pressure += DT*self.total_mass_flux
 
     def update_omega(self, pressure_levels):
-        for k in np.arange(0, len(pressure_levels)-1)[::-1]:
-            self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
-            if pressure_levels[k] > self.surface_pressure:
-                self.omega[k] = 0     
+        pass
+        # for k in np.arange(0, len(pressure_levels)-1)[::-1]:
+        #     self.omega[k] = self.omega[k+1] - (pressure_levels[k+1] - pressure_levels[k])*self.horiz_div[k]
+        #     if pressure_levels[k] > self.surface_pressure:
+        #         self.omega[k] = 0     
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
 
     def calculate_advection(self, attr_name, pressure_levels):
+        pass
+        # # get value of advected property (e.g. tracer, air_temp)
+        # # in this pixel
+        # own_property = getattr(self, attr_name)
+        # # self.flux = np.zeros(len(own_property))
+        # self.flux *= 0
+        # self.total_mass_flux *= 0
+        # self.horiz_div = np.zeros(len(own_property))
 
-        # get value of advected property (e.g. tracer, air_temp)
-        # in this pixel
-        own_property = getattr(self, attr_name)
-        # self.flux = np.zeros(len(own_property))
-        self.flux *= 0
-        self.total_mass_flux *= 0
-        self.horiz_div = np.zeros(len(own_property))
+        # for boundary in self.boundaries:
 
-        for boundary in self.boundaries:
+        #     # get value of advected property in pixel on the other
+        #     # side of this boundary
+        #     neighbour_property = getattr(
+        #         boundary.bordering_pixels.difference([self]).pop(),
+        #         attr_name)
 
-            # get value of advected property in pixel on the other
-            # side of this boundary
-            neighbour_property = getattr(
-                boundary.bordering_pixels.difference([self]).pop(),
-                attr_name)
+        #     if boundary.relative_pos[0][0] == self.name:
+        #         rp = boundary.relative_pos[0][1:]
+        #     else:
+        #         rp = boundary.relative_pos[1][1:]
 
-            if boundary.relative_pos[0][0] == self.name:
-                rp = boundary.relative_pos[0][1:]
-            else:
-                rp = boundary.relative_pos[1][1:]
+        #     for k in range(len(self.flux)):
+        #         # dot product of velocity vector and normalised relative
+        #         # position vector of the boundary
+        #         # positive if out of pixel, negative if into pixel
+        #         contribution = np.dot(
+        #             [boundary.wind_u[k], boundary.wind_v[k]], rp
+        #         )
 
-            for k in range(len(self.flux)):
-                # dot product of velocity vector and normalised relative
-                # position vector of the boundary
-                # positive if out of pixel, negative if into pixel
-                contribution = np.dot(
-                    [boundary.wind_u[k], boundary.wind_v[k]], rp
-                )
+        #         # to represent u and v being "flipped" when going over the pole
+        #         if boundary.is_polar and self.is_polar:
+        #             contribution *= -1
 
-                # to represent u and v being "flipped" when going over the pole
-                if boundary.is_polar and self.is_polar:
-                    contribution *= -1
+        #         # add contribution of this boundary to total flux into
+        #         # or out of pixel
+        #         if contribution > 0:
+        #             self.flux[k] -= contribution*own_property[k]
+        #         else:
+        #             self.flux[k] -= contribution*neighbour_property[k]
 
-                # add contribution of this boundary to total flux into
-                # or out of pixel
-                if contribution > 0:
-                    self.flux[k] -= contribution*own_property[k]
-                else:
-                    self.flux[k] -= contribution*neighbour_property[k]
+        #         self.horiz_div[k] -= contribution
 
-                self.horiz_div[k] -= contribution
+        #         if pressure_levels[k] < self.surface_pressure:
+        #             if contribution > 0:
+        #                 self.total_mass_flux -= contribution*self.density[k]*(self.geopotential[k]-self.geopotential[k-1])
+        #             else:
+        #                 neighbour_density = getattr(boundary.bordering_pixels.difference([self]).pop(), "density")
+        #                 self.total_mass_flux -= contribution*neighbour_density[k]*(self.geopotential[k]-self.geopotential[k-1])
 
-                if pressure_levels[k] < self.surface_pressure:
-                    if contribution > 0:
-                        self.total_mass_flux -= contribution*self.density[k]*(self.geopotential[k]-self.geopotential[k-1])
-                    else:
-                        neighbour_density = getattr(boundary.bordering_pixels.difference([self]).pop(), "density")
-                        self.total_mass_flux -= contribution*neighbour_density[k]*(self.geopotential[k]-self.geopotential[k-1])
-
-        # scale total influx or outflux by pixel area
-        self.flux /= self.area
-        self.horiz_div /= self.area
-        self.total_mass_flux /= self.area
+        # # scale total influx or outflux by pixel area
+        # self.flux /= self.area
+        # self.horiz_div /= self.area
+        # self.total_mass_flux /= self.area
 
     def calculate_vertical_advection(self, pressure_levels):
-
-        for k in np.arange(0, len(self.flux)-1):
-            self.flux[k] -= self.omega[k]*((self.air_temp[k+1]-self.air_temp[k])/(pressure_levels[k+1]-pressure_levels[k]))           
+        pass
+        # for k in np.arange(0, len(self.flux)-1):
+        #     self.flux[k] -= self.omega[k]*((self.air_temp[k+1]-self.air_temp[k])/(pressure_levels[k+1]-pressure_levels[k]))           
 
 
 class Atmosphere:
@@ -845,6 +849,8 @@ def build_atmosphere(n_points: int) -> Atmosphere:
                     boundary.longitude -= math.pi
                     if boundary.longitude < -math.pi:
                         boundary.longitude += 2*math.pi
+
+        pixel.update_geopotential(atmosphere.levels)
 
         for boundary in pixel.boundaries:
 

@@ -32,13 +32,13 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         boundary.update_wind(atmosphere)
 
     for pixel in atmosphere.pixels:
-        pl = np.array(atmosphere.pressure_levels)
+        pl = atmosphere.levels
         pixel.calculate_advection("air_temp", pl)   # 'tracer'
         pixel.update_omega(pl)
         pixel.calculate_vertical_advection(pl)
 
     for pixel in atmosphere.pixels:
-        pixel.update_surface_pressure(p_levels)
+        pixel.update_surface_pressure(levels)
 
     atmosphere.fetch_flux()
     atmosphere.fetch_tracer()
@@ -51,7 +51,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
-    plotting(fig, atmosphere, time, plot_index=-10)
+    plotting(fig, atmosphere, time, plot_index=1)
     # zonal_visualisation(fig, atmosphere, time)
     # advection_diagnostic_plotting(fig, atmosphere, 68)
 
