@@ -260,15 +260,8 @@ class Pixel:
         self.potential_temp = np.zeros_like(levels)
         self.div = np.zeros_like(levels)
 
-        fl = 0.0
-        # self.optical_depth = \
-        #     (6.0 - 4.5 * math.cos(self.latitude)**2) \
-        #     * (
-        #         (fl * (levels / levels[0]))
-        #         + (1-fl) * (levels / levels[0])**4
-        #     )
-
         # version without latitudinal dependence
+        fl = 0
         self.optical_depth = 4.0 * ((fl * (levels / levels[0])) + (1-fl) * (levels / levels[0])**4)
         # NB see update_temp() for paper reference for the form of this
         # basically the linear term fl is to improve representation of the
@@ -491,11 +484,12 @@ class Atmosphere:
         self.cartesian_coords = []
         self.cartesian_coords_boundaries = []
 
-        self.pressure_levels: list[float] = [
-            1100, 1075, 1050, 1025, 1000, 950, 900, 850, 800, 700, 500, 250, 100, 50, 10, 1
-        ]
-        self.pressure_levels = [i * 100. for i in self.pressure_levels]
-        self.n_levels = len(self.pressure_levels)
+        # introduce sigma coordinates
+        # sigma = 1 is ground
+        # sigma = 0 is top of atmosphere
+
+        self.n_levels = 20
+        self.levels = np.linspace(0, 1, n_levels)[::-1] # reversing order so start of array is bottom
 
         # list of boundaries between pixels (contain velocity data) (ms^-1)
         self.boundaries: list[Boundary] = []
@@ -659,14 +653,6 @@ def build_atmosphere(n_points: int) -> Atmosphere:
 
     atmosphere = Atmosphere()
 
-    n_levels = 20
-
-    # introduce sigma coordinates
-    # sigma = 1 is ground
-    # sigma = 0 is top of atmosphere
-
-    sigma_levels = np.linspace(0, 1, n_levels)
-
     # atmosphere is initialised to be isothermal
 
     initial_temp = 273
@@ -682,7 +668,7 @@ def build_atmosphere(n_points: int) -> Atmosphere:
     # add each fibonacci point to the atmosphere object
     i = 0
     for point in points_list:
-        atmosphere.add_pixel(Pixel(point[1], point[0], np.ones(n_levels)*initial_temp, sigma_levels), i)
+        atmosphere.add_pixel(Pixel(point[1], point[0], np.ones(atmosphere.n_levels)*initial_temp, atmosphere.levels), i)
         i += 1
 
     # create voronoi pattern around pixel points to calculate boundaries
