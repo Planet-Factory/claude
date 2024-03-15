@@ -387,10 +387,8 @@ class Pixel:
         # self.density = pressure_levels/(287*self.air_temp)
 
     def update_surface_pressure(self, pressure_levels):
-
-        self.surface_pressure -= DT*np.nansum(self.horiz_div)/(len(self.horiz_div)-1)
-        # NB removing 1 from length of array as top layer contributes nothing
-        # but NaNs
+        # pass
+        self.surface_pressure -= DT*self.total_mass_flux
 
     def update_omega(self, pressure_levels):
         pass
@@ -409,6 +407,7 @@ class Pixel:
 
         self.flux *= 0
         self.horiz_div *= 0
+        self.total_mass_flux *= 0
 
         for boundary in self.boundaries:
 
@@ -417,6 +416,12 @@ class Pixel:
             neighbour_property = getattr(
                 boundary.bordering_pixels.difference([self]).pop(),
                 attr_name)
+
+            # get value of density in pixel on the other
+            # side of this boundary
+            neighbour_density = getattr(
+                boundary.bordering_pixels.difference([self]).pop(),
+                'density')
 
             if boundary.relative_pos[0][0] == self.name:
                 rp = boundary.relative_pos[0][1:]
@@ -439,14 +444,17 @@ class Pixel:
                 # or out of pixel
                 if contribution > 0:
                     self.flux[k] -= contribution*own_property[k]
+                    self.total_mass_flux -= contribution*self.density
                 else:
                     self.flux[k] -= contribution*neighbour_property[k]
+                    self.total_mass_flux -= contribution*neighbour_density
 
                 self.horiz_div[k] -= contribution
 
         # scale total influx or outflux by pixel area
         self.flux /= self.area
         self.horiz_div /= self.area
+        self.total_mass_flux /= self.area*(len(self.flux)-1)
 
     def calculate_vertical_advection(self, pressure_levels):
         pass
