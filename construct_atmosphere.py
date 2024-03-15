@@ -105,14 +105,6 @@ class Boundary:
                 - atmosphere.geopotential_interp[k](self.lat_minus_coords)[0]
             )/(2*res*PLANETARY_RADIUS)
 
-            flag = False
-
-            # for pix in self.bordering_pixels:
-            #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
-            #         if not flag:
-            #             output[k] *= -1
-            #             flag = True
-
         return output
 
     def dgeopotential_dlon(self, atmosphere):
@@ -127,13 +119,6 @@ class Boundary:
                 - atmosphere.geopotential_interp[k](self.lon_minus_coords)[0]
             )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
 
-            flag = False
-
-            # for pix in self.bordering_pixels:
-            #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
-            #         if not flag:
-            #             output[k] *= -1
-            #             flag = True
         return output
 
     def dlogps_dlat(self, atmosphere):
@@ -156,11 +141,6 @@ class Boundary:
             - atmosphere.sp_interp(self.lon_minus_coords)[0]
         )/(2*res*PLANETARY_RADIUS*math.sin(self.latitude))
 
-            # for pix in self.bordering_pixels:
-            #     if pix.surface_pressure < atmosphere.pressure_levels[k]:
-            #         if not flag:
-            #             output[k] *= -1
-            #             flag = True
         return output
 
     def du_dlat(self, atmosphere):
@@ -270,15 +250,18 @@ class Pixel:
             [self.latitude, self.longitude])
 
         # average surface pressure in pixel (Pascals)
-        self.surface_pressure = 101300
+        # NB this is stored as log pressure
+        self.surface_pressure = math.log(101300)
+
         # average temperature of air above pixel (Kelvin)
-        # self.air_temp = [x+20*math.sin(self.latitude) for x in init_temps]
         self.air_temp = init_temps
+
         # average temperature of pixel (Kelvin)
-        # self.ground_temp = 270 + 20 * math.sin(self.latitude)
         self.ground_temp = 270
+
         # up-down velocity in pixel centre (ms^-1)
         self.wind_w = [0.0] * len(levels)
+
         # pressure velocity (Pa s^-1)
         self.omega = np.zeros_like(self.wind_w)
         self.solar_heating = 0
@@ -374,9 +357,7 @@ class Pixel:
         self.solar_heating = solar
 
         # calculate heating effect of net flux
-        # for k in np.arange(nlevels):
-        #     self.heating[k] = 9.81**2 * vert_gradient[k] / (SPEC_HC_DRY_AIR * self.surface_pressure * geopotential_gradient[k])
-        self.heating[:] = - 9.81**2 * vert_gradient[:] / (SPEC_HC_DRY_AIR * self.surface_pressure * geopotential_gradient[:])
+        self.heating[:] = - 9.81**2 * vert_gradient[:] / (SPEC_HC_DRY_AIR * math.exp(self.surface_pressure) * geopotential_gradient[:])
 
         # apply heating to air and to the ground
         self.air_temp += self.heating * DT
@@ -402,7 +383,7 @@ class Pixel:
             self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k]
 
     def update_density(self, pressure_levels):
-        self.density = - self.surface_pressure/9.81
+        self.density = - math.log(self.surface_pressure)/9.81
         # self.density = pressure_levels/(287*self.air_temp)
 
     def update_surface_pressure(self, pressure_levels):
@@ -658,7 +639,7 @@ class Atmosphere:
                 y=self.cartesian_coords, d=self.omega[k], kernel='linear')
 
     def fetch_surface_pressure(self):
-        pressures = [math.log(pixel.surface_pressure) for pixel in self.pixels]
+        pressures = [pixel.surface_pressure for pixel in self.pixels]
         print(round(math.exp(np.min(pressures))/100, 2), round(math.exp(np.max(pressures))/100, 2))
         self.sp_interp = RBFInterpolator(y=self.cartesian_coords, d=pressures, kernel='linear')
 
