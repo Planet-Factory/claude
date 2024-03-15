@@ -327,8 +327,11 @@ class Pixel:
             ) / (1 + self.optical_depth[k] - self.optical_depth[k+1])
 
         # take vertical gradient of the net LW flux
-        z_gradient = np.gradient(
+        vert_gradient = np.gradient(
             self.upward_radiation - self.downward_radiation, levels)
+
+        # take vertical gradient of geopotential
+        geopotential_gradient = np.gradient(self.geopotential, levels)
 
         # insolation
         solar = LUMINOSITY * max(0, math.sin(self.latitude)) * \
@@ -338,8 +341,7 @@ class Pixel:
         # calculate heating effect of net flux (I'm sure there's a way to do
         # this without a for loop, I'm just a big dumb)
         for k in np.arange(nlevels):
-            self.heating[k] = SPEC_GAS_CONST * self.air_temp[k] * \
-                z_gradient[k] / (SPEC_HC_DRY_AIR * levels[k])
+            self.heating[k] = 9.81**2 * vert_gradient[k] / (SPEC_HC_DRY_AIR * self.surface_pressure * geopotential_gradient[k])
 
         # apply heating to air and to the ground
         self.air_temp += self.heating * DT
