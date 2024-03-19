@@ -220,13 +220,13 @@ class Boundary:
             self.wind_u += DT * (- self.wind_u*self.du_dlon(atmosphere) - self.wind_v*self.du_dlat(atmosphere) 
                 - self.f * self.wind_v
                 - self.dgeopotential_dlon(atmosphere)
-                - SPEC_GAS_CONST*air_temp*self.dlogps_dlat(atmosphere)
+                - SPEC_GAS_CONST*air_temp*self.dlogps_dlon(atmosphere)
                 )
 
             self.wind_v += DT * (- self.wind_u*self.dv_dlon(atmosphere) - self.wind_v*self.dv_dlat(atmosphere) 
                 + self.f * self.wind_u
                 - self.dgeopotential_dlat(atmosphere)
-                - SPEC_GAS_CONST*air_temp*self.dlogps_dlon(atmosphere)
+                - SPEC_GAS_CONST*air_temp*self.dlogps_dlat(atmosphere)
                 )
 
             self.calculated = True
