@@ -201,13 +201,6 @@ class Boundary:
 
     def update_wind(self, atmosphere):
 
-        # if not self.calculated:
-        #     self.wind_u += DT * (- self.f * self.wind_v -
-        #                          self.dT_dlon(atmosphere) - self.wind_u*1E-5)
-        #     self.wind_v += DT * (+ self.f * self.wind_u -
-        #                          self.dT_dlat(atmosphere) - self.wind_v*1E-5)
-        #     self.calculated = True
-
         if not self.calculated:
 
             self.wind_u *= 0.99
@@ -397,13 +390,12 @@ class Pixel:
         self.geopotential *= 0
 
         for k in np.arange(1, len(levels)):
-            self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k]
+            self.geopotential[k] = self.geopotential[k-1] - SPEC_GAS_CONST*self.air_temp[k-1]*(levels[k]-levels[k-1])/levels[k-1]
 
     def update_density(self, levels):
-        self.density = -math.exp(self.surface_pressure)/9.81  # should this not be exp(p_s)?
+        self.density = -math.exp(self.surface_pressure)/9.81
 
     def update_surface_pressure(self, levels):
-        # pass
         self.surface_pressure = math.exp(self.surface_pressure)
         self.surface_pressure -= DT*self.total_mass_flux
         self.surface_pressure = math.log(self.surface_pressure)
