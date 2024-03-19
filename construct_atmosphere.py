@@ -248,6 +248,24 @@ class Pixel:
 
         self.x, self.y, self.z = polar_to_cartesian(
             [self.latitude, self.longitude])
+        self._coords = [self.x, self.y, self.z]
+        self.coords = np.reshape(self._coords, (-1, 3))
+
+        self._lat_plus_coords = [polar_to_cartesian(
+            [self.latitude+0.01, self.longitude])]
+        self.lat_plus_coords = np.reshape(self._lat_plus_coords, (-1, 3))
+
+        self._lat_minus_coords = [polar_to_cartesian(
+            [self.latitude-0.01, self.longitude])]
+        self.lat_minus_coords = np.reshape(self._lat_minus_coords, (-1, 3))
+
+        self._lon_plus_coords = [polar_to_cartesian(
+            [self.latitude, self.longitude+0.01])]
+        self.lon_plus_coords = np.reshape(self._lon_plus_coords, (-1, 3))
+
+        self._lon_minus_coords = [polar_to_cartesian(
+            [self.latitude, self.longitude-0.01])]
+        self.lon_minus_coords = np.reshape(self._lon_minus_coords, (-1, 3))        
 
         # average surface pressure in pixel (Pascals)
         # NB this is stored as log pressure
@@ -387,13 +405,20 @@ class Pixel:
         self.surface_pressure -= DT*self.total_mass_flux
         self.surface_pressure = math.log(self.surface_pressure)
 
-    def update_sigma_dot(self, levels):
+    def update_sigma_dot(self, levels, atmosphere):
+
         self.sigma_dot *= 0
+
         # NB may need to fix sigma_dot = 0 at surface?
         for k in range(len(levels)-1):
             self.sigma_dot[k] = (1-levels[k])*np.sum(self.horiz_div)/(len(levels)-1) \
-                - np.sum(self.horiz_div[:k])/k \
-                pass  
+                - np.sum(self.horiz_div[:k])/k
+            for kk in range(len(levels)-1):
+                self.sigma_dot[k] += (1-levels[k])*atmosphere.u_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lon_plus_coords)[0] - atmosphere.sp_interp(self.lon_minus_coords)[0])/((len(levels)-1)*2*0.01*PLANETARY_RADIUS*math.sin(self.latitude)) \
+                                + (1-levels[k])*atmosphere.v_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lat_plus_coords)[0] - atmosphere.sp_interp(self.lat_minus_coords)[0])/((len(levels)-1)*2*0.01*PLANETARY_RADIUS)
+            for kk in range(k-1):
+                self.sigma_dot[k] -= atmosphere.u_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lon_plus_coords)[0] - atmosphere.sp_interp(self.lon_minus_coords)[0])/(k*2*0.01*PLANETARY_RADIUS*math.sin(self.latitude)) \
+                                + atmosphere.v_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lat_plus_coords)[0] - atmosphere.sp_interp(self.lat_minus_coords)[0])/(k*2*0.01*PLANETARY_RADIUS)
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)

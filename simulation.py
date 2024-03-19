@@ -34,7 +34,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     for pixel in atmosphere.pixels:
         pixel.calculate_advection("air_temp", levels)   # 'tracer'
-        pixel.update_sigma_dot(levels)
+        pixel.update_sigma_dot(levels, atmosphere)
         pixel.calculate_vertical_advection(levels)
 
     for pixel in atmosphere.pixels:
