@@ -378,7 +378,10 @@ class Pixel:
         self.heating[:] = - 9.81**2 * vert_gradient[:] / (SPEC_HC_DRY_AIR * math.exp(self.surface_pressure) * geopotential_gradient[:])
 
         # apply heating to air and to the ground
-        self.air_temp += self.heating * DT
+        heating = (SPEC_GAS_CONST*self.air_temp*(self.sigma_dot/levels - np.gradient(self.sigma_dot, levels) - self.horiz_div)/SPEC_HC_DRY_AIR + self.heating) * DT
+        heating[-1] = 0
+
+        self.air_temp += heating
         self.ground_temp += DT * (
             (1-self.albedo)*solar +
             self.downward_radiation[0] - self.upward_radiation[0]
@@ -409,17 +412,18 @@ class Pixel:
 
         self.sigma_dot *= 0
 
-        for k in range(len(levels)-1):
-            self.sigma_dot[k] = (1-levels[k])*np.sum(self.horiz_div)/(len(levels)-1) \
-                - np.sum(self.horiz_div[:k])/k
-            for kk in range(len(levels)-1):
-                self.sigma_dot[k] += (1-levels[k])*atmosphere.u_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lon_plus_coords)[0] - atmosphere.sp_interp(self.lon_minus_coords)[0])/((len(levels)-1)*2*0.01*PLANETARY_RADIUS*math.sin(self.latitude)) \
-                                + (1-levels[k])*atmosphere.v_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lat_plus_coords)[0] - atmosphere.sp_interp(self.lat_minus_coords)[0])/((len(levels)-1)*2*0.01*PLANETARY_RADIUS)
-            for kk in range(k-1):
-                self.sigma_dot[k] -= atmosphere.u_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lon_plus_coords)[0] - atmosphere.sp_interp(self.lon_minus_coords)[0])/(k*2*0.01*PLANETARY_RADIUS*math.sin(self.latitude)) \
-                                + atmosphere.v_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lat_plus_coords)[0] - atmosphere.sp_interp(self.lat_minus_coords)[0])/(k*2*0.01*PLANETARY_RADIUS)
+        first_term = np.trapz(self.horiz_div, levels)
 
-        self.sigma_dot[0] = 0
+        fancy_term = np.zeros(len(levels))
+        for k in range(len(levels)):
+            fancy_term[k] = atmosphere.u_interp[k](self.coords)[0]*(atmosphere.sp_interp(self.lon_plus_coords)[0] - atmosphere.sp_interp(self.lon_minus_coords)[0])/(2*0.01*PLANETARY_RADIUS*math.sin(self.latitude)) \
+                        + atmosphere.v_interp[k](self.coords)[0]*(atmosphere.sp_interp(self.lat_plus_coords)[0] - atmosphere.sp_interp(self.lat_minus_coords)[0])/(2*0.01*PLANETARY_RADIUS)
+        fancy_term[-1] = 0
+
+        for k in range(len(levels)-1):
+            self.sigma_dot[k] = (1-levels[k])*first_term - np.trapz(self.horiz_div[:k], levels[:k]) \
+                + (1-levels[k])*np.trapz(fancy_term, levels) \
+                - np.trapz(fancy_term[:k], levels[:k])
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
@@ -505,7 +509,7 @@ class Atmosphere:
         # sigma = 0 is top of atmosphere
 
         self.n_levels = 20
-        self.levels = np.linspace(0, 1, self.n_levels)[::-1]  # reversing order so start of array is bottom
+        self.levels = np.linspace(0, 1, self.n_levels)[::-1]  # reversing order so start of array is bottom of atmosphere
 
         # list of boundaries between pixels (contain velocity data) (ms^-1)
         self.boundaries: list[Boundary] = []
@@ -639,8 +643,8 @@ class Atmosphere:
             self.flux_interp[k] = RBFInterpolator(
                 y=self.cartesian_coords, d=self.flux[k], kernel='linear')
 
-        for pixel in self.pixels:
-            pass
+        # for pixel in self.pixels:
+            # pass
             # pixel.air_temp += DT*pixel.flux  # tracer
 
     def fetch_div(self):

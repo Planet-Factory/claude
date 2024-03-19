@@ -46,8 +46,13 @@ def plotting(fig, atmosphere, time, plot_index):
     )
     regridded_v = np.transpose(regridded_v)
 
+    # plt.contourf(grid_longitudes, grid_latitudes,
+    #              atmosphere.temperature_interp[plot_index](test_list).reshape(
+    #                  len(grid_latitudes), len(grid_longitudes))
+    #              )
+
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.temperature_interp[plot_index](test_list).reshape(
+                 atmosphere.geopotential_interp[plot_index](test_list).reshape(
                      len(grid_latitudes), len(grid_longitudes))
                  )
 
