@@ -409,7 +409,6 @@ class Pixel:
 
         self.sigma_dot *= 0
 
-        # NB may need to fix sigma_dot = 0 at surface?
         for k in range(len(levels)-1):
             self.sigma_dot[k] = (1-levels[k])*np.sum(self.horiz_div)/(len(levels)-1) \
                 - np.sum(self.horiz_div[:k])/k
@@ -419,6 +418,8 @@ class Pixel:
             for kk in range(k-1):
                 self.sigma_dot[k] -= atmosphere.u_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lon_plus_coords)[0] - atmosphere.sp_interp(self.lon_minus_coords)[0])/(k*2*0.01*PLANETARY_RADIUS*math.sin(self.latitude)) \
                                 + atmosphere.v_interp[kk](self.coords)[0]*(atmosphere.sp_interp(self.lat_plus_coords)[0] - atmosphere.sp_interp(self.lat_minus_coords)[0])/(k*2*0.01*PLANETARY_RADIUS)
+
+        self.sigma_dot[0] = 0
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)
