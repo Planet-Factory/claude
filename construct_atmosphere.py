@@ -258,7 +258,7 @@ class Pixel:
 
         self._lon_minus_coords = [polar_to_cartesian(
             [self.latitude, self.longitude-0.01])]
-        self.lon_minus_coords = np.reshape(self._lon_minus_coords, (-1, 3))        
+        self.lon_minus_coords = np.reshape(self._lon_minus_coords, (-1, 3))
 
         # average surface pressure in pixel (Pascals)
         # NB this is stored as log pressure
@@ -371,7 +371,7 @@ class Pixel:
         self.heating[:] = - 9.81**2 * vert_gradient[:] / (SPEC_HC_DRY_AIR * math.exp(self.surface_pressure) * geopotential_gradient[:])
 
         # apply heating to air and to the ground
-        heating = (SPEC_GAS_CONST*self.air_temp*(self.sigma_dot/levels - np.gradient(self.sigma_dot, levels) - self.horiz_div)/SPEC_HC_DRY_AIR + self.heating) * DT
+        heating = (-SPEC_GAS_CONST*self.air_temp*(self.sigma_dot/levels - np.gradient(self.sigma_dot, levels) - self.horiz_div)/SPEC_HC_DRY_AIR + self.heating) * DT
         heating[-1] = 0
 
         self.air_temp += heating
@@ -414,8 +414,7 @@ class Pixel:
 
         for k in range(len(levels)-1):
             self.sigma_dot[k] = (1-levels[k])*first_term - np.trapz(self.horiz_div[:k], levels[:k]) \
-                + (1-levels[k])*np.trapz(fancy_term, levels) \
-                - np.trapz(fancy_term[:k], levels[:k])
+                                + (1-levels[k])*np.trapz(fancy_term, levels) - np.trapz(fancy_term[:k], levels[:k])
 
     def add_boundary(self, boundary_point):
         self.boundaries.append(boundary_point)

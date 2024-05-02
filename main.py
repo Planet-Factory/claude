@@ -27,4 +27,4 @@ while True:
     # perform calculations, move onto the next time step
     sun_lon, time = simulation.run(sun_lon, time, atmosphere, fig)
 
-    simulation.save(sun_lon, time, atmosphere)
+    # simulation.save(sun_lon, time, atmosphere)
