@@ -1,12 +1,13 @@
 from collections import defaultdict
 import matplotlib.pyplot as plt
+from matplotlib import cm
 import numpy as np
 from scipy.interpolate import griddata
 from scipy.spatial import SphericalVoronoi, geometric_slerp
 
 from claude_constants import DAY
 from common_functions import polar_to_cartesian
-from construct_atmosphere import Atmosphere, Boundary
+from construct_atmosphere import Atmosphere, Boundary, Pixel
 
 # how many points to plot pole-to-pole,
 # plot twice this many across all longitudes
@@ -241,13 +242,12 @@ def advection_diagnostic_plotting(fig, atmosphere, pixel_number):
     plt.pause(0.01)
 
 
-def plotting_init(atmosphere):
-
-    fig = plt.figure(num="CLAuDE")
+def plotting_init(plot_num: str):
+    fig = plt.figure(num=plot_num)
     fig.set_size_inches((7, 5))
 
     plt.ion()
-    plt.show()
+    # plt.show()
     plt.pause(0.01)
 
     return fig
@@ -440,3 +440,56 @@ def pixel_boundaries_viz(pixel):
     plt.xlim(-1.5, 1.5)
     plt.ylim(-1.5, 1.5)
     plt.show()
+
+def plot_pixel_and_neighbour_heating(fig, atmosphere: Atmosphere, pixel_num: int):
+    """
+    Plot a 3D grid of pixels with a property (e.g., temperature) represented by color.
+
+    Parameters:
+    - positions: Nx3 array of positions of the pixels in 3D space (x, y, z coordinates).
+    - properties: N array representing the property of each pixel (e.g., temperature).
+    - magnitude_property: N array representing the magnitude of the property to visualize with color or size.
+    """
+    # Create a 3D plot
+    fig.clf()
+    ax = fig.add_subplot(111, projection='3d')
+    
+    # Get the pixel of interest
+    pixel = atmosphere.pixels[pixel_num]
+    
+    xs = [pixel.x]
+    ys = [pixel.y]
+    zs = [pixel.z]
+    heatings = [pixel.solar_heating]
+    
+    sc = ax.scatter(xs, ys, zs, s=50, marker='x')
+    
+    for boundary in pixel.boundaries:
+        for p in boundary.bordering_pixels:
+            xs.append(p.x)
+            ys.append(p.y)
+            zs.append(p.z)
+            heatings.append(p.solar_heating)
+
+    xs = np.array(xs)
+    ys = np.array(ys)
+    zs = np.array(zs)
+    heatings = np.array(heatings)
+    
+    # Normalize the magnitude_property for color mapping
+    norm = plt.Normalize(heatings.min(), heatings.max())
+    colors = cm.jet(norm(heatings))  # Use colormap to represent magnitude
+    
+    # Plot each point in 3D space with color indicating the magnitude of the property
+    sc = ax.scatter(xs, ys, zs, c=heatings, cmap='coolwarm', s=100, marker='o')
+    
+    # Add a color bar to show the temperature scale
+    cbar = plt.colorbar(sc, ax=ax, pad=0.1)
+    cbar.set_label('Magnitude of Heating')
+    
+    # Label axes
+    ax.set_xlabel('X Axis')
+    ax.set_ylabel('Y Axis')
+    ax.set_zlabel('Z Axis')
+    
+    ax.set_title('3D Pixel Grid with Normalized Heating Magnitude')

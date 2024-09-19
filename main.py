@@ -22,7 +22,7 @@ else:
 
     # visualise_pixels(atmosphere)
     # polar_diagnostic_plotting(atmosphere)
-    fig = plotting_init(atmosphere)
+    fig = plotting_init("CLAuDE")
 
     sun_lon = 0  # where the sun is initially overhead
     time = 0     # start the clock

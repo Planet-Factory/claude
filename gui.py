@@ -9,7 +9,7 @@ from functools import partial
 import construct_atmosphere as cs
 import simulation as simulation
 from claude_constants import DAY
-from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels, zonal_visualisation, advection_diagnostic_plotting
+from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels, zonal_visualisation, advection_diagnostic_plotting, plot_pixel_and_neighbour_heating
 import matplotlib.pyplot as plt
 
 
@@ -123,12 +123,12 @@ class SimulationWindow(tk.Frame):
         pixel_selector = ttk.Combobox(pixel_info_frame, textvariable=self.pixel_selection, values=pixel_values)
         pixel_selector.grid(row=1, column=0, padx=10, pady=10)
         
-        inspect_button = tk.Button(pixel_info_frame, text="Inspect pixel", command=partial(PixelInfoWindow, self.master, self.pixel_selection.get()))
+        inspect_button = tk.Button(pixel_info_frame, text="Inspect pixel", command=partial(PixelInfoWindow, self.master, self.atmosphere, self.pixel_selection.get()))
         inspect_button.grid(row=1, column=1, padx=10, pady=10)
         
     def draw_figure_on_canvas(self):
         # Set up plots
-        self.fig = plotting_init(self.atmosphere)
+        self.fig = plotting_init("main_sim")
         
         # creating the Tkinter canvas 
         # containing the Matplotlib figure 
@@ -234,13 +234,39 @@ Overall Pixel Density Update Time:\t\t{timings[simulation.TIMING_PIXEL_DENSITY_U
 
 
 class PixelInfoWindow(tk.Frame):
-    def __init__(self, master, pixel_name):
+    def __init__(self, master, atmosphere, pixel_name):
         super().__init__()
         self.master = tk.Toplevel(master)
+        
+        self.atmosphere = atmosphere
         self.pixel_name = pixel_name
         
         self.master.title("CLAuDE: Pixel Inspection")
         center_window(self.master, 1000, 1000)
+        
+        self.draw_figure_on_canvas()
+        self.plot_pixel_neighbour_heating()
+        
+    def draw_figure_on_canvas(self):
+        # Set up plots
+        self.fig = plotting_init("pixel_info")
+        
+        # creating the Tkinter canvas 
+        # containing the Matplotlib figure 
+        self.canvas_frame = tk.Frame(self.master)
+        self.canvas_frame.pack(fill=tk.BOTH, expand=1)
+        
+        canvas = FigureCanvasTkAgg(self.fig, master = self.canvas_frame)
+        canvas.get_tk_widget().pack()
+        canvas.draw()
+
+        # creating the Matplotlib toolbar
+        toolbar = NavigationToolbar2Tk(canvas, self.canvas_frame) 
+        toolbar.update()
+        
+    def plot_pixel_neighbour_heating(self):
+        plot_pixel_and_neighbour_heating(self.fig, self.atmosphere, int(self.pixel_name))
+        
 
 def gui():
     global root
