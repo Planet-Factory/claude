@@ -74,7 +74,7 @@ class ClimateModel(Simulation):
         # Setup Sun
         self.sun = Sun()
         # Build atmosphere
-        self.atmsophere = Atmosphere()
+        self.atmsophere = Atmosphere(150)
         
     
     
