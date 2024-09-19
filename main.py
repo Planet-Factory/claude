@@ -35,6 +35,6 @@ else:
         print('TIME: ', str(round(time / DAY, 2)).zfill(2), "days")
 
         # perform calculations, move onto the next time step
-        sun_lon, time = simulation.run(sun_lon, time, atmosphere, fig)
+        sun_lon, time, _ = simulation.run(sun_lon, time, atmosphere, fig)
 
         # simulation.save(sun_lon, time, atmosphere)

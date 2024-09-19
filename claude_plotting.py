@@ -259,6 +259,7 @@ def visualise_pixels(atmosphere):
     NB this looks DREADFUL with more than ~50 points, use cautiously
 
     call before the simulation loop starts'''
+    plt.cla()
 
     # height (unit sphere) above which points are plotted
     thresh = 0.35
@@ -416,6 +417,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
 
 
 def pixel_boundaries_viz(pixel):
+    plt.cla()
 
     plt.scatter(0, 0, color='red')
 

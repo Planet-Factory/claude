@@ -1,6 +1,6 @@
 import math
 import json
-
+import time as timelib
 import numpy as np
 
 from claude_constants import DAY, DT
@@ -8,15 +8,33 @@ from claude_plotting import plotting, zonal_visualisation, advection_diagnostic_
 from common_functions import cartesian_to_polar, polar_to_cartesian
 from scipy.interpolate import RBFInterpolator
 
+TIMING_ALL_PIXEL_UPDATES = 'timing_all_pixel_updates'
+TIMING_PIXEL_TEMP_UPDATES = 'timing_pixel_temp_updates'
+TIMING_PIXEL_GEOPOTENTIAL_UPDATES = 'timing_pixel_geopotential_updates'
+TIMING_PIXEL_DENSITY_UPDATES = 'timing_pixel_density_updates'
 
 def run(sun_lon: float, time: float, atmosphere, fig):
-
+    timings = {}
     levels = atmosphere.levels
 
+    time_start_pixel_updates = timelib.time()
+    total_time_temp_updates = 0
+    total_time_geopot_updates = 0
+    total_time_density_updates = 0
     for pixel in atmosphere.pixels:
+        time_temp_start = timelib.time()
         pixel.update_temp(levels, sun_lon)
+        total_time_temp_updates += timelib.time() - time_temp_start
+        time_geopot_start = timelib.time()
         pixel.update_geopotential(levels)
+        total_time_geopot_updates += timelib.time() - time_geopot_start
+        time_density_start = timelib.time()
         pixel.update_density(levels)
+        total_time_density_updates += timelib.time() - time_density_start
+    timings[TIMING_ALL_PIXEL_UPDATES] = timelib.time() - time_start_pixel_updates
+    timings[TIMING_PIXEL_TEMP_UPDATES] = total_time_temp_updates
+    timings[TIMING_PIXEL_GEOPOTENTIAL_UPDATES] = total_time_geopot_updates
+    timings[TIMING_PIXEL_DENSITY_UPDATES] = total_time_density_updates
 
     atmosphere.pixels[92].tracer[1] = 10.0
 
@@ -47,17 +65,31 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
-    # plotting(fig, atmosphere, time, plot_index=-2)
-    zonal_visualisation(fig, atmosphere, time)
-    # advection_diagnostic_plotting(fig, atmosphere, 68)
+    if fig is not None:
+        # plotting(fig, atmosphere, time, plot_index=-2)
+        zonal_visualisation(fig, atmosphere, time)
+        # advection_diagnostic_plotting(fig, atmosphere, 68)
 
     ###
+    sun_lon, time = iterate_time(sun_lon, time)
 
+    return sun_lon, time, timings
+
+def iterate_time(sun_lon, time):
     sun_lon += DT * 2 * math.pi / DAY
     time += DT
-
+    
     return sun_lon, time
 
+def reverse_time_and_sun_lon(sun_lon, time):
+    sun_lon -= 2* (DT * 2 * math.pi / DAY)
+    time -= 2 * DT
+    
+    return sun_lon, time 
+
+def visualise(time: float, atmosphere, fig):
+    zonal_visualisation(fig, atmosphere, time)
+    
 
 def save(sun_lon: float, time: float, atmosphere):
 
