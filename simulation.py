@@ -1,38 +1,80 @@
-import math
-
-import numpy as np
+import time
+import datetime
+from structlog import get_logger
 
 from claude_constants import DAY, DT
-from claude_plotting import plotting
+from sun import Sun
+from atmosphere import Atmosphere
 
+class Simulation():
+    def __init__(self):
+        self.logger = get_logger()
+        self.logger = self.logger.bind(src="simulation engine")
+        
+        self.is_running = False
+        self._time = 0
+        self._dt = DT
+        self._iteration = 0
+        self.logger.info("initialised simulation engine")
+    
+    def iterate(self):
+        self._time += DT
+        self._iteration += 1
+        
+    def parse_sim_time(self) -> str:
+        return str(datetime.timedelta(seconds=self._time))
+    
+    def run(self):
+        if self.is_running:
+            return
+        
+        self.is_running = True
+        
+        while self.is_running:
+            iteration_start = time.time()
+            self.simulate()
+            self.iterate()
+            self.logger.debug(f'iteration took {time.time()-iteration_start:.3g} seconds')
+            
+    def pause(self):
+        if not self.is_running:
+            return
+        
+        self.is_running = False
 
-def run(sun_lon: float, time: float, atmosphere, fig):
+    def simulate(self):
+        """
+        This is the method that models should override to calculate a single
+        time-step of the simulation.
+        """
+        pass
 
-    for pixel in atmosphere.pixels:
-        pixel.update_temp(np.array(atmosphere.pressure_levels), sun_lon)
+class ClimateModel(Simulation):
+    def __init__(self):
+        super().__init__()
+        self._setup_logging()
+        
+        self._setup_model()
+        # Other initialisation steps
+        
+        self.logger.info("initialised climate model")
+        
+    def _setup_logging(self):
+        self.logger = self.logger.bind(src="climate model")
+    
+    def simulate(self):
+        self.logger.bind(iter=self._iteration, sim_time=self.parse_sim_time()).debug("running simulation")
+        
+        
+        self.sun.calculate_next_longitude()
+        time.sleep(1)
+        pass
 
-    atmosphere.pixels[92].tracer[0] = 10.0
-
-    atmosphere.fetch_temps()
-
-    for boundary in atmosphere.boundaries:
-        boundary.update_wind(atmosphere)
-
-    for pixel in atmosphere.pixels:
-        pixel.calculate_advection("air_temp")   # 'tracer'
-
-    atmosphere.fetch_winds()
-    atmosphere.fetch_flux()
-    atmosphere.fetch_tracer()
-
-    ###
-
-    plotting(fig, atmosphere, time)
-    # advection_diagnostic_plotting(fig, atmosphere)
-
-    ###
-
-    sun_lon += DT * 2 * math.pi / DAY
-    time += DT
-
-    return sun_lon, time
+    def _setup_model(self):
+        # Setup Sun
+        self.sun = Sun()
+        # Build atmosphere
+        self.atmsophere = Atmosphere()
+        
+    
+    
