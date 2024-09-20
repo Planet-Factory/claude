@@ -17,7 +17,7 @@ def configure_logging():
 if __name__ == "__main__":
     configure_logging()
     
-    claude = ClimateModel()
+    claude = ClimateModel(num_points=1000)
     claude.run()
 
 

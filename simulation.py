@@ -50,31 +50,34 @@ class Simulation():
         pass
 
 class ClimateModel(Simulation):
-    def __init__(self):
+    def __init__(self, num_points: int):
         super().__init__()
-        self._setup_logging()
         
-        self._setup_model()
-        # Other initialisation steps
+        # Setup
+        self._setup_logging()
+        self._setup_model(num_points)
         
         self.logger.info("initialised climate model")
         
     def _setup_logging(self):
         self.logger = self.logger.bind(src="climate model")
     
-    def simulate(self):
-        self.logger.bind(iter=self._iteration, sim_time=self.parse_sim_time()).debug("running simulation")
-        
-        
-        self.sun.calculate_next_longitude()
-        time.sleep(1)
-        pass
-
-    def _setup_model(self):
+    def _setup_model(self, num_points: int):
         # Setup Sun
         self.sun = Sun()
         # Build atmosphere
-        self.atmsophere = Atmosphere(150)
+        self.atmsophere = Atmosphere(num_pixels=num_points)
+    
+    def simulate(self):
+        self.logger.bind(iter=self._iteration, sim_time=self.parse_sim_time()).debug("running simulation")
+        
+        time.sleep(5)
+        
+        # At end of iteration calculate the next longitude
+        self.sun.calculate_next_longitude()
+        
+
+    
         
     
     

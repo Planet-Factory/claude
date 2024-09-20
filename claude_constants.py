@@ -15,6 +15,9 @@ ANGULAR_SPEED = 2*np.pi/DAY			# angular speed of planet (inverse seconds)
 # incoming short wave radiation (watts per square metre)
 LUMINOSITY = 1000.0
 PLANETARY_RADIUS = 6.4E6 			# radius of planet (metres)
+GROUND_HEAT_CAPACITY = 1e5
+AIR_HEAT_CAPACITY = 1e4
+PLANETARY_ALBEDO = 0.3
 
 ###
 
