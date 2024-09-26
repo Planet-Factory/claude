@@ -50,17 +50,17 @@ class BuildAtmosphereWindow(tk.Frame):
         # Control atmposhere build
         # initialise atmosphere, create points at initial temperatures
         tk.Label(self, text="Select number of points in atmosphere").grid(row=0, column=0)
-        self.atmosphere_n = tk.Scale(self, from_=100, to=200, orient=tk.HORIZONTAL)
+        self.atmosphere_n = tk.Scale(self, from_=100, to=500, orient=tk.HORIZONTAL)
         self.atmosphere_n.grid(row=2, column=0, padx=10, pady=10)
         self.atmosphere_n.set(150)
         
-        atmopshere_button = tk.Button(self, text="Build Atmosphere", command=partial(self.build_atmosphere, self.atmosphere_n.get()))
+        atmopshere_button = tk.Button(self, text="Build Atmosphere", command=self.build_atmosphere)
         atmopshere_button.grid(row=3, column=0, padx=10, pady=10)
         
         self.pack()
         
-    def build_atmosphere(self, n: int):
-        atmosphere = cs.build_atmosphere(n)
+    def build_atmosphere(self):
+        atmosphere = cs.build_atmosphere(self.atmosphere_n.get())
         for widget in self.winfo_children():
             widget.destroy()
         self.destroy()
