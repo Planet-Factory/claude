@@ -452,7 +452,7 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
     px = [[0 for _ in range(atmosphere.n_levels)]]
     py = [[0 for _ in range(atmosphere.n_levels)]]
     pz = [[p for p in atmosphere.levels]]
-    attrs = [pixel.__getattribute__(attr)[::-1]]
+    attrs = [pixel.__getattribute__(attr)]
 
     for boundary in pixel.boundaries:
         if boundary.relative_pos[0][0] == pixel.name:
@@ -467,7 +467,7 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
                 # This is now the pixel on the other side of the boundary
                 # From here we can extract values
                 attrs_tmp = neighbour.__getattribute__(attr)
-                attrs.append(attrs_tmp[::-1])
+                attrs.append(attrs_tmp)
 
         rel_pixel_pos[0] /= boundary.length
         rel_pixel_pos[1] /= boundary.length
@@ -485,6 +485,7 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
     plt.title('pixel '+str(pixel.name)+', (lat,lon) = ('+str(round(pixel.latitude, 2))+', '+str(round(pixel.longitude, 2))+')')
     plt.xlim(-1.5, 1.5)
     plt.ylim(-1.5, 1.5)
+    ax.invert_zaxis()
     plt.show()
 
 def plot_pixel_and_neighbour_heating(fig, atmosphere: Atmosphere, pixel_num: int):
