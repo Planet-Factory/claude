@@ -9,7 +9,7 @@ from functools import partial
 import construct_atmosphere as cs
 import simulation as simulation
 from claude_constants import DAY
-from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels, zonal_visualisation, advection_diagnostic_plotting, plot_pixel_and_neighbour_heating
+from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels, zonal_visualisation, advection_diagnostic_plotting, plot_pixel_and_neighbour_heating, plot_voxel
 import matplotlib.pyplot as plt
 
 
@@ -118,14 +118,20 @@ class SimulationWindow(tk.Frame):
         tk.Label(pixel_info_frame, text="Select pixel:").grid(row=0, column=0, padx=10, pady=10)
         
         self.pixel_selection = tk.StringVar()
-        self.pixel_selection.set("0")
+        # self.pixel_selection.set("0")
         pixel_values = [pixel.name for pixel in self.atmosphere.pixels]
         pixel_selector = ttk.Combobox(pixel_info_frame, textvariable=self.pixel_selection, values=pixel_values)
         pixel_selector.grid(row=1, column=0, padx=10, pady=10)
         
-        inspect_button = tk.Button(pixel_info_frame, text="Inspect pixel", command=partial(PixelInfoWindow, self.master, self.atmosphere, self.pixel_selection.get()))
-        inspect_button.grid(row=1, column=1, padx=10, pady=10)
-        
+        checker = tk.Label(pixel_info_frame, textvariable=self.pixel_selection)
+        checker.grid(row=1, column=1, padx=10, pady=10)
+
+        master = self.master
+        atmosphere = self.atmosphere
+        pixel_selection = self.pixel_selection
+        inspect_button = tk.Button(pixel_info_frame, text="Inspect pixel", command=partial(PixelInfoWindow, master, atmosphere, pixel_selection))
+        inspect_button.grid(row=1, column=2, padx=10, pady=10)
+
     def draw_figure_on_canvas(self):
         # Set up plots
         self.fig = plotting_init("main_sim")
@@ -234,18 +240,19 @@ Overall Pixel Density Update Time:\t\t{timings[simulation.TIMING_PIXEL_DENSITY_U
 
 
 class PixelInfoWindow(tk.Frame):
-    def __init__(self, master, atmosphere, pixel_name):
+    def __init__(self, master, atmosphere, pixel_var):
         super().__init__()
         self.master = tk.Toplevel(master)
         
         self.atmosphere = atmosphere
-        self.pixel_name = pixel_name
+        self.pixel_name = pixel_var.get()
         
-        self.master.title("CLAuDE: Pixel Inspection")
+        self.master.title(f'CLAuDE: Pixel Inspection for pixel {self.pixel_name}')
         center_window(self.master, 1000, 1000)
         
         self.draw_figure_on_canvas()
-        self.plot_pixel_neighbour_heating()
+        # self.plot_pixel_neighbour_heating()
+        self.plot_voxel()
         
     def draw_figure_on_canvas(self):
         # Set up plots
@@ -267,6 +274,8 @@ class PixelInfoWindow(tk.Frame):
     def plot_pixel_neighbour_heating(self):
         plot_pixel_and_neighbour_heating(self.fig, self.atmosphere, int(self.pixel_name))
         
+    def plot_voxel(self):
+        plot_voxel(self.fig, self.atmosphere, int(self.pixel_name))
 
 def gui():
     global root

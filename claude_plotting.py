@@ -422,7 +422,6 @@ def pixel_boundaries_viz(pixel):
     plt.scatter(0, 0, color='red')
 
     for boundary in pixel.boundaries:
-
         if boundary.relative_pos[0][0] == pixel.name:
             rp = boundary.relative_pos[0][1:]
         else:
@@ -435,6 +434,56 @@ def pixel_boundaries_viz(pixel):
 
         plt.axline((rp[0]-rp[1], rp[1]+rp[0]), (rp[0]+rp[1], rp[1]-rp[0]), alpha=0.5)
         plt.scatter(rp[0], rp[1], color='black')
+
+    plt.title('pixel '+str(pixel.name)+', (lat,lon) = ('+str(round(pixel.latitude, 2))+', '+str(round(pixel.longitude, 2))+')')
+    plt.xlim(-1.5, 1.5)
+    plt.ylim(-1.5, 1.5)
+    plt.show()
+
+def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
+    fig.clf()
+    ax = fig.add_subplot(111, projection='3d')
+    
+    # Get the pixel of interest
+    pixel = atmosphere.pixels[pixel_num]
+
+    px = [[0 for _ in range(atmosphere.n_levels)]]
+    py = [[0 for _ in range(atmosphere.n_levels)]]
+    pz = [[p for p in atmosphere.levels]]
+    temps = [pixel.air_temp]
+
+    for boundary in pixel.boundaries:
+        if boundary.relative_pos[0][0] == pixel.name:
+            rel_pixel_pos = boundary.relative_pos[0][1:]
+        else:
+            rel_pixel_pos = boundary.relative_pos[1][1:]
+
+        for neighbour in boundary.bordering_pixels:
+            if neighbour.name == pixel.name:
+                continue
+            else:
+                # This is now the pixel on the other side of the boundary
+                # From here we can extract values
+                air_temps = neighbour.air_temp
+                temps.append(air_temps)
+
+        rel_pixel_pos[0] /= boundary.length
+        rel_pixel_pos[1] /= boundary.length
+
+        px.append([rel_pixel_pos[0] for _ in range(atmosphere.n_levels)])
+        py.append([rel_pixel_pos[1] for _ in range(atmosphere.n_levels)])
+        pz.append([p for p in atmosphere.levels])
+
+    # temps = np.array(temps)
+    # Normalize the magnitude_property for color mapping
+    # norm = plt.Normalize(temps.min(), temps.max())
+    # colors = cm.jet(norm(temps))  # Use colormap to represent magnitude
+
+    sc = ax.scatter(px, py, pz, c=temps, cmap='coolwarm', marker='o')
+    
+    # Add a color bar to show the temperature scale
+    cbar = plt.colorbar(sc, ax=ax, pad=0.1)
+    cbar.set_label('Air Temp (k)')
 
     plt.title('pixel '+str(pixel.name)+', (lat,lon) = ('+str(round(pixel.latitude, 2))+', '+str(round(pixel.longitude, 2))+')')
     plt.xlim(-1.5, 1.5)
