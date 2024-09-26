@@ -452,7 +452,7 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
     px = [[0 for _ in range(atmosphere.n_levels)]]
     py = [[0 for _ in range(atmosphere.n_levels)]]
     pz = [[p for p in atmosphere.levels]]
-    attrs = [pixel.__getattribute__(attr)]
+    attrs = [pixel.__getattribute__(attr)[::-1]]
 
     for boundary in pixel.boundaries:
         if boundary.relative_pos[0][0] == pixel.name:
@@ -467,8 +467,7 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
                 # This is now the pixel on the other side of the boundary
                 # From here we can extract values
                 attrs_tmp = neighbour.__getattribute__(attr)
-                attrs.append(attrs_tmp)
-                print(attrs_tmp)
+                attrs.append(attrs_tmp[::-1])
 
         rel_pixel_pos[0] /= boundary.length
         rel_pixel_pos[1] /= boundary.length
@@ -476,11 +475,6 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
         px.append([rel_pixel_pos[0] for _ in range(atmosphere.n_levels)])
         py.append([rel_pixel_pos[1] for _ in range(atmosphere.n_levels)])
         pz.append([p for p in atmosphere.levels])
-
-    # temps = np.array(temps)
-    # Normalize the magnitude_property for color mapping
-    # norm = plt.Normalize(temps.min(), temps.max())
-    # colors = cm.jet(norm(temps))  # Use colormap to represent magnitude
 
     sc = ax.scatter(px, py, pz, c=attrs, cmap='coolwarm', marker='o')
     
