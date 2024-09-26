@@ -12,6 +12,12 @@ TIMING_ALL_PIXEL_UPDATES = 'timing_all_pixel_updates'
 TIMING_PIXEL_TEMP_UPDATES = 'timing_pixel_temp_updates'
 TIMING_PIXEL_GEOPOTENTIAL_UPDATES = 'timing_pixel_geopotential_updates'
 TIMING_PIXEL_DENSITY_UPDATES = 'timing_pixel_density_updates'
+TIMING_PIXEL_ADVECTION_UPDATES = 'timing_pixel_advection_updates'
+TIMING_PIXEL_SIGMA_DOT_UPDATES = 'timing_pixel_sigma_dot_updates'
+TIMING_PIXEL_VERTICAL_ADVECTION_UPDATES = 'timing_pixel_vertical_advection_updates'
+TIMING_PIXEL_SURFACE_PRESSURE_UPDATES = 'timing_pixel_surface_pressure_updates'
+TIMING_ATMOSPHERE_UPDATE_WIND = 'timing_atmosphere_update_wind'
+TIMING_PLOTTING = 'timing_plotting'
 
 def run(sun_lon: float, time: float, atmosphere, fig):
     timings = {}
@@ -31,7 +37,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         time_density_start = timelib.time()
         pixel.update_density(levels)
         total_time_density_updates += timelib.time() - time_density_start
-    timings[TIMING_ALL_PIXEL_UPDATES] = timelib.time() - time_start_pixel_updates
+    
     timings[TIMING_PIXEL_TEMP_UPDATES] = total_time_temp_updates
     timings[TIMING_PIXEL_GEOPOTENTIAL_UPDATES] = total_time_geopot_updates
     timings[TIMING_PIXEL_DENSITY_UPDATES] = total_time_density_updates
@@ -47,16 +53,39 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     atmosphere.fetch_sigma_dot()
     atmosphere.fetch_winds()
 
+    total_time_wind_updates = 0
     for boundary in atmosphere.boundaries:
+        time_start_wind_update = timelib.time()
         boundary.update_wind(atmosphere)
+        total_time_wind_updates += timelib.time() - time_start_wind_update
+    timings[TIMING_ATMOSPHERE_UPDATE_WIND] = total_time_wind_updates
 
+    total_time_advection_updates = 0
+    total_time_sigma_dot_updates = 0
+    total_time_vertical_advection_updates = 0
     for pixel in atmosphere.pixels:
+        time_advection_start = timelib.time()
         pixel.calculate_advection("air_temp", levels)   # 'tracer'
+        total_time_advection_updates += timelib.time() - time_advection_start
+        time_sigma_dot_start = timelib.time()
         pixel.update_sigma_dot(levels, atmosphere)
+        total_time_sigma_dot_updates += timelib.time() - time_sigma_dot_start
+        time_vertical_advection_start = timelib.time()
         pixel.calculate_vertical_advection(levels)
+        total_time_vertical_advection_updates += timelib.time() - time_vertical_advection_start
 
+    timings[TIMING_PIXEL_ADVECTION_UPDATES] = total_time_advection_updates
+    timings[TIMING_PIXEL_SIGMA_DOT_UPDATES] = total_time_sigma_dot_updates
+    timings[TIMING_PIXEL_VERTICAL_ADVECTION_UPDATES] = total_time_vertical_advection_updates
+
+    total_time_surface_pressure = 0
     for pixel in atmosphere.pixels:
+        time_start_surface_pressure = timelib.time()
         pixel.update_surface_pressure(levels)
+        total_time_surface_pressure += timelib.time() - time_start_surface_pressure
+
+    timings[TIMING_PIXEL_SURFACE_PRESSURE_UPDATES] = timelib.time() - time_start_surface_pressure
+    timings[TIMING_ALL_PIXEL_UPDATES] = timelib.time() - time_start_pixel_updates
 
     atmosphere.fetch_flux()
     # atmosphere.fetch_tracer()
@@ -65,10 +94,13 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
+    time_start_plotting = timelib.time()
     if fig is not None:
         # plotting(fig, atmosphere, time, plot_index=-2)
         zonal_visualisation(fig, atmosphere, time)
         # advection_diagnostic_plotting(fig, atmosphere, 68)
+    timings[TIMING_PLOTTING] = timelib.time() - time_start_plotting
+
 
     ###
     sun_lon, time = iterate_time(sun_lon, time)

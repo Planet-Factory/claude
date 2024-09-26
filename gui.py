@@ -109,7 +109,7 @@ class SimulationWindow(tk.Frame):
         self.diagnostic_timing_str = tk.StringVar()
         self.diagnostic_timing_str.set("Calculation timings will appear here....")
         self.timing_label = tk.Label(controls_frame, textvariable=self.diagnostic_timing_str, justify="left")
-        self.timing_label.grid(row=4, column=0, padx=10, pady=10, columnspan=3)
+        self.timing_label.grid(row=4, column=0, padx=10, pady=10, columnspan=3, rowspan=2)
         
     def setup_pixel_info_frame(self):
         pixel_info_frame = tk.Frame(self.master)
@@ -233,10 +233,16 @@ class SimulationWindow(tk.Frame):
         set_time(next_time)
 
     def update_timings(self, timings: dict):
-        self.diagnostic_timing_str.set(f'Overall Pixel Update Time:\t\t\t{timings[simulation.TIMING_ALL_PIXEL_UPDATES]:.3g}s\n\
+        self.diagnostic_timing_str.set(f'Overall Update Time:\t\t\t{timings[simulation.TIMING_ALL_PIXEL_UPDATES]:.3g}s\n\
 Overall Pixel Temp Update Time:\t\t{timings[simulation.TIMING_PIXEL_TEMP_UPDATES]:.3g}s\n\
 Overall Pixel Geopotential Update Time:\t{timings[simulation.TIMING_PIXEL_GEOPOTENTIAL_UPDATES]:.3g}s\n\
-Overall Pixel Density Update Time:\t\t{timings[simulation.TIMING_PIXEL_DENSITY_UPDATES]:.3g}s')
+Overall Pixel Density Update Time:\t\t{timings[simulation.TIMING_PIXEL_DENSITY_UPDATES]:.3g}s\n\
+Overall Pixel H Advection Update Time:\t{timings[simulation.TIMING_PIXEL_ADVECTION_UPDATES]:.3g}s\n\
+Overall Pixel Sigma Dot Update Time:\t\t{timings[simulation.TIMING_PIXEL_SIGMA_DOT_UPDATES]:.3g}s\n\
+Overall Pixel V Advection Update Time:\t{timings[simulation.TIMING_PIXEL_VERTICAL_ADVECTION_UPDATES]:.3g}s\n\
+Overall Pixel Surface Pressure Update Time:\t{timings[simulation.TIMING_PIXEL_SURFACE_PRESSURE_UPDATES]:.3g}s\n\
+Overall Atmosphere Wind Update Time:\t{timings[simulation.TIMING_ATMOSPHERE_UPDATE_WIND]:.3g}s\n\
+Overall Plotting Time:\t\t\t{timings[simulation.TIMING_PLOTTING]:.3g}s\n')
 
 
 class PixelInfoWindow(tk.Frame):
