@@ -447,10 +447,12 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
     # Get the pixel of interest
     pixel = atmosphere.pixels[pixel_num]
 
+    attr = "air_temp"
+
     px = [[0 for _ in range(atmosphere.n_levels)]]
     py = [[0 for _ in range(atmosphere.n_levels)]]
     pz = [[p for p in atmosphere.levels]]
-    temps = [pixel.air_temp]
+    attrs = [pixel.__getattribute__(attr)]
 
     for boundary in pixel.boundaries:
         if boundary.relative_pos[0][0] == pixel.name:
@@ -464,8 +466,9 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
             else:
                 # This is now the pixel on the other side of the boundary
                 # From here we can extract values
-                air_temps = neighbour.air_temp
-                temps.append(air_temps)
+                attrs_tmp = neighbour.__getattribute__(attr)
+                attrs.append(attrs_tmp)
+                print(attrs_tmp)
 
         rel_pixel_pos[0] /= boundary.length
         rel_pixel_pos[1] /= boundary.length
@@ -479,7 +482,7 @@ def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
     # norm = plt.Normalize(temps.min(), temps.max())
     # colors = cm.jet(norm(temps))  # Use colormap to represent magnitude
 
-    sc = ax.scatter(px, py, pz, c=temps, cmap='coolwarm', marker='o')
+    sc = ax.scatter(px, py, pz, c=attrs, cmap='coolwarm', marker='o')
     
     # Add a color bar to show the temperature scale
     cbar = plt.colorbar(sc, ax=ax, pad=0.1)
