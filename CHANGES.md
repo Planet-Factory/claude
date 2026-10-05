@@ -1,0 +1,165 @@
+# What changed: from the original CLAuDE to this version
+
+When this work started, CLAuDE did not run usefully:
+- On current Python it crashed on the first timestep.
+- With older libraries it ran, but:
+  - with advection switched on, as the README suggested, it blew up within a simulated day, with temperatures of 23 K and 753 K and winds over 10,000 m/s;
+  - even without advection, temperatures drifted in ways that are physically impossible.
+
+This version:
+- runs stably for hundreds of simulated days;
+- conserves the total mass of the atmosphere to within rounding error;
+- passes automatic checks against exact answers (`model/check_model.py`);
+- is about 100 times faster per timestep at the default resolution.
+
+At high enough resolution it produces recognisable features of Earth's circulation: jet streams, trade winds, the Hadley circulation and mid-latitude weather systems.
+
+The changes fall into three groups:
+1. **Physics:** what the model calculates and how.
+2. **Structure:** how the code is organised.
+3. **Speed:** how fast it runs.
+
+---
+
+## A few terms used below
+
+- **Pixel:** one cell of the model's grid. The planet's surface is divided into about 150 to 5,000 irregular cells, like a soccer ball with more patches. Each pixel holds a column of air divided into **layers** (20 by default).
+- **Boundary:** the edge shared by two neighbouring pixels. Wind speeds are stored on boundaries, because wind is what carries air from one pixel to the next.
+- **Timestep:** the model advances in fixed jumps of simulated time, by default 17 minutes. Each jump updates every number in the model once.
+- **Blow-up:** a numerical instability. A small error feeds back on itself and grows exponentially until values become absurd and the run crashes. Much of this work was finding and removing the causes of blow-ups.
+- **σ (sigma):** the model's vertical coordinate. It is the pressure as a fraction of the pressure at the ground: 1 at the ground, 0 at the top of the atmosphere, and about 0.5 at roughly 5 km up.
+
+---
+
+## 1. Physics changes
+
+### 1a. Bugs that stopped the model working
+
+These were errors in the original code: places where it did not calculate what it was meant to.
+
+| Problem | Effect | Fix |
+|---|---|---|
+| Used `np.trapz`, which recent numpy removed | Crash on the first timestep with current Python | Replaced (the calculation was later rewritten anyway) |
+| Latitude and longitude passed in the wrong order when setting up wind calculations | Every wind gradient was computed at the wrong place on the globe, so it was effectively random noise | Corrected the order |
+| The direction across each boundary between pixels ignored the planet's curvature (lines of longitude get closer together towards the poles) | Air appeared to be created or destroyed even in flows that should conserve it, up to 15% errors | Directions now calculated exactly in 3D. Mass is now conserved to within rounding error (about 1 part in 10¹⁵). |
+| Sign error in the vertical motion | Rising air *warmed* instead of cooling. Warm air rises, so it warmed further and rose faster: a runaway that was the main reason the model exploded. | Signs corrected to match the textbook equations |
+| Radiation heated the air about 10,000 times too weakly, and the outgoing heat to space came out negative | The air never warmed while the ground reached 344 K; the planet's energy balance was meaningless | Rewrote the heat-transfer calculation; it now passes an exact energy-budget check |
+| Several smaller bugs: every layer used the top layer's temperature in the wind calculation, an off-by-one error in a vertical sum, a missing gravity factor | Wrong answers throughout | Fixed |
+| A "zigzag" pattern (values alternating up and down between neighbouring layers) was turned into heating by one formula | After the above fixes, the model still blew up after 3 days | Switched to a mathematically equivalent formula that the zigzag cannot affect |
+
+### 1b. Physical processes added
+
+These are processes the original model did not include, which a realistic atmosphere needs.
+
+- **Advection: air carrying its properties with it.** Wind now moves heat around the globe, both sideways and up and down. Previously the wind blew but carried nothing, so warm air could never reach the poles. Up-and-down movement accounts for air cooling as it rises (it expands) and warming as it sinks.
+- **Convection.** When the ground heats the air above it, warm air ends up under cold air. In reality it overturns within hours, in thunderstorm-sized plumes far smaller than a pixel. The model can't represent plumes that small, and without help it tried to overturn whole pixels at once, which made it blow up. The standard fix, *convective adjustment*, mixes any upside-down layers to a stable profile while conserving their total heat.
+- **Friction near the ground only.** Originally the wind was slowed at every height. Now only the lowest ~2.5 km feels friction from the ground, as in a standard model test setup (Held and Suarez, 1994). This lets jet streams form higher up.
+- **Heat exchange between ground and air.** Previously the ground could only heat the air by radiation, so at midday the ground reached 357 K while the air above it stayed near 290 K. A standard formula now moves heat from the ground into the lowest layer of air, faster when the wind is stronger.
+- **Upper-atmosphere absorption of sunlight.** A parameter from the source paper (Frierson et al., 2006) was set to zero. With its published value (0.1), the model develops a *tropopause*: temperature falls with height up to about 12 km and then stops falling, as on Earth. Before, the upper atmosphere stayed near its starting temperature.
+- **A damping layer at the top of the model (a "sponge").** The top of the model is an artificial rigid lid. Waves reflect off it, and a spurious wind had been growing steadily just underneath it, reaching 95 m/s after 80 days. Winds above about 12 km are now gently damped towards zero, which is common practice in atmospheric models.
+- **Diagnosing the overturning circulation.** The model now calculates the large-scale circulation pattern averaged around each latitude: the Hadley cells, where air rises at the equator and sinks around 30°. This is shown as arrows on the zonal-mean plot, and is used to fill in an approximate vertical wind speed (`wind_w`) for each pixel. It is for display only. The model's own equations use a more exact vertical velocity, and the code comments say so.
+
+### 1c. How the equations are solved (numerical methods)
+
+These changes don't alter the physics being modelled, but they decide whether the computer's approximation to it is accurate and stable.
+
+- **Calculating gradients on an irregular grid.** Physics needs rates of change in space ("how fast does pressure change as you move east?"). On an irregular grid this is hard. The original code fitted one smooth surface through *every* pixel on the planet and differentiated it. That was slow and only moderately accurate. The new method (*RBF-FD*, a standard technique for scattered points) fits a small local surface through about 25 nearby pixels. It is 4 to 15 times more accurate at the default resolution, and gets more accurate as you add pixels.
+  - Which pixels count as "nearby" is decided by the grid's connections (neighbours, then their neighbours), not by straight-line distance. Where small pixels meet large ones, picking the nearest points by distance gave lopsided groups and made the model unstable there.
+  - Neighbouring pixels are mapped onto a flat sheet in a way that preserves true distances and directions. A simpler projection folded back on itself on coarse grids, giving 24% errors.
+- **Smoothing out grid-scale noise ("hyperviscosity").** Any grid model generates noise at the scale of a single pixel, and here a feature of the gradient method makes that noise feed on itself. A smoothing step removes it. Its design went through three versions:
+  1. **Same strength everywhere:** a fixed amount of smoothing worked at 150 pixels but blew up at 300. The noise grows faster on finer grids.
+  2. **Scaled to pixel size:** the strength now scales with each pixel's local size, so it works at any resolution and on grids mixing large and small pixels.
+  3. **Damping guaranteed:** it is now built from a simple symmetric matrix that can mathematically only damp, never amplify, and applied *implicitly*, by solving a linear system rather than taking a direct step. That keeps it stable for any timestep. The earlier, more accurate version amplified some patterns on mixed-size grids.
+- **Vertical layout (the "Lorenz grid").** Originally every variable was stored at the same heights, including one level exactly at the ground and one exactly at the top of the atmosphere (zero pressure). Many quantities can't be calculated at zero pressure, so the top level had to be frozen at 273 K. Now the atmosphere is split into layers:
+  - temperature and wind are stored at the middle of each layer;
+  - vertical motion is stored at the interfaces between layers, where it is naturally zero at the ground and the top.
+
+  This is the standard layout in weather and climate models (Simmons and Burridge, 1981). It removed several special cases and makes the up-and-down movement of heat conserve energy exactly.
+- **More accurate vertical movement of heat.** It uses a "slope-limited" scheme. That gives second-order accuracy where profiles are smooth, but it never invents new peaks or dips: a spurious dip would look like an unstable layer and trigger the convection scheme. It was 3 to 12 times more accurate than the first scheme in single-column tests against exact solutions. Heat is moved as *potential temperature*, a quantity that stays the same when air rises or sinks without heating, which makes the calculation simpler and more accurate.
+- **The grid itself.**
+  - The points are placed on a Fibonacci spiral. Its two ends had sat on the equator, where the grid was irregular and every blow-up had started, so the spiral is now offset.
+  - Pixel boundaries that cross the ±180° longitude line weren't recognised as the same edge, which crashed grid construction for some pixel counts.
+  - When extra pixels are added to refine a region, original pixels that end up very close to new ones are now removed.
+- **Timestep rule.** Stress tests on many grids found a simple rule: the model is stable if the timestep is at most about 2.2 to 2.5 seconds per km of the smallest distance between pixel centres. When the grid is built the model now prints a recommended maximum, using 2 s per km for a safety margin. If the timestep is too long, it stops with a plain-English error explaining this instead of "math domain error".
+
+### 1d. How this was verified
+
+- **Exact checks** (`model/check_model.py`, about a minute to run):
+  - hydrostatic balance (the pressure–height relationship);
+  - energy conservation in the radiation and ground–air heat exchange;
+  - an atmosphere at rest stays at rest;
+  - convection conserves heat and matches a simple reference algorithm;
+  - total mass is conserved.
+- **Stress tests**, about 60 runs of up to 200 simulated days:
+  - 3 to 80 layers;
+  - 30 to 2,400 pixels;
+  - grids with up to 1,500 extra pixels packed into one region, including over a pole and across the ±180° line;
+  - timesteps from 4 minutes to an hour.
+
+  All runs were stable within the timestep rule above. The average climate barely changed between them: mean surface air temperature 272.2 to 272.7 K across all pixel counts at day 80.
+- **Refactor checks:** every structural change and speed-up was checked against the previous version's output, matching to within rounding error.
+
+---
+
+## 2. Structural changes
+
+### Before
+
+Almost everything was in one file, `construct_atmosphere.py` (921 lines). It held:
+- the `Pixel`, `Boundary` and `Atmosphere` classes;
+- all the physics, as methods on each `Pixel` and `Boundary` object (e.g. `pixel.update_temp()`, `boundary.update_wind()`), so the main loop called them once per object, in Python;
+- the grid-building code, with commented-out alternatives and dead code mixed in.
+
+### After
+
+| File | Lines | Contents |
+|---|---|---|
+| `grid.py` | 556 | Data structures (`Pixel`, `Boundary`, `Atmosphere`, `Fields`) and grid construction (`build_atmosphere`) |
+| `thermodynamics.py` | 88 | Temperature: radiation, heating from compression, ground–air heat exchange |
+| `dynamics.py` | 223 | Wind, pressure, vertical motion, and the overturning diagnostic |
+| `advection.py` | 114 | Air carrying heat (or anything else) with it, sideways and vertically |
+| `convection.py` | 52 | Convective adjustment |
+| `gradient_operators.py` | 350 | Builds the gradient and smoothing matrices once at startup (new) |
+| `construct_atmosphere.py` | 14 | Kept only so old scripts still work; it re-exports from `grid.py` |
+| `simulation.py` | 167 | The main loop: calls each piece of physics in order, once per timestep |
+| `check_model.py`, `run_zonal.py` | — | New: physics checks, and a live zonal-mean plot with command-line options |
+
+Key design decisions:
+
+- **Each area of physics is a plain function in its own short file** that takes the whole atmosphere, e.g. `dynamics.update_winds(atmosphere)`. Someone adding water vapour, for example, can write a `moisture.py` alongside `convection.py` without touching a large class. This follows the project's stated goals of being modular and readable, so that one piece of physics can be understood from one function.
+- **Data is stored as arrays, but objects still work.** Every variable is held once for the whole planet, as a numpy array with one row per pixel (or boundary) and one column per layer, in `atmosphere.pixel_fields` / `atmosphere.boundary_fields`. That is what makes the physics fast (section 3). Code that works with individual objects, such as plotting, the GUI or inspecting one pixel, still uses `pixel.air_temp` or `boundary.wind_u`. These are Python properties that read and write that object's row of the shared array, so the two views can't get out of step.
+- **Gradients are precomputed matrices.** The grid never moves, so every gradient calculation is a fixed linear map, built once as a sparse matrix in `gradient_operators.py` and applied each step with one matrix multiply.
+- **Tunable settings live in `claude_constants.py`,** with comments explaining each one: friction, sponge, smoothing strength, ground–air heat exchange and the radiation parameter. Surface properties (albedo, ground heat capacity) are now stored per pixel, ready for land/sea maps.
+- **Switches** in `simulation.py` turn advection and convection on or off, for experiments.
+- **Dead code removed** from the grid construction, including a 60-line heuristic for finding the poles. It was replaced with an exact rule, which also fixed a case where it picked the wrong pixel.
+- **The README** now documents every file and every piece of physics, including the known limitations.
+
+**Not changed:** the timestepping method (simple "forward Euler", one step at a time) and the overall entry points (`main.py`, `gui.py`). Plotting functions were kept, with fixes to the zonal-mean plot:
+- the latitude axis was in radians and back to front;
+- the latitude bands didn't reach the poles;
+- the wind contour range was capped at ±15 m/s;
+- the arrows didn't show vertical motion.
+
+---
+
+## 3. Speed improvements
+
+| Pixels | Original | After precomputed gradients | Now | Overall |
+|---|---|---|---|---|
+| 150 (default) | 1.6–2.3 s per step | 0.17 s | **0.014 s** | ~110–160× faster |
+| 1,200 | (impractical) | ~0.67 s | **0.13 s** | — |
+| 2,400 | (impractical) | ~1.2 s | **0.29 s** | — |
+
+(Benchmarked on the development machine with 20 layers. Later changes between these stages also added physics, so the stages aren't purely speed work.)
+
+In practical terms, an 80-day run at the default resolution took about **3 hours** originally, if it hadn't blown up first. It now takes about **1.5 minutes**.
+
+Where the speed came from:
+
+1. **Precomputing the gradient calculations (about 10× faster).** The original code made about 405,000 separate calls to a scipy interpolation routine each timestep, each evaluating a single point. Three quarters of the run time was call overhead. Because the grid is fixed, each of these calculations reduces to a fixed matrix, which is built once at startup. Each timestep then does a handful of sparse matrix multiplications covering every boundary and every layer at once.
+2. **Replacing per-object Python loops with whole-array numpy operations (4–5× faster).** Physics that ran once per pixel or boundary, in Python, now runs once for the whole planet. Some needed new algorithms rather than straight translation:
+   - **Convection** originally mixed layers in a loop, column by column. It now uses a closed-form formula for the nearest stable profile, computed for every column at once. It matches the loop version to within 10⁻¹² K.
+   - **Summing the flow through every boundary** into its two neighbouring pixels uses scatter-add (`np.add.at`).
+3. **Choosing the right linear solver.** After step 2, about 85% of the time on large grids went into the implicit smoothing step, which solves a sparse linear system. On small grids a direct sparse factorisation (LU) is computed once and reused. On large grids (above about 3,000 boundaries) the factorisation becomes much denser than the matrix itself, so an iterative method (conjugate gradients) is used instead, which is about 2.4× faster there. All three wind components are solved together.
+
+The remaining cost is dominated by that smoothing solve and by the sparse matrix multiplies. Both scale roughly in proportion to the number of pixels × layers. See `PERFORMANCE.md` for timings by configuration.

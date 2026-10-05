@@ -1,24 +1,49 @@
 import math
 import json
-
+import time as timelib
 import numpy as np
 
 from claude_constants import DAY, DT
-from claude_plotting import plotting, zonal_visualisation, advection_diagnostic_plotting
+import thermodynamics
+import dynamics
+import advection
+import convection
+from claude_plotting import plotting, zonal_visualisation, advection_diagnostic_plotting, plot_voxel
 from common_functions import cartesian_to_polar, polar_to_cartesian
 from scipy.interpolate import RBFInterpolator
 
+TIMING_ALL_PIXEL_UPDATES = 'timing_all_pixel_updates'
+TIMING_PIXEL_TEMP_UPDATES = 'timing_pixel_temp_updates'
+TIMING_PIXEL_GEOPOTENTIAL_UPDATES = 'timing_pixel_geopotential_updates'
+TIMING_PIXEL_DENSITY_UPDATES = 'timing_pixel_density_updates'
+
+# advect air temperature horizontally (set False to switch off). Vertical
+# advection (of potential temperature) is always applied, as it includes the
+# cooling of rising air and warming of sinking air
+ADVECT_TEMPERATURE = True
+# mix statically unstable layers (dry convective adjustment)
+CONVECTIVE_ADJUSTMENT = True
 
 def run(sun_lon: float, time: float, atmosphere, fig):
+    # each step below acts on every pixel (or boundary) at once
+    timings = {}
 
-    levels = atmosphere.levels
+    # wind speed near the ground, for the surface heat flux in update_temp
+    dynamics.update_surface_wind(atmosphere)
 
-    for pixel in atmosphere.pixels:
-        pixel.update_temp(levels, sun_lon)
-        pixel.update_geopotential(levels)
-        pixel.update_density(levels)
+    time_start_pixel_updates = timelib.time()
+    thermodynamics.update_temp(atmosphere, sun_lon)
+    time_geopot_start = timelib.time()
+    dynamics.update_geopotential(atmosphere)
+    time_density_start = timelib.time()
+    dynamics.update_density(atmosphere)
+    time_end_pixel_updates = timelib.time()
+    timings[TIMING_ALL_PIXEL_UPDATES] = time_end_pixel_updates - time_start_pixel_updates
+    timings[TIMING_PIXEL_TEMP_UPDATES] = time_geopot_start - time_start_pixel_updates
+    timings[TIMING_PIXEL_GEOPOTENTIAL_UPDATES] = time_density_start - time_geopot_start
+    timings[TIMING_PIXEL_DENSITY_UPDATES] = time_end_pixel_updates - time_density_start
 
-    atmosphere.pixels[92].tracer[1] = 10.0
+    # atmosphere.pixels[92].tracer[1] = 10.0
 
     atmosphere.fetch_temps()
     atmosphere.fetch_geopotential()
@@ -29,16 +54,18 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     atmosphere.fetch_sigma_dot()
     atmosphere.fetch_winds()
 
-    for boundary in atmosphere.boundaries:
-        boundary.update_wind(atmosphere)
+    dynamics.update_winds(atmosphere)
 
-    for pixel in atmosphere.pixels:
-        pixel.calculate_advection("air_temp", levels)   # 'tracer'
-        pixel.update_sigma_dot(levels, atmosphere)
-        pixel.calculate_vertical_advection(levels)
+    advection.calculate_advection(atmosphere, "air_temp", advect=ADVECT_TEMPERATURE)   # 'tracer'
+    dynamics.update_sigma_dot(atmosphere)
+    advection.calculate_vertical_advection(atmosphere, "air_temp")
 
-    for pixel in atmosphere.pixels:
-        pixel.update_surface_pressure(levels)
+    advection.apply_advection(atmosphere, "air_temp")
+    if CONVECTIVE_ADJUSTMENT:
+        convection.convective_adjustment(atmosphere)
+    dynamics.update_surface_pressure(atmosphere)
+    # diagnostic only (nothing above uses it): the zonal-mean overturning, and wind_w
+    dynamics.update_overturning(atmosphere)
 
     atmosphere.fetch_flux()
     # atmosphere.fetch_tracer()
@@ -47,17 +74,32 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     ###
 
-    # plotting(fig, atmosphere, time, plot_index=-2)
-    zonal_visualisation(fig, atmosphere, time)
-    # advection_diagnostic_plotting(fig, atmosphere, 68)
+    if fig is not None:
+        # plotting(fig, atmosphere, time, plot_index=-2)
+        # zonal_visualisation(fig, atmosphere, time)
+        # advection_diagnostic_plotting(fig, atmosphere, 68)
+        plot_voxel(fig, atmosphere, 9)
 
     ###
+    sun_lon, time = iterate_time(sun_lon, time)
 
+    return sun_lon, time, timings
+
+def iterate_time(sun_lon, time):
     sun_lon += DT * 2 * math.pi / DAY
     time += DT
-
+    
     return sun_lon, time
 
+def reverse_time_and_sun_lon(sun_lon, time):
+    sun_lon -= 2* (DT * 2 * math.pi / DAY)
+    time -= 2 * DT
+    
+    return sun_lon, time 
+
+def visualise(time: float, atmosphere, fig):
+    zonal_visualisation(fig, atmosphere, time)
+    
 
 def save(sun_lon: float, time: float, atmosphere):
 

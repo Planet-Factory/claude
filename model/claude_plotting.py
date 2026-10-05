@@ -1,12 +1,14 @@
 from collections import defaultdict
 import matplotlib.pyplot as plt
+from matplotlib import cm
 import numpy as np
 from scipy.interpolate import griddata
 from scipy.spatial import SphericalVoronoi, geometric_slerp
 
-from claude_constants import DAY
+from claude_constants import DAY, PLANETARY_RADIUS
 from common_functions import polar_to_cartesian
-from construct_atmosphere import Atmosphere, Boundary
+import dynamics
+from grid import Atmosphere, Boundary, Pixel
 
 # how many points to plot pole-to-pole,
 # plot twice this many across all longitudes
@@ -52,7 +54,7 @@ def plotting(fig, atmosphere, time, plot_index):
     #              )
 
     plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.geopotential_interp[plot_index](test_list).reshape(
+                 atmosphere.interpolator(atmosphere.geopotential[plot_index])(test_list).reshape(
                      len(grid_latitudes), len(grid_longitudes))
                  )
 
@@ -241,13 +243,12 @@ def advection_diagnostic_plotting(fig, atmosphere, pixel_number):
     plt.pause(0.01)
 
 
-def plotting_init(atmosphere):
-
-    fig = plt.figure(num="CLAuDE")
+def plotting_init(plot_num: str):
+    fig = plt.figure(num=plot_num)
     fig.set_size_inches((7, 5))
 
     plt.ion()
-    plt.show()
+    # plt.show()
     plt.pause(0.01)
 
     return fig
@@ -259,6 +260,7 @@ def visualise_pixels(atmosphere):
     NB this looks DREADFUL with more than ~50 points, use cautiously
 
     call before the simulation loop starts'''
+    plt.cla()
 
     # height (unit sphere) above which points are plotted
     thresh = 0.35
@@ -333,24 +335,18 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     '''
     ### Currently Binning the stuff is not perfect, and I think might be negatively influencing the output
 
-    # Sort the boundaries by their longitude, this helps in the binning
-    sorted_boundaries = sorted(atmosphere.boundaries, key= lambda boundary: boundary.latitude)
-
     #Default dict allows us to just create new dictionary elements and it'll immediately create an empty List
     buckets: defaultdict[list[Boundary]] = defaultdict(list)
 
-    # This just takes (total / num_bins) boundaries and puts them in each bin
-    num_bins = 20.0
+    # Put the boundaries into bins of equal width in latitude, from pole to
+    # pole (more, narrower bins at higher resolution: ~10 boundaries in each
+    # polar bin)
     num_boundaries = len(atmosphere.boundaries)
-    number_per_bin = int(num_boundaries / num_bins)
-    number_currently_in_bin = 0
-    current_bin_index = 0
-    for boundary in sorted_boundaries:
-        buckets[current_bin_index].append(boundary)
-        number_currently_in_bin += 1
-        if number_currently_in_bin > number_per_bin:
-            number_currently_in_bin = 0
-            current_bin_index += 1
+    num_bins = dynamics.zonal_bin_count(num_boundaries)
+    for boundary in atmosphere.boundaries:
+        bin_index = min(int(boundary.latitude / np.pi * num_bins), num_bins - 1)
+        buckets[bin_index].append(boundary)
+    buckets = dict(sorted(buckets.items()))
 
     ### End Bucketing
 
@@ -380,15 +376,11 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
         for i in range(len(wind_gross[0])):
             wind_vs.append(np.mean([wind[i] for wind in wind_gross]))
 
-        wind_gross = [pixel.wind_w for pixel in referenced_pixels]
-        wind_ws = []
-        for i in range(len(wind_gross[0])):
-            wind_ws.append(np.mean([wind[i] for wind in wind_gross]))
-
-        lats = [boundary.latitude for boundary in boundaries]
+        # (boundary.latitude is colatitude in radians: convert to latitude in degrees)
+        lats = [90 - np.degrees(boundary.latitude) for boundary in boundaries]
         lat_mid = np.mean(lats)
 
-        results.append([np.full(len(air_temps), lat_mid), atmosphere.levels, air_temps, wind_us, wind_vs, wind_ws])
+        results.append([np.full(len(air_temps), lat_mid), atmosphere.levels, air_temps, wind_us, wind_vs])
     # The transposition converts it from slices of longitudes to slices of the data inside each longitude,
     # This means drawing it can be done with list indexing, rather than decomposing them
     # This step could be redone with variables of lists instead of the variable 'results'
@@ -399,28 +391,55 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
 
     # fig = plt.figure(num="Zonal")
     fig.clf()
-    plt.xlabel("Latitude")
+    plt.xlabel("Latitude (degrees)")
     plt.ylabel("Sigma")
 
-    contour = plt.contourf(transposed[0], transposed[1], transposed[2])
+    contour = plt.contourf(transposed[0], transposed[1], transposed[2], levels=20)
     cbar = plt.colorbar()
     cbar.set_label('Temperature (K)', rotation=270, labelpad=15)
-    plt.contour(transposed[0], transposed[1], transposed[3], colors='white', levels=np.arange(-15, 15, 1), extend='both')
-    plt.quiver(transposed[0], transposed[1], transposed[4], transposed[5], color='blue')
 
-    plt.xlim(left=0, right=np.pi)
+    # zonal mean wind: solid lines westerly (u > 0), dashed easterly, every
+    # 1, 2 or 5 m/s depending on how strong the winds are
+    strongest = np.abs(transposed[3]).max()
+    spacing = 1 if strongest < 8 else 2 if strongest < 20 else 5
+    max_wind = max(spacing, np.ceil(strongest / spacing) * spacing)
+    wind_levels = [level for level in np.arange(-max_wind, max_wind + spacing, spacing) if level != 0]
+    wind_contours = plt.contour(transposed[0], transposed[1], transposed[3], colors='white',
+                                levels=wind_levels, linewidths=1)
+    plt.clabel(wind_contours, fmt='%d', fontsize=8)
+
+    plt.xlim(left=-90, right=90)
     plt.ylim(bottom=max(atmosphere.levels), top=min(atmosphere.levels))
+
+    # arrows: the overturning circulation (Hadley, Ferrel and polar cells),
+    # i.e. the zonal-mean flow along lines of constant mass streamfunction
+    # (see dynamics.update_overturning). Each arrow points the way air moves
+    # across the plot, so latitude and sigma are both converted to fractions
+    # of the axes per day; the longest arrow is 6% of the plot.
+    dynamics.update_overturning(atmosphere)
+    overturning = atmosphere.overturning
+    sigma_span = max(atmosphere.levels) - min(atmosphere.levels)
+    lat_per_day = np.degrees(overturning['v_north'] / PLANETARY_RADIUS) * DAY / 180
+    sigma_per_day = overturning['sigma_dot'] * DAY / sigma_span
+    longest = np.hypot(lat_per_day, sigma_per_day).max()
+    if longest > 0:
+        stride = max(1, atmosphere.n_levels // 20)     # at most ~20 rows of arrows
+        lat_grid, sigma_grid = np.meshgrid(overturning['latitude'], atmosphere.levels, indexing='ij')
+        scale = 0.06 / longest
+        plt.quiver(lat_grid[:, ::stride], sigma_grid[:, ::stride],
+                   (lat_per_day * scale * 180)[:, ::stride], (sigma_per_day * scale * sigma_span)[:, ::stride],
+                   angles='xy', scale_units='xy', scale=1, color='black', width=0.002)
     plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
 
     plt.pause(0.01)
 
 
 def pixel_boundaries_viz(pixel):
+    plt.cla()
 
     plt.scatter(0, 0, color='red')
 
     for boundary in pixel.boundaries:
-
         if boundary.relative_pos[0][0] == pixel.name:
             rp = boundary.relative_pos[0][1:]
         else:
@@ -438,3 +457,103 @@ def pixel_boundaries_viz(pixel):
     plt.xlim(-1.5, 1.5)
     plt.ylim(-1.5, 1.5)
     plt.show()
+
+def plot_voxel(fig, atmosphere: Atmosphere, pixel_num: int):
+    fig.clf()
+    ax = fig.add_subplot(111, projection='3d')
+    
+    # Get the pixel of interest
+    pixel = atmosphere.pixels[pixel_num]
+
+    attr = "air_temp"
+
+    px = [[0 for _ in range(atmosphere.n_levels)]]
+    py = [[0 for _ in range(atmosphere.n_levels)]]
+    pz = [[p for p in atmosphere.levels]]
+    attrs = [pixel.__getattribute__(attr)[::-1]]
+
+    for boundary in pixel.boundaries:
+        if boundary.relative_pos[0][0] == pixel.name:
+            rel_pixel_pos = boundary.relative_pos[0][1:]
+        else:
+            rel_pixel_pos = boundary.relative_pos[1][1:]
+
+        for neighbour in boundary.bordering_pixels:
+            if neighbour.name == pixel.name:
+                continue
+            else:
+                # This is now the pixel on the other side of the boundary
+                # From here we can extract values
+                attrs_tmp = neighbour.__getattribute__(attr)
+                attrs.append(attrs_tmp[::-1])
+
+        rel_pixel_pos[0] /= boundary.length
+        rel_pixel_pos[1] /= boundary.length
+
+        px.append([rel_pixel_pos[0] for _ in range(atmosphere.n_levels)])
+        py.append([rel_pixel_pos[1] for _ in range(atmosphere.n_levels)])
+        pz.append([p for p in atmosphere.levels])
+
+    sc = ax.scatter(px, py, pz, c=attrs, cmap='coolwarm', marker='o')
+    
+    # Add a color bar to show the temperature scale
+    cbar = plt.colorbar(sc, ax=ax, pad=0.1)
+    cbar.set_label('Air Temp (k)')
+
+    plt.title('pixel '+str(pixel.name)+', (lat,lon) = ('+str(round(pixel.latitude, 2))+', '+str(round(pixel.longitude, 2))+')')
+    plt.xlim(-1.5, 1.5)
+    plt.ylim(-1.5, 1.5)
+    plt.show()
+
+def plot_pixel_and_neighbour_heating(fig, atmosphere: Atmosphere, pixel_num: int):
+    """
+    Plot a 3D grid of pixels with a property (e.g., temperature) represented by color.
+
+    Parameters:
+    - positions: Nx3 array of positions of the pixels in 3D space (x, y, z coordinates).
+    - properties: N array representing the property of each pixel (e.g., temperature).
+    - magnitude_property: N array representing the magnitude of the property to visualize with color or size.
+    """
+    # Create a 3D plot
+    fig.clf()
+    ax = fig.add_subplot(111, projection='3d')
+    
+    # Get the pixel of interest
+    pixel = atmosphere.pixels[pixel_num]
+    
+    xs = [pixel.x]
+    ys = [pixel.y]
+    zs = [pixel.z]
+    heatings = [pixel.solar_heating]
+    
+    sc = ax.scatter(xs, ys, zs, s=50, marker='x')
+    
+    for boundary in pixel.boundaries:
+        for p in boundary.bordering_pixels:
+            xs.append(p.x)
+            ys.append(p.y)
+            zs.append(p.z)
+            heatings.append(p.solar_heating)
+
+    xs = np.array(xs)
+    ys = np.array(ys)
+    zs = np.array(zs)
+    heatings = np.array(heatings)
+    
+    # Normalize the magnitude_property for color mapping
+    norm = plt.Normalize(heatings.min(), heatings.max())
+    colors = cm.jet(norm(heatings))  # Use colormap to represent magnitude
+    
+    # Plot each point in 3D space with color indicating the magnitude of the property
+    sc = ax.scatter(xs, ys, zs, c=heatings, cmap='coolwarm', s=100, marker='o')
+    
+    # Add a color bar to show the temperature scale
+    cbar = plt.colorbar(sc, ax=ax, pad=0.1)
+    cbar.set_label('Magnitude of Heating')
+    
+    # Label axes
+    ax.set_xlabel('X Axis')
+    ax.set_ylabel('Y Axis')
+    ax.set_zlabel('Z Axis')
+    
+    ax.set_title('3D Pixel Grid with Normalized Heating Magnitude')

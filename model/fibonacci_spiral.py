@@ -13,7 +13,11 @@ def fibonacci(samples):
 
     for i in range(samples):
 
-        y = 1 - (i / float(samples - 1)) * 2  # y goes from 1 to -1
+        # y goes from just below 1 to just above -1. Offsetting by half a
+        # step (rather than starting exactly at y = 1) gives a much more even
+        # grid near the ends of the spiral, which otherwise produce lopsided
+        # gradient stencils and made the model unstable there
+        y = 1 - ((i + 0.5) / float(samples)) * 2
         radius = math.sqrt(1 - y * y)  # radius at y
 
         golden = phi * i  # golden angle increment

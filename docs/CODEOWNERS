@@ -1,9 +1,0 @@
-# Simon and Adam are the global owners for everything in the repo
-* @drsimonclark @ATGSilva
-
-# Simon and Adam are owners for python files
-.py @drsimonclark @ATGSilva
-
-# Adam and Sam own everything in the docs file and it's subdirectories
-/docs/ @ATGSilva @TechWizzart
-

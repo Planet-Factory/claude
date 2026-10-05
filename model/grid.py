@@ -1,0 +1,556 @@
+'''The structure of the simulated atmosphere: the grid of Pixels and the
+Boundaries between them, the vertical layers, and where each variable is
+stored. build_atmosphere() constructs it all.
+
+The physics that changes these variables each timestep is in
+thermodynamics.py, dynamics.py, advection.py and convection.py, called in
+order by simulation.run().'''
+import math
+
+import numpy as np
+from numpy._typing import NDArray
+from scipy.interpolate import RBFInterpolator
+from scipy.spatial import SphericalVoronoi, cKDTree, geometric_slerp
+
+from claude_constants import (ANGULAR_SPEED, DT, PLANETARY_RADIUS,
+                              OPTICAL_DEPTH_LINEAR_FRACTION)
+from common_functions import cartesian_to_polar, polar_to_cartesian
+from dynamics import update_geopotential
+from fibonacci_spiral import fibonacci
+from gradient_operators import build_operators
+
+
+def vertical_grid(n_levels):
+    '''the Lorenz grid: n_levels layers between n_levels + 1 interfaces,
+    evenly spaced in sigma from 1 (the ground) to 0 (the top). Temperature
+    and winds are held at the middle of each layer ('levels'), and sigma_dot
+    on the interfaces. See Satoh (2014), section 22.2.
+
+    alpha sets where in each layer its geopotential (and so its midpoint)
+    lies, following Simmons and Burridge (1981): this choice makes the
+    hydrostatic equation consistent with conservation of energy.'''
+
+    interfaces = np.linspace(1, 0, n_levels + 1)
+    thickness = interfaces[:-1] - interfaces[1:]
+
+    alpha = np.empty(n_levels)
+    log_ratio = np.log(interfaces[:-2] / interfaces[1:-1])
+    alpha[:-1] = 1 - interfaces[1:-1] / thickness[:-1] * log_ratio
+    alpha[-1] = math.log(2)          # top layer, which extends to sigma = 0
+
+    levels = interfaces[:-1] * np.exp(-alpha)
+    return interfaces, levels, thickness, alpha
+
+
+class Fields:
+    '''the values of variables at every pixel (or every boundary), stored
+    together so the physics can be calculated for all of them at once: one
+    row per pixel (or boundary) and, for variables that vary with height,
+    one column per layer (or per interface).
+
+    Each Pixel / Boundary still has its own attributes (e.g. pixel.air_temp,
+    boundary.wind_u), which read and write its row of these arrays.'''
+    pass
+
+
+def _linked(name, doc):
+    '''an attribute of a Pixel or Boundary that is stored in its row of the
+    shared Fields arrays (see Fields)'''
+    def get(self):
+        return getattr(self._fields, name)[self._index]
+
+    def set(self, value):
+        getattr(self._fields, name)[self._index] = value
+    return property(get, set, doc=doc)
+
+
+def _new_fields(specification, n_layers, count=1):
+    '''Fields with count rows, from {name: (shape, initial value)} where shape
+    is 'layers', 'interfaces' or 'scalar' (one value per pixel/boundary)'''
+    fields = Fields()
+    for name, (shape, initial) in specification.items():
+        columns = {'layers': (n_layers,), 'interfaces': (n_layers + 1,), 'scalar': ()}[shape]
+        setattr(fields, name, np.full((count,) + columns, initial, dtype=float))
+    return fields
+
+
+# variables held at each boundary: (shape, initial value)
+BOUNDARY_FIELDS = {
+    'wind_u': ('layers', 0.0),          # east-west velocity at boundary centre (ms^-1)
+    'wind_v': ('layers', 0.0),          # north-south velocity (southward positive) (ms^-1)
+}
+
+# variables held at each pixel: (shape, initial value)
+PIXEL_FIELDS = {
+    'air_temp': ('layers', 273.0),               # average temperature of air in each layer (K)
+    'ground_temp': ('scalar', 270.0),            # average temperature of the ground (K)
+    'surface_pressure': ('scalar', math.log(101300)),   # NB stored as log of pressure (Pa)
+    'geopotential': ('layers', 0.0),             # geopotential in each layer (m^2 s^-2)
+    'sigma_dot': ('interfaces', 0.0),            # vertical velocity in sigma coordinates (s^-1)
+    'wind_w': ('layers', 0.0),                   # upward velocity, from the zonal-mean overturning (ms^-1)
+    'horiz_div': ('layers', 0.0),                # horizontal wind divergence D (s^-1)
+    'mass_div': ('layers', 0.0),                 # horizontal mass divergence, div(ps v)/ps (s^-1)
+    'v_grad_logps': ('layers', 0.0),             # v.grad(ln ps), for omega/p (s^-1)
+    'dlogps_dt': ('scalar', 0.0),                # d(ln ps)/dt (s^-1)
+    'flux': ('layers', 0.0),                     # rate of change of the advected property (e.g. K/s)
+    'tracer': ('layers', 0.0),                   # value of abstract tracer
+    'solar_heating': ('scalar', 0.0),            # incoming short wave radiation at the ground (W m^-2)
+    'surface_wind_speed': ('scalar', 0.0),       # wind speed in the lowest layer (ms^-1)
+    'sensible_heat_flux': ('scalar', 0.0),       # heat flux from the ground into the air (W m^-2)
+    'density': ('scalar', 101300/9.81),          # mass of the air column per unit area (kg m^-2)
+    # TODO: deliberately low (realistic land ~1E6-1E7) so the large diurnal
+    # swings stress-test the dynamics; raise once the dry core is stable
+    'ground_heat_capacity': ('scalar', 1E5),     # heat capacity of the ground (J m^-2 K^-1)
+    'albedo': ('scalar', 0.3),                   # how reflective the ground is (0-1)
+}
+
+
+class Boundary:
+
+    wind_u = _linked('wind_u', 'east-west velocity at boundary centre (ms^-1)')
+    wind_v = _linked('wind_v', 'north-south velocity at boundary centre, southward positive (ms^-1)')
+
+    def __init__(self, lat: float, lon: float, length: float, levels: int):
+        # length of this boundary (metres)
+        self.length = length
+        # latitude of the boundary centre (radians)
+        self.latitude = lat
+        # longitude of the boundary centre (radians)
+        self.longitude = lon
+        self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)
+
+        self.x, self.y, self.z = polar_to_cartesian(
+            [self.latitude, self.longitude])
+        self._coords = [self.x, self.y, self.z]
+        self.coords = np.reshape(self._coords, (-1, 3))
+
+        # winds etc. are stored in Fields (until the boundary is added to an
+        # atmosphere, in a set of Fields of its own)
+        self._fields = _new_fields(BOUNDARY_FIELDS, levels)
+        self._index = 0
+
+        # list of pixels that share this boundary
+        self.bordering_pixels: set[Pixel] = set()
+        # does Boundary go over the pole from a pixel?
+        self.is_polar = False
+        # store relative position relative to bordering pixels
+        self.relative_pos = [[-1.0, 0.0, 0.0], [-2.0, 0.0, 0.0]]
+
+        # identify Boundary for debugging
+        self.name = 0
+
+    def add_pixel(self, pixel):
+        # associate pixel with boundary
+        # s.t. every boundary has two associated pixels (either side)
+        self.bordering_pixels.add(pixel)
+
+
+class Pixel:
+
+    # each pixel's variables, stored in its row of the atmosphere's Fields
+    air_temp = _linked('air_temp', 'average temperature of air in each layer above pixel (K)')
+    ground_temp = _linked('ground_temp', 'average temperature of the ground in the pixel (K)')
+    surface_pressure = _linked('surface_pressure', 'average surface pressure, stored as log of pressure (Pa)')
+    geopotential = _linked('geopotential', 'geopotential in each layer (m^2 s^-2)')
+    sigma_dot = _linked('sigma_dot', 'vertical velocity in sigma coordinates, on the layer interfaces (s^-1)')
+    wind_w = _linked('wind_w', 'upward velocity in each layer, from the zonal-mean overturning '
+                               '(see dynamics.update_overturning) (ms^-1)')
+    horiz_div = _linked('horiz_div', 'horizontal wind divergence D in each layer (s^-1)')
+    mass_div = _linked('mass_div', 'horizontal mass divergence div(ps v)/ps in each layer (s^-1)')
+    v_grad_logps = _linked('v_grad_logps', 'v.grad(ln ps) in each layer (s^-1)')
+    dlogps_dt = _linked('dlogps_dt', 'd(ln ps)/dt (s^-1)')
+    flux = _linked('flux', 'rate of change of the advected property due to advection (e.g. K/s)')
+    tracer = _linked('tracer', 'value of abstract tracer in each layer')
+    solar_heating = _linked('solar_heating', 'incoming short wave radiation at the ground (W m^-2)')
+    surface_wind_speed = _linked('surface_wind_speed', 'wind speed in the lowest layer (ms^-1)')
+    sensible_heat_flux = _linked('sensible_heat_flux', 'sensible heat flux from the ground into the air (W m^-2)')
+    density = _linked('density', 'mass of the air column per unit area (kg m^-2)')
+    ground_heat_capacity = _linked('ground_heat_capacity', 'heat capacity of the ground (J m^-2 K^-1)')
+    albedo = _linked('albedo', 'how reflective the ground in this pixel is (0-1)')
+
+    def __init__(self, lat: float, lon: float, init_temps: NDArray):
+        # latitude of pixel centre (radians)
+        self.latitude = lat
+        # longitude of pixel centre (radians)
+        self.longitude = lon
+        # list of boundaries to this pixel
+        self.boundaries: list[Boundary] = []
+        # area of the pixel (square metres)
+        self.area = 0.0
+
+        self.x, self.y, self.z = polar_to_cartesian(
+            [self.latitude, self.longitude])
+        self._coords = [self.x, self.y, self.z]
+        self.coords = np.reshape(self._coords, (-1, 3))
+
+        # temperatures etc. are stored in Fields (until the pixel is added to
+        # an atmosphere, in a set of Fields of its own)
+        n_layers = len(init_temps)
+        self._fields = _new_fields(PIXEL_FIELDS, n_layers)
+        self._index = 0
+        self.air_temp = init_temps
+
+        # does the pixel contain a pole of the planet?
+        self.is_polar = False
+
+        # identify the pixel for debugging
+        self.name = 0
+
+    def __str__(self):
+        return "Pixel " + str(self.name)
+
+    def add_boundary(self, boundary_point):
+        self.boundaries.append(boundary_point)
+
+
+class Atmosphere:
+
+    def __init__(self, n_levels: int = 20):
+
+        # list of pixels (horizontal grid points) in the atmosphere
+        self.pixels: list[Pixel] = []
+
+        # list of locations of those pixels (latitude, longitude)
+        self.pixel_locations = []
+        self.latitudes = []
+        self.longitudes = []
+        self.cartesian_coords = []
+        self.cartesian_coords_boundaries = []
+
+        # introduce sigma coordinates
+        # sigma = 1 is ground
+        # sigma = 0 is top of atmosphere
+
+        # the atmosphere is divided into n_levels layers (the Lorenz grid, see
+        # vertical_grid): 'levels' are the layer midpoints, from the ground up,
+        # and 'interfaces' the n_levels + 1 boundaries between layers
+        self.n_levels = n_levels
+        self.interfaces, self.levels, self.layer_thickness, self.alpha = vertical_grid(n_levels)
+        self.log_ratio = np.log(self.interfaces[:-2] / self.interfaces[1:-1])
+
+        # longwave optical depth on the interfaces, with no latitudinal dependence
+        # NB see thermodynamics.update_temp() for paper reference for the form
+        # of this; basically the linear term fl is to improve representation
+        # of the stratosphere, which may become unnecessary with the addition
+        # of SW heating above a certain level
+        fl = OPTICAL_DEPTH_LINEAR_FRACTION
+        self.optical_depth = 4.0 * (fl * self.interfaces + (1-fl) * self.interfaces**4)
+
+        # list of boundaries between pixels (contain velocity data) (ms^-1)
+        self.boundaries: list[Boundary] = []
+        # list of locations of those boundaries (latitude, longitude)
+        self.boundary_locations = []
+        self.boundary_latitudes = []
+        self.boundary_longitudes = []
+
+        # the variables at every pixel and every boundary (see Fields),
+        # created by link_fields() once the grid is complete
+        self.pixel_fields = None
+        self.boundary_fields = None
+
+        # lists of values at every pixel / boundary, one list per level, for
+        # plotting and saving (filled by the fetch_ functions)
+        # list of temperatures in pixels (K)
+        self.ground_temperature = []
+        # list of temperatures above pixels (K)
+        self.air_temperature: list = [[] for x in range(self.n_levels)]
+
+        # list of geopotential above pixels (m^2 s^-2)
+        self.geopotential: list = [[] for x in range(self.n_levels)]
+
+        # list of east-west winds (u) at boundary locations (ms^-1)
+        self.wind_u: list = [[] for x in range(self.n_levels)]
+        # list of north-south winds (v) at boundary locations (ms^-1)
+        self.wind_v: list = [[] for x in range(self.n_levels)]
+        # list of down-up winds (w) within pixels (ms^-1)
+        self.wind_w: list = [[] for x in range(self.n_levels)]
+
+        # thermal flux within pixels (Kelvin per second)
+        self.flux: list = [[] for x in range(self.n_levels)]
+        self.div: list = [[] for x in range(self.n_levels)]
+        self.sigma_dot: list = [[] for x in range(self.n_levels + 1)]
+        # concentration of abstract tracer within pixels
+        self.tracer: list = [[] for x in range(self.n_levels)]
+
+        # precomputed gradient / interpolation matrices (see gradient_operators.py)
+        self.ops = None
+
+        self.winds = [self.wind_u, self.wind_v, self.wind_w]
+
+    def add_pixel(self, pixel, name):
+        pixel.name = name
+        self.pixels.append(pixel)
+        self.pixel_locations.append((pixel.latitude, pixel.longitude))
+        self.latitudes.append(pixel.latitude)
+        self.longitudes.append(pixel.longitude)
+
+    def add_boundary(self, boundary_point, name):
+        self.boundaries.append(boundary_point)
+        self.boundary_locations.append(
+            (boundary_point.latitude, boundary_point.longitude))
+        self.boundary_latitudes.append(boundary_point.latitude)
+        self.boundary_longitudes.append(boundary_point.longitude)
+        self.boundaries[-1].name = name
+
+    def link_fields(self):
+        '''once the grid is complete: gather every pixel's and boundary's
+        variables into shared arrays (see Fields), and fixed properties of
+        the grid that the physics needs, as arrays'''
+
+        for owners, specification, attribute in ((self.pixels, PIXEL_FIELDS, 'pixel_fields'),
+                                                  (self.boundaries, BOUNDARY_FIELDS, 'boundary_fields')):
+            fields = _new_fields(specification, self.n_levels, len(owners))
+            for i, owner in enumerate(owners):
+                for name in specification:
+                    getattr(fields, name)[i] = getattr(owner, name)
+                owner._fields, owner._index = fields, i
+            setattr(self, attribute, fields)
+
+        self.pixel_colatitude = np.array([pixel.latitude for pixel in self.pixels])
+        self.pixel_longitude = np.array([pixel.longitude for pixel in self.pixels])
+        self.pixel_area = np.array([pixel.area for pixel in self.pixels])
+        self.boundary_f = np.array([boundary.f for boundary in self.boundaries])
+        self.boundary_colatitude = np.array([boundary.latitude for boundary in self.boundaries])
+
+        # for each boundary: the pixel on each side, and the (east, south)
+        # direction from the first pixel to the second (scaled by the
+        # boundary's length; see relative_pos), so that wind . direction is
+        # the flow out of the first pixel through the boundary (m^2 s^-1)
+        self.boundary_pixels = np.array([[int(side[0]) for side in boundary.relative_pos]
+                                         for boundary in self.boundaries])
+        self.boundary_direction = np.array([boundary.relative_pos[0][1:]
+                                            for boundary in self.boundaries])
+
+    # the fetch_ functions collect values from every pixel / boundary into
+    # lists (one per level), for plotting and saving
+
+    def fetch_temps(self):
+        self.ground_temperature = self.pixel_fields.ground_temp.tolist()
+        self.air_temperature = self.pixel_fields.air_temp.T.tolist()
+
+    def fetch_solar(self):
+        self.solar_heating = self.pixel_fields.solar_heating.tolist()
+
+    def fetch_geopotential(self):
+        self.geopotential = self.pixel_fields.geopotential.T.tolist()
+
+    def fetch_u(self):
+        self.wind_u = self.boundary_fields.wind_u.T.tolist()
+
+    def fetch_v(self):
+        self.wind_v = self.boundary_fields.wind_v.T.tolist()
+
+    def fetch_tracer(self):
+        self.tracer = self.pixel_fields.tracer.T.tolist()
+
+    def fetch_winds(self):
+        self.wind_w = self.pixel_fields.wind_w.T.tolist()
+        self.winds = [self.wind_u, self.wind_v, self.wind_w]
+
+    def fetch_flux(self):
+        self.flux = self.pixel_fields.flux.T.tolist()
+
+    def fetch_div(self):
+        self.div = self.pixel_fields.horiz_div.T.tolist()
+
+    def fetch_sigma_dot(self):
+        self.sigma_dot = self.pixel_fields.sigma_dot.T.tolist()
+
+    def fetch_surface_pressure(self):
+        self.surface_pressure = self.pixel_fields.surface_pressure.tolist()
+        print(round(math.exp(np.min(self.surface_pressure))/100, 2), round(math.exp(np.max(self.surface_pressure))/100, 2))
+
+    def fetch_surface_temp(self):
+        self.ground_temperature = self.pixel_fields.ground_temp.tolist()
+
+    def interpolator(self, values):
+        '''smooth interpolator of pixel values anywhere on the sphere, for
+        plotting maps (not used in the simulation itself)'''
+        return RBFInterpolator(y=self.cartesian_coords, d=values, kernel='linear')
+
+
+def add_extra_points(points_list, extra_points, closeness=0.7):
+    '''add extra pixel locations, (longitude, colatitude), to the evenly
+    spaced ones. Any original point closer to an extra point than closeness
+    times that extra point's distance to its nearest fellow extra point is
+    removed: otherwise two pixel centres can end up only a few tens of km
+    apart, and the timestep would have to be tiny to keep the model stable.'''
+
+    to_xyz = lambda pts: np.array([polar_to_cartesian([colat, lon]) for lon, colat in pts])
+    extra_xyz = to_xyz(extra_points)
+    if len(extra_points) > 1:
+        extra_spacing = cKDTree(extra_xyz).query(extra_xyz, 2)[0][:, 1]
+    else:
+        extra_spacing = np.zeros(1)
+    distance, nearest_extra = cKDTree(extra_xyz).query(to_xyz(points_list))
+    keep = distance >= closeness * extra_spacing[nearest_extra]
+
+    return [point for point, k in zip(points_list, keep) if k] + \
+        [tuple(point) for point in extra_points]
+
+
+def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
+                     n_levels: int = 20, extra_points=None) -> Atmosphere:
+    # gradient_method: how horizontal gradients are calculated, one of
+    # 'rbffd' (default), 'global_cubic' or 'global_linear' (the original
+    # scheme) - see gradient_operators.py
+    # n_levels: number of vertical layers, evenly spaced in sigma
+    # extra_points: optional list of additional pixel locations, as
+    # (longitude, colatitude) in radians, added to the evenly spaced spiral
+    # (e.g. to increase the resolution in one region)
+
+    atmosphere = Atmosphere(n_levels)
+
+    # atmosphere is initialised to be isothermal
+    initial_temp = 273
+
+    # construct fibonacci sphere of points (longitude, colatitude)
+    points_list = fibonacci(n_points)
+    if extra_points is not None:
+        points_list = add_extra_points(points_list, extra_points)
+
+    # add each point to the atmosphere object as a pixel
+    for i, point in enumerate(points_list):
+        atmosphere.add_pixel(Pixel(point[1], point[0], np.ones(atmosphere.n_levels)*initial_temp), i)
+
+    # create voronoi pattern around pixel points to calculate boundaries
+    sv = SphericalVoronoi(
+        [polar_to_cartesian(point) for point in atmosphere.pixel_locations],
+        radius=1.0, threshold=1e-6
+    )
+    sv.sort_vertices_of_regions()
+    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS ** 2
+
+    # loop through each pixel
+    boundary_of_pixel_pair = {}
+    for i, region in enumerate(sv.regions):
+
+        atmosphere.pixels[i].area = pixel_areas[i]
+        atmosphere.cartesian_coords.append([
+            atmosphere.pixels[i].x,
+            atmosphere.pixels[i].y,
+            atmosphere.pixels[i].z
+        ])
+
+        # each edge of the pixel's Voronoi region, between two vertices, is a
+        # boundary with one other pixel: the one whose region shares both
+        n = len(region)  # number of boundaries to that region
+        for j in range(n):
+
+            vertex1 = region[j]
+            vertex2 = region[(j+1) % n]
+
+            matching = []
+            for k in range(len(sv.regions)):
+                if vertex1 in sv.regions[k]:
+                    if vertex2 in sv.regions[k]:
+                        matching.append(k)
+            matching.remove(i)
+            other = matching[0]
+
+            # Each boundary is identified by the pair of pixels it separates
+            # (comparing locations instead failed on the longitude seam at
+            # +-pi, where the same boundary can be calculated as +pi from one
+            # pixel and -pi from the other). If the boundary is new it is
+            # created and added to the atmosphere; either way, the current
+            # pixel is associated with it.
+            pixel_pair = (min(i, other), max(i, other))
+            if pixel_pair not in boundary_of_pixel_pair:
+
+                # the boundary is located halfway between the two pixel centres
+                boundary_lat, boundary_lon = cartesian_to_polar(
+                    geometric_slerp(
+                        polar_to_cartesian(points_list[i][::-1]),
+                        polar_to_cartesian(points_list[other][::-1]),
+                        0.5
+                    )
+                )[1:]
+
+                # its length is the great-circle distance between the vertices
+                boundary_length = math.acos(
+                    np.dot(sv.vertices[vertex1], sv.vertices[vertex2])
+                ) * PLANETARY_RADIUS
+
+                boundary = Boundary(lat=boundary_lat, lon=boundary_lon,
+                                    length=boundary_length, levels=atmosphere.n_levels)
+                atmosphere.add_boundary(boundary, len(atmosphere.boundaries))
+                boundary_of_pixel_pair[pixel_pair] = boundary
+
+            boundary_of_pixel_pair[pixel_pair].add_pixel(atmosphere.pixels[i])
+
+    # for each boundary, add it to whichever pixels it borders
+    for boundary in atmosphere.boundaries:
+
+        x, y, z = polar_to_cartesian([boundary.latitude, boundary.longitude])
+        atmosphere.cartesian_coords_boundaries.append([x, y, z])
+
+        for pixel in boundary.bordering_pixels:
+            pixel.add_boundary(boundary)
+
+    # which pixels contain a pole (used by some diagnostic plots): the pixel
+    # nearest each pole, and its boundaries on the far side of the pole
+    for pole in ([0, 0, 1], [0, 0, -1]):
+        pixel = atmosphere.pixels[int(np.argmax(np.array(atmosphere.cartesian_coords) @ pole))]
+        pixel.is_polar = True
+        for boundary in pixel.boundaries:
+            if abs((boundary.longitude - pixel.longitude + math.pi) % (2*math.pi) - math.pi) > math.pi/2:
+                boundary.is_polar = True
+
+    # calculate the relative position vectors for advection
+    for pixel in atmosphere.pixels:
+        for boundary in pixel.boundaries:
+
+            other_pixel = boundary.bordering_pixels.difference([pixel]).pop()
+
+            # unit normal to the boundary, pointing from this pixel to the
+            # other one: the direction between the pixel centres, projected
+            # onto the tangent plane at the boundary centre. Working in 3D
+            # avoids any wrap-around at longitude +-pi or over the poles.
+            boundary_centre = boundary.coords[0]
+            normal = other_pixel.coords[0] - pixel.coords[0]
+            normal -= np.dot(normal, boundary_centre) * boundary_centre
+            normal /= np.linalg.norm(normal)
+
+            # express the normal in the local (east, colatitude) directions
+            # used by wind_u and wind_v at the boundary centre
+            east = np.array([-math.sin(boundary.longitude),
+                             math.cos(boundary.longitude), 0.0])
+            south = np.array([math.cos(boundary.latitude)*math.cos(boundary.longitude),
+                              math.cos(boundary.latitude)*math.sin(boundary.longitude),
+                              -math.sin(boundary.latitude)])
+            lon_diff = np.dot(normal, east)
+            lat_diff = np.dot(normal, south)
+
+            # scale by boundary length, so that u.rp is the flux through it
+            sep_mag = 1.0 / boundary.length
+
+            if boundary.relative_pos[0][0] == -1:
+                boundary.relative_pos[0][0] = pixel.name
+                boundary.relative_pos[0][1] = lon_diff / sep_mag
+                boundary.relative_pos[0][2] = lat_diff / sep_mag
+            else:
+                boundary.relative_pos[1][0] = pixel.name
+                boundary.relative_pos[1][1] = lon_diff / sep_mag
+                boundary.relative_pos[1][2] = lat_diff / sep_mag
+
+    # the grid is now complete: gather every pixel's and boundary's variables
+    # into shared arrays, so the physics can be calculated for all at once
+    atmosphere.link_fields()
+    update_geopotential(atmosphere)
+
+    # the grid is now fixed, so precompute the gradient operators
+    atmosphere.ops = build_operators(atmosphere, method=gradient_method)
+
+    # the longest stable timestep is set by the closest pair of pixel centres:
+    # stress tests found the model stable up to ~2.2 seconds per km of this
+    # distance (fast pressure waves must cross less than ~1 pixel per step)
+    closest = min(math.acos(np.clip(np.dot(*[p.coords[0] for p in b.bordering_pixels]), -1, 1))
+                  for b in atmosphere.boundaries) * PLANETARY_RADIUS
+    atmosphere.max_timestep = 2.0 * closest / 1000
+
+    print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
+          + str(len(atmosphere.boundaries)) + ' boundaries')
+    print(f'Closest pixel centres are {closest/1000:.0f} km apart: keep the timestep DT '
+          f'below about {atmosphere.max_timestep:.0f} s (currently {DT:.0f} s)')
+
+    return atmosphere
