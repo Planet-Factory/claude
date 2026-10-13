@@ -3,7 +3,8 @@ continuity equation (vertical velocity and surface pressure), and the
 horizontal winds. Calculated for every pixel / boundary at once.'''
 import numpy as np
 
-from advection import boundary_pressure, vertical_advection
+from advection import boundary_pressure, upwind_pressure, vertical_advection
+from claude_constants import SPEC_HC_DRY_AIR
 from claude_constants import (SPEC_GAS_CONST,
                               FRICTION_TIMESCALE,
                               FRICTION_TOP,
@@ -222,7 +223,21 @@ def update_winds_trisk(atmosphere):
 
     wind_u and wind_v hold the full wind at each boundary: the wind across
     it, which this steps forward, and the wind along it, rebuilt from the
-    winds across the neighbouring boundaries.'''
+    winds across the neighbouring boundaries.
+
+    Energy: the kinetic energy this gives or takes from the wind is
+    accounted for exactly, so that heat + kinetic energy is conserved (see
+    NEXT_STEPS.md, 1.7, and advection.calculate_advection):
+    - the work done by the pressure force is taken from the heat of the air
+      (compression heating; see conversion_heating), using the same terms;
+    - the kinetic energy removed by surface friction, the sponge and the
+      hyperviscosity heats the air where it is lost;
+    - the Coriolis and vorticity term does almost no work, and what it does
+      comes from the heat of the air (see coriolis below);
+    - the kinetic energy lost by the upwind vertical advection is returned
+      as heat too.
+    The heating is stored in fields.dynamics_heating (K/s), and added to the
+    temperature with the advection.'''
     ops = atmosphere.ops
     tk = ops.trisk
     dt = atmosphere.dt
@@ -235,16 +250,32 @@ def update_winds_trisk(atmosphere):
     # the wind across each boundary (from the first pixel to the second)
     u = trisk.across(tk, atmosphere.boundary_fields.wind_u, atmosphere.boundary_fields.wind_v)
     pressure = np.exp(fields.surface_pressure)
+    # the surface pressure at each boundary: the mean of its two pixels (used
+    # for the flow of air across it, here and in the continuity equation)
+    pressure_boundary = boundary_pressure(atmosphere, pressure)[:, None]
 
     # kinetic energy at the pixels, and the pressure gradient force
     kinetic_energy = tk.kinetic_energy @ u**2
     air_temp_boundary = 0.5*(fields.air_temp[first] + fields.air_temp[second])
-    tendency = (- tk.gradient @ (kinetic_energy + fields.geopotential)
-                - SPEC_GAS_CONST*air_temp_boundary*(tk.gradient @ fields.surface_pressure)[:, None])
+    pressure_force = (- tk.gradient @ fields.geopotential
+                      - SPEC_GAS_CONST*air_temp_boundary*(tk.gradient @ fields.surface_pressure)[:, None])
+    tendency = pressure_force - tk.gradient @ kinetic_energy
 
-    # vertical advection, with sigma_dot (from the previous timestep) at the boundaries
-    sigma_dot = 0.5*(fields.sigma_dot[first] + fields.sigma_dot[second])
-    tendency += vertical_advection(u, sigma_dot, atmosphere.interfaces)
+    # vertical advection, with the vertical flow of air (from the previous
+    # timestep) at the boundaries, as sigma_dot = (ps sigma_dot) / ps there.
+    # (Upwind, as in vertical_advection. The energy-conserving centred form of
+    # Simmons and Burridge (1981) made the winds grow without limit where air
+    # crossed more than about half a layer per timestep, e.g. in the violent
+    # summer convection of a planet tilted by 90 degrees; this one loses a
+    # little kinetic energy instead.)
+    vertical_flow = boundary_pressure(atmosphere, pressure[:, None]*fields.sigma_dot)
+    vertical = vertical_advection(u, vertical_flow/pressure_boundary, atmosphere.interfaces)
+    tendency += vertical
+    # the kinetic energy the upwind scheme removes, beyond what the
+    # energy-conserving centred form would (its numerical smoothing), heats
+    # the air, like friction
+    lost_vertically = tk.kinetic_energy @ (2*u*(centred_vertical_advection(u, vertical_flow, pressure_boundary,
+                                                                            atmosphere.layer_thickness) - vertical))
 
     # the absolute vorticity per unit mass at the corners, q = (zeta + f) / ps,
     # and at the boundaries (mean of the two corners)
@@ -255,11 +286,16 @@ def update_winds_trisk(atmosphere):
     def coriolis(wind, direction):
         '''(zeta + f) u_perp: the flow of air across the neighbouring
         boundaries, F = ps u (with ps from the pixel the air comes from, as in
-        the continuity equation), turned to lie along each boundary by the
-        TRiSK weights, times q. Averaging q this way (half q at the boundary,
-        half q at each neighbour) is what makes it do no work.'''
-        pressure_boundary = boundary_pressure(atmosphere, pressure, direction)
-        flow = pressure_boundary*wind
+        the continuity equation, so that the force matches how the air moves:
+        this is what keeps the atmosphere's angular momentum), turned to lie
+        along each boundary by the TRiSK weights, times q. Averaging q this
+        way (half q at the boundary, half q at each neighbour) makes it do
+        almost no work: none at all if F used the mean surface pressure of
+        the two pixels, as the kinetic energy does. (The mean in both
+        made the model unstable in very strong winds, ~100 m/s; the mean in
+        the Coriolis term alone created angular momentum. So the little work
+        it does is taken from the heat of the air instead; see below.)'''
+        flow = upwind_pressure(atmosphere, pressure, direction)*wind
         return 0.5*(q_boundary*(tk.perp @ flow) + tk.perp @ (q_boundary*flow))
 
     # The Coriolis term only turns the wind, so (as in update_winds_rbf) it is
@@ -272,24 +308,98 @@ def update_winds_trisk(atmosphere):
     u_new = u
     for _ in range(CORIOLIS_ITERATIONS):
         u_new = u + dt*(tendency + coriolis(0.5*(u + u_new), u_new))
+    # the (small) work done by the Coriolis term: its kinetic energy, per unit mass
+    coriolis_work = tk.kinetic_energy @ (2*0.5*(u + u_new)*coriolis(0.5*(u + u_new), u_new))
+
 
     # surface friction and the sponge (see damping_rates)
+    before_damping = u_new
     friction, sponge = damping_rates(atmosphere.levels)
-    u_new /= 1 + friction*dt
+    u_new = u_new/(1 + friction*dt)
     if SPONGE_WAVES_ONLY:
         east, south = trisk.full_wind(tk, u_new)
         mean = (zonal_mean_at_boundaries(atmosphere, east)*tk.normal_east[:, None]
                 + zonal_mean_at_boundaries(atmosphere, south)*tk.normal_south[:, None])*tk.active[:, None]
         u_new = mean + (u_new - mean)/(1 + sponge*dt)
     else:
-        u_new /= 1 + sponge*dt
+        u_new = u_new/(1 + sponge*dt)
 
     # hyperviscosity: a del^4 diffusion of the wind, built from its
     # divergence and vorticity (see trisk.build_hyperviscosity), applied implicitly
     u_new = trisk.hyperviscosity_step(tk, dt, u_new)
 
+    # the heat taken from the air by the pressure force's work on the wind,
+    # calculated with the new wind (the one the continuity equation will use).
+    # (With the wind at the middle of the step, whose kinetic energy changes
+    # by exactly that work, energy would be conserved to rounding error; but
+    # the temperature then lags the motion, and fast gravity waves near the
+    # model top grew without limit within days. With the new wind, energy is
+    # conserved to within the timestep error: ~0.01 W/m^2.)
+    heating = conversion_heating(atmosphere, u_new, pressure, pressure_boundary, pressure_force)
+    # the kinetic energy removed by friction, the sponge and hyperviscosity
+    # heats the air where it was lost (as friction does): per unit mass, the
+    # loss of each pixel's kinetic energy, dT = -dK / cp
+    heating += (tk.kinetic_energy @ (before_damping**2 - u_new**2)) / (SPEC_HC_DRY_AIR*dt)
+    heating += lost_vertically / SPEC_HC_DRY_AIR
+    # the work done by the Coriolis term comes from the heat of the air
+    heating -= coriolis_work / SPEC_HC_DRY_AIR
+    fields.dynamics_heating[:] = heating
+
     # the full wind: across each boundary, and along it (rebuilt)
     atmosphere.boundary_fields.wind_u[:], atmosphere.boundary_fields.wind_v[:] = trisk.full_wind(tk, u_new)
+
+
+def centred_vertical_advection(u, vertical_flow, pressure, thickness):
+    '''-sigma_dot du/dsigma in the centred form of Simmons and Burridge
+    (1981), which conserves kinetic energy: each layer k changes by
+        [ M_top (u_above - u) + M_bottom (u - u_below) ] / (2 ps dsigma_k)
+    where M = ps sigma_dot is the flow of air down through each interface
+    (vertical_flow, on the interfaces from the ground up). Used only to
+    measure the kinetic energy lost by the upwind scheme (stepping this form
+    forward made the winds grow without limit in very strong convection).
+    u: one row per boundary; pressure: a column of the surface pressure at
+    each boundary.'''
+    tendency = np.zeros_like(u)
+    across = vertical_flow[:, 1:-1]*(u[:, 1:] - u[:, :-1])        # at the interfaces between layers
+    tendency[:, :-1] += across                   # the top interface of each layer but the top one
+    tendency[:, 1:] += across                    # the bottom interface of each layer but the lowest
+    return tendency/(2*pressure*thickness[None, :])
+
+
+def conversion_heating(atmosphere, u, pressure, pressure_boundary, pressure_force):
+    '''the heating (K/s) of the air that exactly balances the work done by
+    the pressure force on the wind u (the wind across each boundary): the
+    'compression heating' kappa T omega / p of the temperature equation,
+    calculated from the same terms. (Its total over the atmosphere is minus
+    the work, so heat + kinetic energy is conserved.)
+
+    The work done by the force of each boundary is shared between the two
+    pixels either side. The R T d(ln ps)/dn part heats them directly. The
+    geopotential part, -d(Phi)/dn, does work on the whole column: with the
+    geopotential from the hydrostatic equation (update_geopotential, after
+    Simmons and Burridge 1981), it equals the heating of each layer k by
+        - R T_k / (cp ps dsigma_k) [ ln(sigma_k / sigma_(k+1)) sum over layers j
+                                     above k of D_j dsigma_j + alpha_k D_k dsigma_k ]
+    where D_j = div(ps v) in layer j: the vertical part of kappa T omega / p.'''
+    ops = atmosphere.ops
+    tk = ops.trisk
+    fields = atmosphere.pixel_fields
+    first, second = atmosphere.boundary_pixels[:, 0], atmosphere.boundary_pixels[:, 1]
+    cp = SPEC_HC_DRY_AIR
+    flow = pressure_boundary*u                  # ps u across each boundary
+    # the R T d(ln ps)/dn part: half of each boundary's work to each pixel
+    # (2 x tk.kinetic_energy shares l d / (2 A) to each of the two pixels)
+    air_temp_boundary = 0.5*(fields.air_temp[first] + fields.air_temp[second])
+    lnps_force = -SPEC_GAS_CONST*air_temp_boundary*(tk.gradient @ fields.surface_pressure)[:, None]
+    heating = -(2*tk.kinetic_energy @ (flow*lnps_force)) / (cp*pressure[:, None])
+    # the geopotential part, from the divergence of ps v in each layer
+    thickness = atmosphere.layer_thickness
+    divergence = (tk.divergence @ flow)*thickness[None, :]          # D_j dsigma_j
+    above = np.cumsum(divergence[:, ::-1], axis=1)[:, ::-1] - divergence     # sum over layers above each
+    log_ratio = np.append(atmosphere.log_ratio, 0.0)               # (none above the top layer)
+    heating -= SPEC_GAS_CONST*fields.air_temp*(log_ratio[None, :]*above + atmosphere.alpha[None, :]*divergence) \
+        / (cp*pressure[:, None]*thickness[None, :])
+    return heating
 
 
 def update_winds_rbf(atmosphere):

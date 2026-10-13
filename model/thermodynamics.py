@@ -11,9 +11,11 @@ from claude_constants import (SPEC_GAS_CONST,
 import claude_constants as constants
 
 
-def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
+def update_temp(atmosphere, sun_lon: float, time: float = 0.0, compression: bool = True):
     '''radiation, adiabatic heating/cooling, and the surface heat flux, for
-    every pixel at once.
+    every pixel at once. (With compression False, the heating and cooling
+    by compression and expansion of the air is left out: with the 'trisk'
+    scheme it is calculated with the winds, see dynamics.conversion_heating.)
 
     NB the grey radiation model here is based on Frierson, Held, and
     Zurita-Gotor, J. of the Atmos. Sci. (2006), with some modifications
@@ -72,7 +74,7 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     # omega/p = sigma_dot/sigma + d(ln ps)/dt + v.grad(ln ps). The
     # sigma_dot/sigma part is included in the vertical advection of
     # potential temperature (see advection.calculate_vertical_advection)
-    omega_over_p = fields.dlogps_dt[:, None] + fields.v_grad_logps
+    omega_over_p = fields.dlogps_dt[:, None] + fields.v_grad_logps if compression else 0.0
     air_temp += (SPEC_GAS_CONST*air_temp*omega_over_p/SPEC_HC_DRY_AIR + heating) * dt
 
     # sensible heat flux from the ground into the lowest layer, from the

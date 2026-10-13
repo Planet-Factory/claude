@@ -48,8 +48,11 @@ print(f"2. energy budget of radiation + sensible heat, all {len(atm.pixels)} pix
 atm = build(); f = atm.pixel_fields
 f.air_temp[:] = np.maximum(288*atm.levels**(Rd*0.0065/GRAVITY), 210.0); dynamics.update_geopotential(atm)
 _update_temp = thermodynamics.update_temp
-thermodynamics.update_temp = lambda self, sun_lon, time=0.0: self.pixel_fields.air_temp.__iadd__(
-    Rd*self.pixel_fields.air_temp*(self.pixel_fields.dlogps_dt[:, None] + self.pixel_fields.v_grad_logps)/cp*self.dt)
+def compression_only(self, sun_lon, time=0.0, compression=True):
+    if compression:
+        self.pixel_fields.air_temp += Rd*self.pixel_fields.air_temp*(self.pixel_fields.dlogps_dt[:, None]
+                                                                     + self.pixel_fields.v_grad_logps)/cp*self.dt
+thermodynamics.update_temp = compression_only
 try:
     with contextlib.redirect_stdout(io.StringIO()):
         s = (0.0, 0.0)
@@ -195,19 +198,21 @@ else:
 # is created by the numerical method; it is reported as the uniform eastward
 # acceleration of the whole atmosphere it would cause, in m/s per day.
 # 'trisk' (measured from the winds across the boundaries, which is what it
-# steps forward): over 10 days from a balanced climate (check_balanced_150.npz:
-# 2000 days at 150 pixels, no seasons). It creates ~0.005-0.03 m/s per day
-# (varying with the weather), from the advection of the wind by itself. That
-# is small: surface friction acts on ~15% of the atmosphere's mass at up to
-# 1/day, so the surface winds need only be ~0.2 m/s more easterly on average
-# to balance 0.03 m/s per day (see NEXT_STEPS.md, 1.4).
+# steps forward): over 30 days from a balanced climate (check_balanced_150.npz:
+# 2000 days at 150 pixels, no seasons). It creates ~0.015 m/s per day on
+# average, from the advection of the wind by itself, varying with the
+# weather (from 4 balanced states 500 days apart: -0.002 to -0.030; over 10
+# days, -0.05 to +0.02). That is small: surface friction acts on ~15% of
+# the atmosphere's mass at up to 1/day, so the surface winds need only be
+# ~0.1 m/s more easterly on average to balance it (see NEXT_STEPS.md, 1.4).
+# The tolerance allows for the weather; the original problem was ~0.1.
 # 'rbf' (measured from the wind at the pixels): over 2 days from rest with a
 # strong equator-to-pole temperature contrast. KNOWN ISSUE: it creates ~0.1
 # m/s per day, mostly from its Coriolis term, so for it this check reports
 # but does not fail.
 ANGULAR_MOMENTUM_KNOWN_ISSUE = dynamics.MOMENTUM_SCHEME == 'rbf'
-ANGULAR_MOMENTUM_TOLERANCE = 0.03 if dynamics.MOMENTUM_SCHEME == 'trisk' else 0.005      # m/s per day
-ANGULAR_MOMENTUM_DAYS = 10 if dynamics.MOMENTUM_SCHEME == 'trisk' else 2
+ANGULAR_MOMENTUM_TOLERANCE = 0.04 if dynamics.MOMENTUM_SCHEME == 'trisk' else 0.005      # m/s per day
+ANGULAR_MOMENTUM_DAYS = 30 if dynamics.MOMENTUM_SCHEME == 'trisk' else 2
 if dynamics.MOMENTUM_SCHEME == 'trisk':
     with contextlib.redirect_stdout(io.StringIO()):
         atm, start_time, start_sun = saving.load_state(os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -267,6 +272,55 @@ if ANGULAR_MOMENTUM_KNOWN_ISSUE and not passed:
           f"(tolerance {ANGULAR_MOMENTUM_TOLERANCE})  KNOWN ISSUE (not counted as a failure; see NEXT_STEPS.md, 1.4)")
 else:
     print(f"12. angular momentum created by the numerics ({dynamics.MOMENTUM_SCHEME}): {acceleration:+.4f} m/s per day  {ok(passed)}")
+
+# 13. energy ('trisk' scheme): with the radiation and the ground's heat
+# switched off, the heat of the air plus its kinetic energy is conserved: the
+# pressure force's work on the wind comes from the heat of the air, and what
+# friction, the sponge and hyperviscosity take from the wind heats it. Over
+# 2 days from a balanced climate, the remaining change (from the timestep)
+# is ~0.01 W/m^2, against ~1.5 W/m^2 that went missing before this was done
+# (see NEXT_STEPS.md, 1.7)
+if dynamics.MOMENTUM_SCHEME == 'trisk':
+    with contextlib.redirect_stdout(io.StringIO()):
+        atm, start_time, start_sun = saving.load_state(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                    'check_balanced_150.npz'))
+    f = atm.pixel_fields; tk = atm.ops.trisk
+    def total_energy():
+        mass = np.exp(f.surface_pressure)[:, None]*atm.layer_thickness[None, :]*atm.pixel_area[:, None]/GRAVITY
+        u = trisk.across(tk, atm.boundary_fields.wind_u, atm.boundary_fields.wind_v)
+        return np.sum(mass*(cp*f.air_temp + tk.kinetic_energy @ u**2))
+    _update_temp = thermodynamics.update_temp
+    thermodynamics.update_temp = lambda *args, **kwargs: None
+    try:
+        before = total_energy(); s = (start_sun, start_time)
+        with contextlib.redirect_stdout(io.StringIO()):
+            while s[1] < start_time + 2*DAY:
+                s = simulation.run(s[0], s[1], atm, None)[:2]
+        change = (total_energy() - before)/((s[1] - start_time)*np.sum(atm.pixel_area))
+    finally:
+        thermodynamics.update_temp = _update_temp
+    print(f"13. energy (heat + kinetic) with no radiation, 2 days: changes by {change:+.4f} W/m^2  {ok(abs(change) < 0.02)}")
+
+# 14. conservative transport ('trisk' scheme): carried in flux form with the
+# same flow of air as the continuity equation, a uniform tracer stays
+# exactly uniform, and the total of a varying one is conserved (as the
+# heat of the air is)
+if dynamics.MOMENTUM_SCHEME == 'trisk':
+    f = atm.pixel_fields
+    errors = []
+    for values in (np.ones_like(f.tracer), 1 + 0.5*np.sin(3*atm.pixel_longitude)[:, None]*np.cos(atm.pixel_colatitude)[:, None]*atm.levels[None, :]):
+        f.tracer[:] = values
+        mass = lambda: np.exp(f.surface_pressure)[:, None]*atm.layer_thickness[None, :]*atm.pixel_area[:, None]
+        before = np.sum(mass()*f.tracer); log_ps = f.surface_pressure.copy()
+        advection.calculate_advection(atm, 'tracer', conservative=True)
+        dynamics.update_sigma_dot(atm)
+        advection.calculate_vertical_advection(atm, 'tracer', conservative=True)
+        advection.apply_advection(atm, 'tracer')
+        dynamics.update_surface_pressure(atm)
+        errors.append((np.abs(f.tracer - 1).max(), abs(np.sum(mass()*f.tracer)/before - 1)))
+        f.surface_pressure[:] = log_ps
+    print(f"14. conservative transport: uniform tracer changes by {errors[0][0]:.1e}; total of a varying one by {errors[1][1]:.1e}  "
+          f"{ok(errors[0][0] < 1e-10 and errors[1][1] < 1e-12)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

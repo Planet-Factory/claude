@@ -93,6 +93,7 @@ PIXEL_FIELDS = {
     'v_grad_logps': ('layers', 0.0),             # v.grad(ln ps), for omega/p (s^-1)
     'dlogps_dt': ('scalar', 0.0),                # d(ln ps)/dt (s^-1)
     'flux': ('layers', 0.0),                     # rate of change of the advected property (e.g. K/s)
+    'dynamics_heating': ('layers', 0.0),         # compression and frictional heating, from the winds ('trisk'; K/s)
     'tracer': ('layers', 0.0),                   # value of abstract tracer
     'solar_heating': ('scalar', 0.0),            # incoming short wave radiation at the ground (W m^-2)
     'surface_wind_speed': ('scalar', 0.0),       # wind speed in the lowest layer (ms^-1)
@@ -158,6 +159,7 @@ class Pixel:
     v_grad_logps = _linked('v_grad_logps', 'v.grad(ln ps) in each layer (s^-1)')
     dlogps_dt = _linked('dlogps_dt', 'd(ln ps)/dt (s^-1)')
     flux = _linked('flux', 'rate of change of the advected property due to advection (e.g. K/s)')
+    dynamics_heating = _linked('dynamics_heating', 'compression and frictional heating from the winds (trisk scheme; K/s)')
     tracer = _linked('tracer', 'value of abstract tracer in each layer')
     solar_heating = _linked('solar_heating', 'incoming short wave radiation at the ground (W m^-2)')
     surface_wind_speed = _linked('surface_wind_speed', 'wind speed in the lowest layer (ms^-1)')

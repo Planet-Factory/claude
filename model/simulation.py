@@ -32,7 +32,11 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     dynamics.update_surface_wind(atmosphere)
 
     time_start_pixel_updates = timelib.time()
-    thermodynamics.update_temp(atmosphere, sun_lon, time)
+    # (with the 'trisk' scheme, the temperature equation conserves energy:
+    # compression heating is calculated with the winds, and heat is carried
+    # in flux form; see dynamics.update_winds_trisk)
+    conservative = dynamics.MOMENTUM_SCHEME == 'trisk'
+    thermodynamics.update_temp(atmosphere, sun_lon, time, compression=not conservative)
     time_geopot_start = timelib.time()
     dynamics.update_geopotential(atmosphere)
     time_density_start = timelib.time()
@@ -57,9 +61,9 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     dynamics.update_winds(atmosphere)
 
     advection.calculate_advection(atmosphere, "air_temp", advect=ADVECT_TEMPERATURE,
-                                  order=HORIZONTAL_ADVECTION_ORDER)   # 'tracer'
+                                  order=HORIZONTAL_ADVECTION_ORDER, conservative=conservative)   # 'tracer'
     dynamics.update_sigma_dot(atmosphere)
-    advection.calculate_vertical_advection(atmosphere, "air_temp")
+    advection.calculate_vertical_advection(atmosphere, "air_temp", conservative=conservative)
 
     advection.apply_advection(atmosphere, "air_temp")
     if CONVECTIVE_ADJUSTMENT:
