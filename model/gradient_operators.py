@@ -38,8 +38,8 @@ from scipy.interpolate import RBFInterpolator
 from scipy.sparse.linalg import eigsh, splu
 from scipy.spatial import cKDTree
 
-from claude_constants import (PLANETARY_RADIUS, HYPERVISCOSITY_TIMESCALE,
-                              HYPERVISCOSITY_REFERENCE_SPACING)
+from claude_constants import (HYPERVISCOSITY_TIMESCALE, HYPERVISCOSITY_REFERENCE_SPACING)
+import claude_constants as constants
 
 
 def local_axes(colat, lon):
@@ -262,8 +262,8 @@ def rbffd_weights(nodes, targets, east, south, stencils, poly_degree):
     shape = (len(targets), len(nodes))
     as_matrix = lambda w: sparse.csr_matrix((w, (rows, columns)), shape=shape)
     return (as_matrix(values),
-            as_matrix(d_east)/PLANETARY_RADIUS,
-            as_matrix(d_south)/PLANETARY_RADIUS)
+            as_matrix(d_east)/constants.PLANETARY_RADIUS,
+            as_matrix(d_south)/constants.PLANETARY_RADIUS)
 
 
 def global_rbf_weights(nodes, targets, colat, lon, kernel, degree, step):
@@ -275,9 +275,9 @@ def global_rbf_weights(nodes, targets, colat, lon, kernel, degree, step):
 
     values = interp(targets)
     d_east = (interp(unit_vectors(colat, lon+step)) - interp(unit_vectors(colat, lon-step))) \
-        / (2*step*PLANETARY_RADIUS*np.sin(colat))[:, None]
+        / (2*step*constants.PLANETARY_RADIUS*np.sin(colat))[:, None]
     d_south = (interp(unit_vectors(colat+step, lon)) - interp(unit_vectors(colat-step, lon))) \
-        / (2*step*PLANETARY_RADIUS)
+        / (2*step*constants.PLANETARY_RADIUS)
     return values, d_east, d_south
 
 
@@ -395,7 +395,7 @@ def build_operators(atmosphere, method='rbffd', min_stencil=25, poly_degree=3):
     ops.boundary_offset = np.zeros((len(boundaries), 2, 2))
     for side in (0, 1):
         i = atmosphere.boundary_pixels[:, side]
-        ops.boundary_offset[:, side] = PLANETARY_RADIUS * np.stack(
+        ops.boundary_offset[:, side] = constants.PLANETARY_RADIUS * np.stack(
             offsets(boundaries, pixels[i], pixel_east[i], pixel_south[i]), axis=1)
 
     # local pixel spacing at each boundary: square root of the mean area of

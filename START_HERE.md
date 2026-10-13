@@ -35,6 +35,10 @@ The live plot shows the atmosphere averaged around each line of latitude. Latitu
 
 Set `plot = "map"` in the settings for a weather map of the middle layer instead.
 
+## Without installing Python
+
+`python build_app.py` (after `pip install pyinstaller`) builds a stand-alone Windows program in `model/dist/CLAuDE_model/`. Double-clicking `CLAuDE_model.exe` opens the graphical interface, with nothing else needed. Zip the whole `CLAuDE_model` folder to share it (about 150 MB); keep the `_internal` folder next to the program. Edit the `settings.toml` beside it to change what it starts with.
+
 ## Checks
 
 `.github/workflows/model_checks.yml` runs `check_model.py` (the physics against exact answers) and `regression_test.py` (that the results haven't changed) on GitHub for every push and pull request. If a change is meant to change the results, update the baseline with `python regression_test.py --update`, and say why in the commit.

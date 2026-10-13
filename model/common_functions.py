@@ -1,7 +1,7 @@
 import math
 from typing import Tuple
 
-from claude_constants import PLANETARY_RADIUS
+import claude_constants as constants
 
 
 def cartesian_to_polar(input_array: list):
@@ -51,7 +51,7 @@ def polar_to_cartesian(input_array: list | Tuple):
 # https://en.wikipedia.org/wiki/Great-circle_distance
 # Heavily Based on this code:
 # https://github.com/geopy/geopy/blob/ade9c1b68c83a1fc76d90bc0ff603f6b34dfbbbf/geopy/distance.py#L445
-def great_circle(a, b, radius: float = PLANETARY_RADIUS):
+def great_circle(a, b, radius: float = constants.PLANETARY_RADIUS):
     lat_a, lon_a = a.latitude, a.longitude
     lat_b, lon_b = b.latitude, b.longitude
 

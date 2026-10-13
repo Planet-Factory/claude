@@ -3,9 +3,12 @@ by radiation, by compression and expansion of the air, and by the flow of
 heat from the ground into the air. Calculated for every pixel at once.'''
 import numpy as np
 
-from claude_constants import (AXIAL_TILT, GRAVITY, LUMINOSITY, YEAR, SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
-                              STEFAN_BOLTZMANN, SURFACE_HEAT_TRANSFER_COEFF,
+from claude_constants import (SPEC_GAS_CONST,
+                              SPEC_HC_DRY_AIR,
+                              STEFAN_BOLTZMANN,
+                              SURFACE_HEAT_TRANSFER_COEFF,
                               SURFACE_MIN_WIND_SPEED)
+import claude_constants as constants
 
 
 def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
@@ -50,19 +53,19 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     # The sun is overhead at latitude 'declination', which moves between
     # +AXIAL_TILT and -AXIAL_TILT over a year, giving the seasons (time 0 is
     # the northern spring equinox, when the sun is overhead at the equator)
-    declination = np.radians(AXIAL_TILT) * np.sin(2 * np.pi * time / YEAR)
+    declination = np.radians(constants.AXIAL_TILT) * np.sin(2 * np.pi * time / constants.YEAR)
     # (sin(longitude - sun_lon) is the cosine of the 'hour angle': 1 where it is midday)
     cos_hour_angle = np.sin(atmosphere.pixel_longitude - sun_lon)
     cos_sun_angle = np.cos(atmosphere.pixel_colatitude) * np.sin(declination) \
         + np.sin(atmosphere.pixel_colatitude) * np.cos(declination) * cos_hour_angle
-    solar = LUMINOSITY * np.maximum(0, cos_sun_angle)
+    solar = constants.LUMINOSITY * np.maximum(0, cos_sun_angle)
     fields.solar_heating[:] = solar
 
     # heating of each layer by the net LW flux into it through its lower
     # interface minus that out through its upper interface:
     # dT/dt = (g / (cp * ps)) * (flux difference) / (sigma thickness)
     net_flux = upward_radiation - downward_radiation
-    heating = GRAVITY * (net_flux[:, :-1] - net_flux[:, 1:]) / \
+    heating = constants.GRAVITY * (net_flux[:, :-1] - net_flux[:, 1:]) / \
         (SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness)
 
     # adiabatic term is kappa*T*omega/p, with omega/p from Satoh eq. 3.3.60:
@@ -82,12 +85,12 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     wind_speed = np.sqrt(fields.surface_wind_speed**2 + SURFACE_MIN_WIND_SPEED**2)
     exchange = air_density * SPEC_HC_DRY_AIR * SURFACE_HEAT_TRANSFER_COEFF * wind_speed
     # heat capacity (per unit area) of the lowest layer, as felt by surface_air_temp
-    air_heat_capacity = SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness[0] / GRAVITY * exner_lowest
+    air_heat_capacity = SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness[0] / constants.GRAVITY * exner_lowest
     # solved implicitly, so the ground and air cannot overshoot each
     # other whatever the timestep
     fields.sensible_heat_flux[:] = exchange * (fields.ground_temp - surface_air_temp) / \
         (1 + dt * exchange * (1/fields.ground_heat_capacity + 1/air_heat_capacity))
-    air_temp[:, 0] += dt * fields.sensible_heat_flux * GRAVITY / \
+    air_temp[:, 0] += dt * fields.sensible_heat_flux * constants.GRAVITY / \
         (SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness[0])
 
     fields.ground_temp += dt * (

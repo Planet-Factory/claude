@@ -4,8 +4,12 @@ horizontal winds. Calculated for every pixel / boundary at once.'''
 import numpy as np
 
 from advection import vertical_advection
-from claude_constants import (GRAVITY, SPEC_GAS_CONST, FRICTION_TIMESCALE, FRICTION_TOP,
-                              SPONGE_TIMESCALE, SPONGE_BOTTOM, PLANETARY_RADIUS)
+from claude_constants import (SPEC_GAS_CONST,
+                              FRICTION_TIMESCALE,
+                              FRICTION_TOP,
+                              SPONGE_TIMESCALE,
+                              SPONGE_BOTTOM)
+import claude_constants as constants
 
 
 def update_geopotential(atmosphere):
@@ -21,7 +25,7 @@ def update_geopotential(atmosphere):
 
 
 def update_density(atmosphere):
-    atmosphere.pixel_fields.density[:] = np.exp(atmosphere.pixel_fields.surface_pressure)/GRAVITY
+    atmosphere.pixel_fields.density[:] = np.exp(atmosphere.pixel_fields.surface_pressure)/constants.GRAVITY
 
 
 def update_sigma_dot(atmosphere):
@@ -96,7 +100,7 @@ def update_overturning(atmosphere):
     mass_flux_north = zonal_mean(-surface_pressure[:, None] * atmosphere.boundary_fields.wind_v)
 
     # streamfunction on the interfaces (index 0 is the ground, the last is the top)
-    to_kg_per_s = 2 * np.pi * PLANETARY_RADIUS * np.cos(latitude)[:, None] / GRAVITY
+    to_kg_per_s = 2 * np.pi * constants.PLANETARY_RADIUS * np.cos(latitude)[:, None] / constants.GRAVITY
     psi = np.zeros((len(latitude), atmosphere.n_levels + 1))
     psi[:, :-1] = to_kg_per_s * np.cumsum(
         (mass_flux_north * atmosphere.layer_thickness)[:, ::-1], axis=1)[:, ::-1]
@@ -104,7 +108,7 @@ def update_overturning(atmosphere):
     # velocities along the streamlines, at the layer midpoints
     v_north = mass_flux_north / mean_ps[:, None]
     sigma_dot_interfaces = -np.gradient(psi, latitude, axis=0) / \
-        (to_kg_per_s * PLANETARY_RADIUS * mean_ps[:, None])
+        (to_kg_per_s * constants.PLANETARY_RADIUS * mean_ps[:, None])
     sigma_dot = 0.5 * (sigma_dot_interfaces[:, :-1] + sigma_dot_interfaces[:, 1:])
 
     # wind_w: the band's sigma_dot, interpolated to each pixel's latitude
@@ -113,7 +117,7 @@ def update_overturning(atmosphere):
     pixel_sigma_dot = np.column_stack([np.interp(pixel_latitude, latitude[order], sigma_dot[order, k])
                                        for k in range(atmosphere.n_levels)])
     atmosphere.pixel_fields.wind_w[:] = -SPEC_GAS_CONST * atmosphere.pixel_fields.air_temp * \
-        pixel_sigma_dot / (GRAVITY * atmosphere.levels)
+        pixel_sigma_dot / (constants.GRAVITY * atmosphere.levels)
 
     atmosphere.overturning = {
         'latitude': np.degrees(latitude),       # centre of each band (degrees)

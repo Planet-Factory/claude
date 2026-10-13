@@ -175,6 +175,9 @@ Changes made after this folder was first shared, in the same three groups. `NEXT
 - **Less diffusive horizontal advection** (second order, limited), the horizontal equivalent of the vertical scheme. A smooth blob carried once around the planet keeps 70% of its peak, against 16% before. Weather systems now form sooner and at lower resolution.
 - **Curvature terms** in the wind equations, by advecting the wind as a 3D vector. A balanced, steadily rotating atmosphere now stays balanced, to an accuracy that improves with resolution.
 - **The smoothing** no longer over-damps winds where small pixels meet large ones in general (8–14× too strong before, within 2× now), but deliberately damps more at the few boundaries where the numerics are least accurate: long tests showed that without this, grids with a refined region blew up once weather systems formed in them.
+- **Seasons:** the planet's axial tilt (23.5° by default) and year length are now settings; the sun moves between the tropics over the year.
+- **Implicit Coriolis:** the Coriolis force now turns the wind exactly, without changing its speed, at any timestep (Crank–Nicolson).
+- **Grid smoothing** for grids with extra points: pixel centres are moved to their cells' centres of mass and the change in pixel size made gradual (the largest stencil self-weight on refined grids falls 3–6×). Uniform grids are not smoothed (tests showed no meaningful difference).
 - **Found, not yet fixed:** a numerical source of angular momentum, which (together with the damping layer at the top that balances it) makes the surface winds easterly almost everywhere. This is now the most important next step (`NEXT_STEPS.md`, 1.4).
 
 ### Structure
@@ -182,9 +185,10 @@ Changes made after this folder was first shared, in the same three groups. `NEXT
 - **`saving.py`**: save and load the model state (exactly: a resumed run is identical to an uninterrupted one).
 - **`regrid.py`** and the `[spin_up]` settings: start on a cheap grid while the climate settles, then switch to the full grid; or resume a saved state at a different resolution.
 - **`model_run.py`**: a whole run (build or load, step, switch grid, save) in one class, used by both `main.py` and the GUI.
-- **The GUI** was rebuilt around the settings, and no longer freezes while running.
+- **The GUI** was rebuilt around the settings (in two tabs, Run and Planet), no longer freezes while running, and has a 'Back to settings' button to set up another run, on any planet, without restarting. While running, the plot is redrawn at most every 2 seconds of real time (`output.plot_every_seconds`; drawing it is slow, so redrawing every so many steps would slow small grids by up to half), with its layout worked out once rather than at every redraw. A 'globe' plot shows any of the map variables on a globe that can be turned by clicking and dragging (`globe_plot.py`).
+- **Planet constants are read when used** (`constants.GRAVITY` etc.), so a planet can be changed part-way through a session.
 - **Each grid has its own timestep** (`atmosphere.dt`), chosen automatically, and gravity is a named constant.
-- **Automatic checks** on GitHub for every push and pull request: `check_model.py` (11 checks against exact answers) and `regression_test.py` (results unchanged).
+- **Automatic checks** on GitHub for every push and pull request: `check_model.py` (12 checks, including one measuring the known angular-momentum problem) and `regression_test.py` (results unchanged).
 - Removed: `run_zonal.py` (replaced by settings files), and the old JSON save/load, which no longer worked.
 
 ### Speed

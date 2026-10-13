@@ -15,7 +15,7 @@ The timestep limit is roughly 2.5 seconds per km of the smallest distance betwee
 
 ## Timings
 
-"Per simulated day" excludes plotting. Redrawing the plot costs about 0.1–0.4 s (the zonal-mean plot) or 0.1 s (the map, after a first draw of up to ~1 s), so redrawing every 12 timesteps adds roughly 10%.
+"Per simulated day" excludes plotting. Redrawing the plot costs about 0.1–0.4 s (the zonal-mean plot) or 0.1 s (the map, after a first draw of up to ~1 s), so the plot is redrawn by real time rather than every so many steps: at most once every output.plot_every_seconds (default 2 s), which adds roughly 10-20% at any grid size. The layout of the plot is worked out once (tight_layout, up to ~0.1 s) and reused while the same kind of plot is redrawn at the same size.
 
 | Pixels | Layers | Typical pixel width | Setup | Timestep (automatic) | Time per step | **Per simulated day** | 30 days | 100 days | 1 year |
 |---|---|---|---|---|---|---|---|---|---|
@@ -92,7 +92,7 @@ So a run of 100–120 days is a good default for looking at the lower atmosphere
 
 `build_atmosphere(n, extra_points=[...])` adds extra pixels in one region. Tests with 150 to 1,500 extra points packed into a 20° or 30° cap, including over a pole and across the ±180° line, were stable for 60–240 days, but:
 - the whole run must use the timestep for the *smallest* pixels (chosen automatically);
-- the smoothing is deliberately stronger at the few boundaries in the ring where small and large pixels meet, where the numerics are least accurate. With very abrupt refinement (e.g. 100 km next to 1,850 km pixels), brief unphysical wind spikes (up to ~100 m/s, for about a day) can still appear there. Prefer a gradual change in pixel size.
+- the grid is smoothed, so that the pixel size changes gradually: the full-resolution region is then smaller than the cap the extra points are put in (e.g. ~13 rather than 20 degrees in radius), so ask for a cap ~5 degrees larger. Smoothed refined grids ran 100-180 days with peak winds of ~37 m/s.
 
 Refined regions are not yet available from settings files (only from Python: `build_atmosphere(n, extra_points=...)`).
 
@@ -108,8 +108,8 @@ The physics for these isn't in the model, so no amount of resolution will produc
 |---|---|
 | Clouds, rain and humidity, and the storms they power (hurricanes, thunderstorms) | No water vapour yet. Hurricanes would also need pixels of about 50 km or less. |
 | Land/sea contrasts, monsoons, mountains | No surface map or terrain yet; the planet is a uniform, flat surface |
-| Seasons | The sun stays over the equator; there's no axial tilt |
-| Ocean | The ground has the heat capacity of land everywhere: it warms and cools each day, but stores no heat between seasons |
+| Ocean | The ground has the heat capacity of land everywhere: it warms and cools each day, but stores little heat from one season to the next |
+| Realistic seasons | The seasons (axial tilt 23.5° by default) are far stronger than Earth's: mid- and high-latitude surface air swings by about 70 K over the year, because the whole planet is land, which stores little heat. An ocean (NEXT_STEPS.md, 3.1) would moderate this |
 | Realistic stratosphere | It takes many months to settle, and is deliberately damped above ~12 km |
 | Realistic surface winds | Surface winds are easterly at almost every latitude (Earth has westerlies at 35–60°), because of a numerical source of angular momentum and the damping above 12 km that balances it; see NEXT_STEPS.md, 1.4 |
 

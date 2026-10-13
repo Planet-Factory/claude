@@ -2,7 +2,7 @@ import math
 import time as timelib
 import numpy as np
 
-from claude_constants import DAY
+import claude_constants as constants
 import thermodynamics
 import dynamics
 import advection
@@ -87,13 +87,13 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     return sun_lon, time, timings
 
 def iterate_time(sun_lon, time, dt):
-    sun_lon += dt * 2 * math.pi / DAY
+    sun_lon += dt * 2 * math.pi / constants.DAY
     time += dt
     
     return sun_lon, time
 
 def reverse_time_and_sun_lon(sun_lon, time, dt):
-    sun_lon -= 2* (dt * 2 * math.pi / DAY)
+    sun_lon -= 2* (dt * 2 * math.pi / constants.DAY)
     time -= 2 * dt
     
     return sun_lon, time 

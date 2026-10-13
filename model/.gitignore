@@ -23,3 +23,8 @@ env/
 
 # model output (saved states and pictures)
 output*/
+
+# stand-alone program built by build_app.py (large: share it as a zip, not in git)
+dist/
+build/
+*.spec

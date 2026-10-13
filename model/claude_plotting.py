@@ -5,7 +5,8 @@ import numpy as np
 from scipy import sparse
 from scipy.spatial import ConvexHull, SphericalVoronoi, geometric_slerp
 
-from claude_constants import DAY, GRAVITY, PLANETARY_RADIUS, SPEC_GAS_CONST
+from claude_constants import SPEC_GAS_CONST
+import claude_constants as constants
 from common_functions import polar_to_cartesian
 import dynamics
 from grid import Atmosphere, Boundary, Pixel
@@ -60,13 +61,13 @@ def map_values(atmosphere, variable, layer):
     if variable == 'temperature':
         return fields.air_temp[:, layer]
     if variable == 'geopotential height':
-        return fields.geopotential[:, layer] / GRAVITY
+        return fields.geopotential[:, layer] / constants.GRAVITY
     if variable == 'vertical wind':
         # the model's own vertical motion, sigma_dot (on the layer interfaces,
         # averaged to the middle of the layer), as an upward speed:
         # w = -R T sigma_dot / (g sigma)
         sigma_dot = 0.5 * (fields.sigma_dot[:, layer] + fields.sigma_dot[:, layer + 1])
-        return -100 * SPEC_GAS_CONST * fields.air_temp[:, layer] * sigma_dot / (GRAVITY * atmosphere.levels[layer])
+        return -100 * SPEC_GAS_CONST * fields.air_temp[:, layer] * sigma_dot / (constants.GRAVITY * atmosphere.levels[layer])
     if variable == 'surface pressure':
         return np.exp(fields.surface_pressure) / 100
     raise ValueError('unknown map variable: ' + variable)
@@ -74,7 +75,7 @@ def map_values(atmosphere, variable, layer):
 
 def layer_description(atmosphere, layer):
     '''e.g. 'layer 10 (sigma 0.47, ~5.5 km)', counting from 1 at the ground'''
-    height = np.mean(atmosphere.pixel_fields.geopotential[:, layer]) / GRAVITY / 1000
+    height = np.mean(atmosphere.pixel_fields.geopotential[:, layer]) / constants.GRAVITY / 1000
     return f'layer {layer + 1} (sigma {atmosphere.levels[layer]:.2f}, ~{height:.1f} km)'
 
 
@@ -137,7 +138,7 @@ def plotting(fig, atmosphere, time, plot_index, variable='geopotential height'):
     plt.xlabel('Longitude (degrees)')
     plt.ylabel('Latitude (degrees)')
     where = 'winds in the lowest layer' if variable == 'surface pressure' else layer_description(atmosphere, plot_index)
-    plt.title(f'{variable.capitalize()}, {where}.  TIME: {time / DAY:.2f} days')
+    plt.title(f'{variable.capitalize()}, {where}.  TIME: {time / constants.DAY:.2f} days')
     plt.pause(0.01)
 
 
@@ -445,8 +446,8 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     dynamics.update_overturning(atmosphere)
     overturning = atmosphere.overturning
     sigma_span = max(atmosphere.levels) - min(atmosphere.levels)
-    lat_per_day = np.degrees(overturning['v_north'] / PLANETARY_RADIUS) * DAY / 180
-    sigma_per_day = overturning['sigma_dot'] * DAY / sigma_span
+    lat_per_day = np.degrees(overturning['v_north'] / constants.PLANETARY_RADIUS) * constants.DAY / 180
+    sigma_per_day = overturning['sigma_dot'] * constants.DAY / sigma_span
     # (no arrows poleward of 80 degrees: there the vertical motion is
     # calculated by dividing by cos(latitude), which magnifies any error)
     polar = np.abs(overturning['latitude']) > 80
@@ -460,7 +461,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
         plt.quiver(lat_grid[:, ::stride], sigma_grid[:, ::stride],
                    (lat_per_day * scale * 180)[:, ::stride], (sigma_per_day * scale * sigma_span)[:, ::stride],
                    angles='xy', scale_units='xy', scale=1, color='black', width=0.002)
-    plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
+    plt.title('TIME: ' + str(round(time / constants.DAY, 2)).zfill(2) + " days")
 
     plt.pause(0.01)
 

@@ -10,6 +10,7 @@ saved state can be carried on from later (run.start_from).'''
 import argparse
 import math
 import os
+import time
 
 import run_settings
 
@@ -20,7 +21,7 @@ parser.add_argument('--gui', dest='use_gui', action='store_true', help='use the 
 args = parser.parse_args()
 
 settings = run_settings.load(args.settings)
-# the planet's constants must be set before the rest of the model is imported
+# the planet's constants (read by the model whenever it uses them)
 run_settings.apply_planet(settings)
 
 if args.use_gui:
@@ -37,11 +38,14 @@ else:
     if figure is not None:
         figure.set_size_inches((10, 6))
     next_report = math.floor(run.day)
+    last_plot = time.perf_counter()
 
     while not run.finished:
         run.step()
-        if figure is not None and run.steps % int(output['plot_every_steps']) == 0:
+        # redraw by real time (drawing is slow), not every so many steps
+        if figure is not None and time.perf_counter() - last_plot >= output['plot_every_seconds']:
             run.plot(figure)
+            last_plot = time.perf_counter()
             if not plt.fignum_exists(figure.number):        # window closed: stop
                 print(f'Plot window closed: stopping at day {run.day:.1f}')
                 break

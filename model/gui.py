@@ -6,6 +6,7 @@ the model, with a live plot, and buttons to run, pause, step, and save the
 model state.'''
 import copy
 import os
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -23,8 +24,9 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 import run_settings
 from grid import BOUNDARY_FIELDS, PIXEL_FIELDS
 import simulation
-from claude_constants import DAY
+import claude_constants as constants
 from claude_plotting import MAP_VARIABLES, layer_description, plot_voxel, plotting_init, zonal_visualisation, plotting
+from globe_plot import GlobeView
 from model_run import ModelRun
 
 # the settings shown in the settings window: (section, name, label, kind)
@@ -43,10 +45,20 @@ FORM = [
     ('output', 'save_every_days', 'Save the state every ... days (0: never)', 'float'),
     ('output', 'save_plots', 'Save a picture of the plot with each state', 'bool'),
     ('output', 'plot', 'Plot', list(run_settings.PLOT_TYPES)),
-    ('output', 'plot_every_steps', 'Redraw the plot every ... timesteps', 'int'),
+    ('output', 'plot_every_seconds', 'Redraw the plot at most every ... seconds', 'float'),
     ('physics', 'advect_temperature', 'Winds carry heat sideways', 'bool'),
     ('physics', 'horizontal_advection_order', 'Advection scheme order (1 or 2)', [1, 2]),
     ('physics', 'convective_adjustment', 'Convective adjustment', 'bool'),
+]
+
+# the planet's settings, in the second tab: (name, label, explanation)
+PLANET_FORM = [
+    ('radius', 'Radius (m)', 'Earth: 6.4e6'),
+    ('day_length', 'Length of day (hours)', 'sunrise to sunrise. Earth: 24'),
+    ('year_length', 'Length of year (days)', "in this planet's days. Earth: 365.25"),
+    ('axial_tilt', 'Axial tilt (degrees)', 'gives the seasons; 0: none. Earth: 23.5'),
+    ('gravity', 'Gravity (m/s2)', 'Earth: 9.81'),
+    ('star_brightness', 'Sunlight (W/m2)', 'arriving where the sun is overhead, before reflection. Earth: 1000'),
 ]
 
 
@@ -75,41 +87,56 @@ class SettingsWindow(tk.Frame):
         super().__init__(master)
         self.master = master
         self.settings = copy.deepcopy(settings)
+        self.settings_path = settings_path
         self.master.title('CLAuDE: run settings')
-        center_window(self.master, 640, 640)
+        center_window(self.master, 680, 680)
 
-        tk.Label(self, text=f'Settings from {os.path.basename(settings_path)}', font=('', 11, 'bold')).grid(
-            row=0, column=0, columnspan=3, pady=(10, 5))
+        tk.Label(self, text=f'Settings from {os.path.basename(settings_path)}', font=('', 11, 'bold')).pack(pady=(10, 5))
+        # two tabs: the run, and the planet
+        tabs = ttk.Notebook(self)
+        tabs.pack(fill=tk.BOTH, expand=1, padx=10)
+        run_tab, planet_tab = tk.Frame(tabs), tk.Frame(tabs)
+        tabs.add(run_tab, text='  Run  ')
+        tabs.add(planet_tab, text='  Planet  ')
+
         self.variables = {}
-        for row, (section, name, label, kind) in enumerate(FORM, start=1):
-            tk.Label(self, text=label, anchor='w').grid(row=row, column=0, sticky='w', padx=10, pady=2)
+        for row, (section, name, label, kind) in enumerate(FORM):
+            tk.Label(run_tab, text=label, anchor='w').grid(row=row, column=0, sticky='w', padx=10, pady=2)
             value = self.settings[section][name]
             if kind == 'bool':
                 variable = tk.BooleanVar(value=bool(value))
-                tk.Checkbutton(self, variable=variable).grid(row=row, column=1, sticky='w')
+                tk.Checkbutton(run_tab, variable=variable).grid(row=row, column=1, sticky='w')
             elif isinstance(kind, list):
                 variable = tk.StringVar(value=str(value))
-                ttk.Combobox(self, textvariable=variable, values=[str(v) for v in kind], width=12,
+                ttk.Combobox(run_tab, textvariable=variable, values=[str(v) for v in kind], width=12,
                              state='readonly').grid(row=row, column=1, sticky='w')
             else:
                 variable = tk.StringVar(value=str(value))
-                tk.Entry(self, textvariable=variable, width=30 if kind == 'file' else 14).grid(row=row, column=1, sticky='w')
+                tk.Entry(run_tab, textvariable=variable, width=30 if kind == 'file' else 14).grid(row=row, column=1, sticky='w')
                 if kind == 'file':
-                    tk.Button(self, text='Browse...', command=lambda v=variable: self.browse(v)).grid(row=row, column=2)
+                    tk.Button(run_tab, text='Browse...', command=lambda v=variable: self.browse(v)).grid(row=row, column=2)
             self.variables[(section, name)] = (variable, kind)
 
-        planet = self.settings['planet']
-        tk.Label(self, justify='left', fg='grey30', text=(
-            f'Planet: radius {planet["radius"]:g} m, day {planet["day_length"]:g} hours, year {planet["year_length"]:g} days, '
-            f'axial tilt {planet["axial_tilt"]:g} degrees,\ngravity {planet["gravity"]:g} m/s2, '
-            f'sunlight {planet["star_brightness"]:g} W/m2\n(the planet can only be changed in the settings file)')
-        ).grid(row=len(FORM) + 1, column=0, columnspan=3, padx=10, pady=8, sticky='w')
+        tk.Label(planet_tab, text='The planet the model simulates (Earth is the default)', fg='grey30').grid(
+            row=0, column=0, columnspan=3, sticky='w', padx=10, pady=(10, 6))
+        for row, (name, label, explanation) in enumerate(PLANET_FORM, start=1):
+            tk.Label(planet_tab, text=label, anchor='w').grid(row=row, column=0, sticky='w', padx=10, pady=4)
+            variable = tk.StringVar(value=f"{self.settings['planet'][name]:g}")
+            tk.Entry(planet_tab, textvariable=variable, width=14).grid(row=row, column=1, sticky='w')
+            tk.Label(planet_tab, text=explanation, fg='grey40', anchor='w').grid(row=row, column=2, sticky='w', padx=10)
+            self.variables[('planet', name)] = (variable, 'float')
+        tk.Button(planet_tab, text='Reset to Earth', command=self.reset_planet).grid(
+            row=len(PLANET_FORM) + 1, column=0, sticky='w', padx=10, pady=12)
 
         buttons = tk.Frame(self)
-        buttons.grid(row=len(FORM) + 2, column=0, columnspan=3, pady=10)
+        buttons.pack(pady=10)
         tk.Button(buttons, text='Start run', command=self.start).pack(side=tk.LEFT, padx=10)
         tk.Button(buttons, text='Save these settings as...', command=self.save_as).pack(side=tk.LEFT, padx=10)
         self.pack(fill=tk.BOTH, expand=1)
+
+    def reset_planet(self):
+        for name, value in run_settings.DEFAULTS['planet'].items():
+            self.variables[('planet', name)][0].set(f'{value:g}')
 
     def browse(self, variable):
         path = filedialog.askopenfilename(filetypes=[('Saved model states', '*.npz'), ('All files', '*.*')])
@@ -147,16 +174,20 @@ class SettingsWindow(tk.Frame):
         settings = self.read_form()
         if settings is None:
             return
+        # the planet's constants are read by the model whenever it uses them,
+        # so a different planet takes effect straight away
+        run_settings.apply_planet(settings)
         self.destroy()
-        SimulationWindow(self.master, settings)
+        SimulationWindow(self.master, settings, self.settings_path)
 
 
 class SimulationWindow(tk.Frame):
     '''runs the model, with a live plot'''
 
-    def __init__(self, master, settings):
+    def __init__(self, master, settings, settings_path='settings.toml'):
         super().__init__(master)
         self.master = master
+        self.settings_path = settings_path
         self.master.title('CLAuDE: run')
         # most of the screen, so the plot can be as large as possible
         center_window(self.master, min(1700, int(0.9*self.master.winfo_screenwidth())),
@@ -187,16 +218,17 @@ class SimulationWindow(tk.Frame):
         controls = tk.Frame(self.master)
         controls.pack(fill=tk.X)
         self.status = tk.StringVar()
-        tk.Label(controls, textvariable=self.status, font=('', 10, 'bold')).grid(row=0, column=0, columnspan=5, pady=(8, 0))
+        tk.Label(controls, textvariable=self.status, font=('', 10, 'bold')).grid(row=0, column=0, columnspan=6, pady=(8, 0))
         self.message = tk.StringVar()
-        tk.Label(controls, textvariable=self.message, fg='grey30').grid(row=1, column=0, columnspan=5)
+        tk.Label(controls, textvariable=self.message, fg='grey30').grid(row=1, column=0, columnspan=6)
         for column, (text, command) in enumerate([('Run', self.start), ('Pause', self.pause),
                                                   ('Step forwards', self.step_forwards),
                                                   ('Step backwards (once only)', self.step_backwards),
-                                                  ('Save state', self.save_state)]):
+                                                  ('Save state', self.save_state),
+                                                  ('Back to settings', self.back_to_settings)]):
             tk.Button(controls, text=text, command=command).grid(row=2, column=column, padx=8, pady=8)
         self.timings = tk.StringVar(value='Calculation timings will appear here...')
-        tk.Label(controls, textvariable=self.timings, justify='left').grid(row=3, column=0, columnspan=5)
+        tk.Label(controls, textvariable=self.timings, justify='left').grid(row=3, column=0, columnspan=6)
 
     def setup_pixel_info_frame(self):
         frame = tk.Frame(self.master)
@@ -228,8 +260,8 @@ class SimulationWindow(tk.Frame):
         selector = tk.Frame(frame)
         selector.pack()
         # what to plot: 'none' is fastest (nothing is drawn while running);
-        # for the map, which variable and which layer
-        self.plot_types = ['none', 'zonal', 'map']
+        # for the map and the globe, which variable and which layer
+        self.plot_types = ['none', 'zonal', 'map', 'globe']
         self.plot_selection = tk.StringVar(value=self.settings['output']['plot'])
         self.variable_selection = tk.StringVar(value='geopotential height')
         self.layer_selection = tk.StringVar()
@@ -245,6 +277,9 @@ class SimulationWindow(tk.Frame):
         self.layer_selector = ttk.Combobox(selector, textvariable=self.layer_selection, state='readonly', width=32)
         self.layer_selector.pack(side=tk.LEFT, padx=5)
         self.update_layer_list()
+        self.last_plot = 0.0         # when the plot was last drawn (time.perf_counter())
+        self.layout = None           # (what was drawn, its axes' positions): see plot()
+        self.globe = None            # the GlobeView, while the globe is shown
         tk.Button(selector, text='Redraw', command=self.plot).pack(side=tk.LEFT, padx=15)
         for combobox in (plot_selector, self.variable_selector, self.layer_selector):
             combobox.bind('<<ComboboxSelected>>', lambda event: self.plot())
@@ -257,31 +292,62 @@ class SimulationWindow(tk.Frame):
 
     def plot(self):
         kind = self.plot_selection.get()
-        is_map = kind == 'map'
+        is_map = kind in ('map', 'globe')
         self.variable_selector.configure(state='readonly' if is_map else 'disabled')
         self.layer_selector.configure(state='readonly' if is_map and self.variable_selection.get() != 'surface pressure'
                                       else 'disabled')
-        # start each plot on a clean figure
+        variable = self.variable_selection.get()
+        layer = self.layer_names.index(self.layer_selection.get())
+        # the globe keeps its plot objects, and just gives them new values
+        # (much quicker than drawing it again from scratch)
+        if kind == 'globe' and self.globe is not None:
+            if self.globe.dragging:     # (shown when the mouse is let go)
+                return
+            self.globe.update(self.atmosphere, self.run.time, variable, layer)
+            self.canvas.draw_idle()
+            self.last_plot = time.perf_counter()
+            return
+        # other plots start on a clean figure
+        if self.globe is not None:
+            self.globe.disconnect()
+            self.globe = None
         plt.figure(self.fig.number)
         self.fig.clf()
-        if kind == 'zonal':
+        if kind == 'globe':
+            self.globe = GlobeView(self.fig)
+            self.globe.update(self.atmosphere, self.run.time, variable, layer)
+        elif kind == 'zonal':
             self.atmosphere.fetch_temps()
             zonal_visualisation(self.fig, self.atmosphere, self.run.time)
         elif is_map:
-            plotting(self.fig, self.atmosphere, self.run.time, variable=self.variable_selection.get(),
-                     plot_index=self.layer_names.index(self.layer_selection.get()))
+            plotting(self.fig, self.atmosphere, self.run.time, variable=variable, plot_index=layer)
         else:
-            self.fig.text(0.5, 0.5, 'Plotting is switched off (fastest).\nChoose "zonal" or "map" above to see the model.',
+            self.fig.text(0.5, 0.5, 'Plotting is switched off (fastest).\nChoose "zonal", "map" or "globe" above to see the model.',
                           ha='center', va='center', fontsize=12, color='grey')
-        if kind != 'none':
-            self.fig.tight_layout()
+        if kind not in ('none', 'globe'):      # (the globe arranges itself)
+            self.fit_layout(kind)
         self.canvas.draw_idle()
+        self.last_plot = time.perf_counter()
+
+    def fit_layout(self, kind):
+        '''arrange the plot to fill the figure. Working this out (tight_layout)
+        is slow, so it is done once, and the same positions reused while the
+        same kind of plot is redrawn at the same size'''
+        what = (kind, self.variable_selection.get() if kind != 'zonal' else None,
+                tuple(self.fig.get_size_inches()))
+        axes = self.fig.get_axes()
+        if self.layout is not None and self.layout[0] == what and len(self.layout[1]) == len(axes):
+            for ax, position in zip(axes, self.layout[1]):
+                ax.set_position(position)
+        else:
+            self.fig.tight_layout()
+            self.layout = (what, [ax.get_position() for ax in axes])
 
     def show_status(self):
         recipe = self.atmosphere.recipe
         stage = ''
         if self.run.switch_time is not None:
-            stage = f'  (spinning up until day {self.run.switch_time / DAY:.1f})'
+            stage = f'  (spinning up until day {self.run.switch_time / constants.DAY:.1f})'
         self.status.set(f'Day {self.run.day:.2f} of {self.settings["run"]["days"]:g}   |   '
                         f'{len(self.atmosphere.pixels)} pixels, {recipe["n_levels"]} layers, '
                         f'timestep {self.atmosphere.dt:.0f} s{stage}')
@@ -310,8 +376,10 @@ class SimulationWindow(tk.Frame):
             self.plot()
             return
         self.one_step()
+        # redraw by real time, not every so many steps: drawing takes ~0.2 s,
+        # which on a small grid is as long as ~10 steps
         if self.plot_selection.get() != 'none' and \
-                self.run.steps % int(self.settings['output']['plot_every_steps']) == 0:
+                time.perf_counter() - self.last_plot >= self.settings['output']['plot_every_seconds']:
             self.plot()
         self.master.after(1, self.keep_running)
 
@@ -342,6 +410,24 @@ class SimulationWindow(tk.Frame):
         self.update_pixel_list()
         self.show_status()
         self.plot()
+
+    def back_to_settings(self):
+        '''stop this run (offering to save it first) and go back to the
+        settings window, filled in with this run's settings'''
+        self.running = False
+        if self.run.steps > 0 and self.run.last_saved != self.run.time:
+            answer = messagebox.askyesnocancel(
+                'CLAuDE', f'Save the state of this run (day {self.run.day:.1f}) before leaving it?\n'
+                          '(A saved state can be carried on from later.)')
+            if answer is None:          # cancel: stay on this run
+                return
+            if answer:
+                self.save_state()
+        plt.close(self.fig)
+        for widget in self.master.winfo_children():
+            if not isinstance(widget, tk.Menu):
+                widget.destroy()
+        SettingsWindow(self.master, self.settings, self.settings_path)
 
     def save_state(self):
         path = filedialog.asksaveasfilename(defaultextension='.npz', initialfile=f'state_day{self.run.day:06.1f}.npz',

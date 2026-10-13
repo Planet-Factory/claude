@@ -13,13 +13,14 @@ import time as timer
 
 import matplotlib.pyplot as plt
 
-from claude_constants import DAY
+import claude_constants as constants
 import grid
 import regrid
 import run_settings
 import saving
 import simulation
 from claude_plotting import plotting, zonal_visualisation
+from globe_plot import GlobeView
 
 
 class ModelRun:
@@ -28,9 +29,9 @@ class ModelRun:
         self.settings = settings
         self.log = log
         run_settings.apply_physics(settings)
-        self.end_time = settings['run']['days'] * DAY
-        self.switch_time = settings['spin_up']['days'] * DAY
-        self.save_interval = settings['output']['save_every_days'] * DAY
+        self.end_time = settings['run']['days'] * constants.DAY
+        self.switch_time = settings['spin_up']['days'] * constants.DAY
+        self.save_interval = settings['output']['save_every_days'] * constants.DAY
         self.steps = 0
         self.started = timer.time()
         self.last_saved = None      # model time of the last save
@@ -38,7 +39,7 @@ class ModelRun:
         if settings['run']['start_from']:
             path = settings['run']['start_from']
             self.atmosphere, self.time, self.sun_lon = saving.load_state(path)
-            self.log(f'Carrying on from {path}, at day {self.time / DAY:.1f}')
+            self.log(f'Carrying on from {path}, at day {self.time / constants.DAY:.1f}')
             # if the saved state isn't on the grid set in [grid], move onto it
             # at the end of the spin-up, or straight away if that has passed
             if self.on_full_grid():
@@ -68,7 +69,7 @@ class ModelRun:
 
     @property
     def day(self):
-        return self.time / DAY
+        return self.time / constants.DAY
 
     def timestep(self):
         timestep = self.settings['grid']['timestep']
@@ -123,3 +124,12 @@ class ModelRun:
             # geopotential and winds in the middle layer
             plt.figure(fig.number)
             plotting(fig, self.atmosphere, self.time, plot_index=self.atmosphere.n_levels // 2)
+        elif kind == 'globe':
+            # geopotential and winds in the middle layer, on a globe that can be
+            # turned with the mouse (kept between redraws, given new values)
+            if getattr(self, 'globe', None) is None or self.globe.fig is not fig:
+                fig.clf()
+                self.globe = GlobeView(fig)
+            if not self.globe.dragging:
+                self.globe.update(self.atmosphere, self.time, 'geopotential height', self.atmosphere.n_levels // 2)
+            plt.pause(0.01)

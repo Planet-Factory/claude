@@ -26,8 +26,9 @@ Each step also lists what it depends on.
  2. Better horizontal advection              DONE
  3. Curvature terms; smoothing fix           DONE
  4. Save/load, spin-up, settings, tests      DONE
- 5. Angular momentum: fix its numerical source   (M-L)  most important next step (1.4)
- 6. Seasons                                  (S)
+ 5. Angular momentum: fix its numerical source   (L)    most important next step (1.4);
+                                                 groundwork (implicit Coriolis, grid smoothing) DONE
+ 6. Seasons                                  DONE
  7. Land/sea and terrain maps                (M-L) ─► mountains need 8
  8. Terrain in the dynamics                  (M)
  9. Water vapour and rain                    (L)   ─► best after 5 and 7
@@ -53,19 +54,32 @@ Heat was carried sideways by a simple, very robust scheme ("first-order upwind")
 - **Curvature terms:** the wind is now advected as a 3D vector (`dynamics.wind_advection`), which includes the terms that arise because east and south point in different directions around a sphere. A steadily rotating atmosphere in balance had a leftover force of 5×10⁻⁵ m/s² at every resolution without them; with them, it shrinks from 3×10⁻⁶ at 150 pixels to 4×10⁻⁸ at 2,400, as it should.
 - **Over-damping where pixel sizes change:** the smoothing's links are now weighted by the local pixel spacing instead of 1/distance². It damped the ring where small pixels meet large ones 8–14× harder than elsewhere; now within 2×.
   - **But that over-damping was doing a job.** Long tests found refined grids then blew up, days to months after weather systems formed in the refined region. The cause: in the transition ring, the gradient stencils are lopsided and give the point itself 10–25× more weight than anywhere on a uniform grid, which makes the momentum advection's spurious growth that much faster. The fix targets this directly: each boundary's smoothing is increased in proportion to its stencil's self-weight, where that exceeds the largest value on uniform grids (so uniform grids are exactly unchanged). Refined grids then ran 60–240 days without problems.
-  - **Remaining caveat:** with very abrupt refinement (e.g. 100 km pixels next to 1,850 km ones), brief unphysical wind spikes (up to ~100 m/s for about a day) can still appear at single boundaries in the transition ring. Two ways forward: let `extra_points` build a gradual change in spacing (and make refinement available from settings files); or the wind arrangement change in 1.4, which would also remove the self-weight problem at its root.
+  - **Then fixed at the root:** grids with extra points are now smoothed (1.4), making the change in pixel size gradual; the largest self-weight falls to ~3.3, and the brief wind spikes (up to ~100 m/s) seen on abruptly refined grids are gone (peak winds ~37 m/s in 100-180 day runs).
 - **Better timestepping (RK3): decided against for now.** It would be more accurate, but harder to follow, which matters for a teaching model.
 
-### 1.4 Angular momentum: a numerical source (M–L) — the most important next step
-An angular-momentum budget of the model (the "spin" of the atmosphere around the planet's axis) found that **the model creates westerly angular momentum that the equations say shouldn't exist**: about 1% of the atmosphere's relative angular momentum per day at 300 pixels, about a third as large as the torque from surface friction. It was there before this round's changes (with the old wind advection it was 1.5×10¹⁹ N m, now 1.7×10¹⁹).
+### 1.4 Angular momentum: a numerical source (L) — the most important next step
+**The problem.** The model creates westerly angular momentum (the "spin" of the atmosphere around the planet's axis) that the equations say shouldn't exist. `check_model.py` check 12 measures it: with surface friction and the sponge switched off, it is **+0.10 m/s per day** of equivalent uniform eastward acceleration at 150 pixels (about +0.04 at 600; a conserving scheme would be near 0; the check's target is 0.005).
 
 Consequences:
-- The **sponge** at the top of the model (which damps winds above ~12 km to zero) is currently what removes it, so the steady state has **surface easterlies at every latitude** (on Earth: westerlies at 35–60°) and **westerlies above the equator** (on Earth: weak winds). Removing the sponge, or making it damp only waves, lets the upper winds grow steadily (to 34 m/s at the top by day 120, still growing) - so the sponge must stay until the source is fixed.
+- The **sponge** at the top of the model (which damps winds above ~12 km to zero) is what currently removes it, so the steady state has **surface easterlies at almost every latitude** (on Earth: westerlies at 35–60°) and westerlies above the equator. Removing the sponge, or making it damp only waves, lets the upper winds grow steadily at low resolution, so the sponge must stay until the source is fixed. (At 1,200 pixels a wave-only sponge already levels off, at ~30 m/s at the top, with some surface westerlies.)
 - Jet strengths and surface winds should be read with this in mind; temperatures, the overturning circulation and weather systems are less affected.
 
-Where it comes from: the budget shows it in the **Coriolis term**. Each boundary stores the full wind vector, but air only moves between pixels with the part of the wind *across* each boundary. The part *along* each boundary moves no air, but the Coriolis force still acts on it, so the Coriolis force doesn't exactly match the north-south movement of mass, as it must for angular momentum to be conserved.
+**What has been found** (October 2026):
+1. **Where it is.** An angular-momentum budget that counts both the forces on the wind and the angular momentum carried by air moving between pixels pairs each force with its partner, which together should cancel. Advection and its partner cancel (to −0.0003 m/s per day); the pressure force alone gives +0.005; **the Coriolis force and its partner (the planet's angular momentum carried by moving air) leave +0.06: that is the source.**
+2. **It is spatial, not timing.** Halving and quartering the timestep makes the old and the new (implicit, below) Coriolis schemes converge to the same value (~+0.11 at 150 pixels). The old scheme's smaller value at the normal timestep was its own timing error partly cancelling the source.
+3. **A quick fix doesn't work.** Making the Coriolis force act on winds rebuilt from the across-boundary components (the ones that move air) left the source about the same; using only the across-boundary wind blew up within a day (it loses the balance between wind and pressure). What is needed is a Coriolis force that matches the continuity equation's movement of mass edge by edge *and* keeps that balance.
+4. **Grid smoothing doesn't change it** (+0.096 against +0.085 at 150 pixels).
 
-The standard fix is a different arrangement of the winds (as in most modern models on similar grids, e.g. "TRiSK" on Voronoi grids, used by the MPAS model): store only the wind across each boundary, and reconstruct the along-boundary part from neighbouring boundaries in a way that conserves energy and angular momentum. It's a substantial change to `dynamics.py` and the gradient operators, which should be tested against the budget scripts used to find the problem (worth adding to `check_model.py` as a check).
+**Done as groundwork:**
+- **Implicit Coriolis** (Crank–Nicolson): the Coriolis force now turns the wind exactly, without changing its speed, at any timestep (`dynamics.update_winds`). It barely changes the climate (jets within ~1 m/s, with the seasons off). TRiSK needs it.
+- **Grid smoothing** for grids with extra points (see `grid.smooth_points`): TRiSK is accurate on 'centroidal' grids, and refined grids were far from it. Uniform grids are already nearly centroidal (pixel centres within 6% of a cell width of their cells' centres of mass); smoothing them changed the climate by no more than different weather does (1,200 pixels) or using 152 instead of 150 pixels (150 pixels), so they are not smoothed.
+
+**The fix (Stage 3): the 'TRiSK' arrangement of the winds** (Thuburn, Ringler, Skamarock and Klemp, 2009; used in the MPAS model, on the same kind of Voronoi grid as CLAuDE's):
+- each boundary stores only the wind across it, which is what the continuity equation already uses;
+- the momentum equation in 'vector-invariant' form: the wind is pushed by the gradient of (kinetic energy + geopotential), a two-pixel difference across each boundary (no stencil self-weight: this also removes the cause of the refined-grid instability), and turned by the absolute vorticity;
+- the Coriolis force rebuilt from neighbouring boundaries with weights designed so that it does no work and is consistent with the mass fluxes;
+- full wind vectors rebuilt at pixels (from the across-boundary winds) for plots, the ground-air heat exchange and regridding.
+Known risks: angular momentum is not guaranteed exactly (check 12 will measure it); the vector-invariant form can develop the slow 'Hollingsworth' instability if kinetic energy is calculated naively (there are published remedies); and the hyperviscosity would be rebuilt for the new arrangement. Success: check 12 within its tolerance, a balanced rotating atmosphere staying steady (Williamson test 2), energy conserved without friction or smoothing, the stress tests passing, and then, with a wave-only sponge at 1,200+ pixels, the Held and Suarez (1994) benchmark: surface westerlies at ~35–60°, trades in the tropics, jets of ~25–30 m/s near 45°.
 
 ---
 
@@ -147,8 +161,8 @@ This is the largest and most valuable addition, and needs several pieces:
 - Clouds reflect sunlight and trap heat, depending on height. Simple schemes based on humidity are a reasonable start.
 - Splitting the single "greenhouse strength" into separate contributions (CO₂, water vapour, methane) needs a radiation scheme with more than one wavelength band. The README lists this as a goal; it matters for "what if" planets.
 
-### 3.5 Seasons and other planets (S)
-- **Seasons:** the sun is currently always overhead at the equator. An axial tilt and an orbit are a few lines in the sunlight calculation in `thermodynamics.py`, and the year length is already defined in `claude_constants.py`.
+### 3.5 Seasons and other planets
+- **Seasons: DONE.** `axial_tilt` (23.5 degrees) and `year_length` (365.25 days) in the `[planet]` settings. The sun's latitude moves between the tropics over the year, starting at the northern spring equinox; the global-mean sunlight is unchanged. Tested over a year: the extratropical surface air swings by ~70 K between summer and winter, much more than on Earth, because the planet is all land (see 3.1 for an ocean). Not yet included: an elliptical orbit (Earth's changes the sunlight by ±3.5% over the year).
 - **Other planets:** radius, day length (rotation), gravity and the brightness of the star can now be set in the `[planet]` section of a settings file. Tested: 12- and 48-hour days, and a planet half Earth's size with 0.4× gravity, all stable over 120 days. Still to add as settings: the air's composition (gas constant, heat capacity), surface pressure, and the strength of the greenhouse effect (optical depth).
 
 ---

@@ -7,9 +7,10 @@ Anything not in the file takes its value from DEFAULTS below. A setting
 that isn't one of these (e.g. a misspelt name) is an error, rather than
 being silently ignored.
 
-The planet's settings change constants in claude_constants.py, which the
-other model files read when they are first imported. So apply_planet()
-must be called before importing them (main.py does this).'''
+The planet's settings change constants in claude_constants.py
+(apply_planet), which the model reads (as constants.GRAVITY etc.) each time
+it uses them, so they take effect straight away, even part-way through a
+session (e.g. a second run on a different planet in the GUI).'''
 import copy
 import math
 import tomllib
@@ -21,14 +22,17 @@ DEFAULTS = {
     'run': {'days': 120.0, 'start_from': ''},
     'spin_up': {'days': 0.0, 'points': 150, 'levels': 20, 'seed_noise': 0.1},
     'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
-               'plot': 'zonal', 'plot_every_steps': 12},
+               'plot': 'zonal', 'plot_every_seconds': 2.0},
     'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
                 'convective_adjustment': True},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1000.0},
 }
 
-PLOT_TYPES = ('zonal', 'map', 'none')
+PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
+
+# settings that are no longer used: skipped (with no error) in older files
+RETIRED = {('output', 'plot_every_steps')}    # now plot_every_seconds
 
 
 def load(path=None):
@@ -44,6 +48,8 @@ def load(path=None):
             raise ValueError(f'{path}: unknown section [{section}]; the sections are '
                              + ', '.join(f'[{name}]' for name in DEFAULTS))
         for name, value in values.items():
+            if (section, name) in RETIRED:
+                continue
             if name not in settings[section]:
                 raise ValueError(f'{path}: unknown setting "{name}" in [{section}]; the settings there are '
                                  + ', '.join(DEFAULTS[section]))
@@ -66,8 +72,16 @@ def check(settings, path='settings'):
         fail('run.days must be more than 0, and spin_up.days at least 0')
     if spin_up['days'] >= settings['run']['days']:
         fail(f'the spin-up ({spin_up["days"]} days) must be shorter than the whole run ({settings["run"]["days"]} days)')
+    if not output['plot_every_seconds'] >= 0:
+        fail('output.plot_every_seconds cannot be negative')
     if output['plot'] not in PLOT_TYPES:
         fail(f'output.plot must be one of {", ".join(PLOT_TYPES)}')
+    planet = settings['planet']
+    for name in ('radius', 'day_length', 'gravity'):
+        if not planet[name] > 0:
+            fail(f'planet.{name} must be more than 0')
+    if planet['star_brightness'] < 0:
+        fail('planet.star_brightness cannot be negative')
     if not 0 <= settings['planet']['axial_tilt'] <= 90:
         fail('planet.axial_tilt must be between 0 and 90 degrees')
     if settings['planet']['year_length'] <= 0:
@@ -93,8 +107,9 @@ def save(settings, path):
 
 
 def apply_planet(settings):
-    '''set the planet's constants in claude_constants. Call before importing
-    the rest of the model (which copies the constants when imported)'''
+    '''set the planet's constants in claude_constants. They take effect
+    straight away, but values fixed when a grid is built (e.g. the Coriolis
+    parameter at each boundary) need a new grid (build_atmosphere)'''
     planet = settings['planet']
     claude_constants.PLANETARY_RADIUS = float(planet['radius'])
     claude_constants.DAY = float(planet['day_length']) * 3600

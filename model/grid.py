@@ -12,10 +12,10 @@ from numpy._typing import NDArray
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import SphericalVoronoi, cKDTree, geometric_slerp
 
-from claude_constants import (ANGULAR_SPEED, DT, GRAVITY, GROUND_HEAT_CAPACITY, PLANETARY_RADIUS,
-                              OPTICAL_DEPTH_LINEAR_FRACTION)
+from claude_constants import (DT, GROUND_HEAT_CAPACITY, OPTICAL_DEPTH_LINEAR_FRACTION)
+import claude_constants as constants
 from common_functions import cartesian_to_polar, polar_to_cartesian
-from dynamics import update_geopotential
+from dynamics import update_density, update_geopotential
 from fibonacci_spiral import fibonacci
 from gradient_operators import build_operators
 
@@ -97,7 +97,7 @@ PIXEL_FIELDS = {
     'solar_heating': ('scalar', 0.0),            # incoming short wave radiation at the ground (W m^-2)
     'surface_wind_speed': ('scalar', 0.0),       # wind speed in the lowest layer (ms^-1)
     'sensible_heat_flux': ('scalar', 0.0),       # heat flux from the ground into the air (W m^-2)
-    'density': ('scalar', 101300/GRAVITY),          # mass of the air column per unit area (kg m^-2)
+    'density': ('scalar', 101300/constants.GRAVITY),          # mass of the air column per unit area (kg m^-2)
     'ground_heat_capacity': ('scalar', GROUND_HEAT_CAPACITY),   # heat capacity of the ground (J m^-2 K^-1)
     'albedo': ('scalar', 0.3),                   # how reflective the ground is (0-1)
 }
@@ -115,7 +115,7 @@ class Boundary:
         self.latitude = lat
         # longitude of the boundary centre (radians)
         self.longitude = lon
-        self.f = 2 * ANGULAR_SPEED * math.cos(self.latitude)
+        self.f = 2 * constants.ANGULAR_SPEED * math.cos(self.latitude)
 
         self.x, self.y, self.z = polar_to_cartesian(
             [self.latitude, self.longitude])
@@ -486,7 +486,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
         radius=1.0, threshold=1e-6
     )
     sv.sort_vertices_of_regions()
-    pixel_areas = sv.calculate_areas() * PLANETARY_RADIUS ** 2
+    pixel_areas = sv.calculate_areas() * constants.PLANETARY_RADIUS ** 2
 
     # loop through each pixel
     boundary_of_pixel_pair = {}
@@ -536,7 +536,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
                 # its length is the great-circle distance between the vertices
                 boundary_length = math.acos(
                     np.dot(sv.vertices[vertex1], sv.vertices[vertex2])
-                ) * PLANETARY_RADIUS
+                ) * constants.PLANETARY_RADIUS
 
                 boundary = Boundary(lat=boundary_lat, lon=boundary_lon,
                                     length=boundary_length, levels=atmosphere.n_levels)
@@ -604,6 +604,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # into shared arrays, so the physics can be calculated for all at once
     atmosphere.link_fields()
     update_geopotential(atmosphere)
+    update_density(atmosphere)         # (the column mass depends on the planet's gravity)
 
     # the grid is now fixed, so precompute the gradient operators
     atmosphere.ops = build_operators(atmosphere, method=gradient_method)
@@ -612,7 +613,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # stress tests found the model stable up to ~2.2 seconds per km of this
     # distance (fast pressure waves must cross less than ~1 pixel per step)
     closest = min(math.acos(np.clip(np.dot(*[p.coords[0] for p in b.bordering_pixels]), -1, 1))
-                  for b in atmosphere.boundaries) * PLANETARY_RADIUS
+                  for b in atmosphere.boundaries) * constants.PLANETARY_RADIUS
     atmosphere.max_timestep = 2.0 * closest / 1000
     if dt is None:
         dt = min(DT, 60 * max(1, math.floor(atmosphere.max_timestep / 60)))
