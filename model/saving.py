@@ -38,6 +38,7 @@ def save_state(path, atmosphere, time, sun_lon):
         'grid/n_points': recipe['n_points'],
         'grid/n_levels': recipe['n_levels'],
         'grid/gradient_method': recipe['gradient_method'],
+        'grid/smoothing': recipe.get('smoothing', 0),
         'grid/extra_points': np.array(recipe['extra_points'], dtype=float).reshape(-1, 2),
         'grid/pixel_colatitude': atmosphere.pixel_colatitude,
         'grid/pixel_longitude': atmosphere.pixel_longitude,
@@ -71,6 +72,8 @@ def load_state(path):
     extra_points = [tuple(point) for point in data['grid/extra_points']]
     atmosphere = build_atmosphere(int(data['grid/n_points']), gradient_method=str(data['grid/gradient_method']),
                                   n_levels=int(data['grid/n_levels']), extra_points=extra_points or None,
+                                  # (states saved before grids could be smoothed: not smoothed)
+                                  smoothing=int(data.get('grid/smoothing', 0)),
                                   dt=float(data['dt']))
 
     # the rebuilt grid must be exactly the same as the saved one

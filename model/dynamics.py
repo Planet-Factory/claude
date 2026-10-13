@@ -178,15 +178,32 @@ def update_winds(atmosphere):
     u_vertical_advection = vertical_advection(u, sigma_dot, atmosphere.interfaces)
     v_vertical_advection = vertical_advection(v, sigma_dot, atmosphere.interfaces)
 
-    u += dt * (u_advection + u_vertical_advection
-               - f*v
-               - dgeopotential_dlon
-               - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlon)
+    # every term of the equations above except the Coriolis force (-f v and
+    # + f u) and friction, which are applied below
+    u_tendency = (u_advection + u_vertical_advection
+                  - dgeopotential_dlon
+                  - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlon)
+    v_tendency = (v_advection + v_vertical_advection
+                  - dgeopotential_dlat
+                  - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlat)
 
-    v += dt * (v_advection + v_vertical_advection
-               + f*u
-               - dgeopotential_dlat
-               - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlat)
+    # The Coriolis force turns the wind without changing its speed: on its
+    # own, du/dt = - f v and dv/dt = + f u rotate (u, v) at a rate f. Simply
+    # stepping these forward (u_new = u - dt f v, v_new = v + dt f u) would
+    # make the wind a little faster every step, like drawing a circle with
+    # straight lines that each overshoot. Instead the Coriolis force is
+    # applied 'implicitly' (Crank-Nicolson), using the average of the wind
+    # before and after the step:
+    #     u_new = u + dt (u_tendency - f (v + v_new)/2)
+    #     v_new = v + dt (v_tendency + f (u + u_new)/2)
+    # This rotates the wind exactly, without changing its speed, at any
+    # timestep. Solving these two equations for u_new and v_new, with
+    # c = f dt / 2:
+    c = f*dt/2
+    a = u + dt*u_tendency - c*v
+    b = v + dt*v_tendency + c*u
+    u = (a - c*b) / (1 + c**2)
+    v = b + c*u
 
     # surface friction (Held and Suarez, 1994): damping rate k is 1/FRICTION_TIMESCALE
     # at the ground, falling linearly to zero at sigma = FRICTION_TOP.

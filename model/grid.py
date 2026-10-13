@@ -386,8 +386,68 @@ def add_extra_points(points_list, extra_points, closeness=0.7):
         [tuple(point) for point in extra_points]
 
 
+# number of smoothing passes for grids with extra points (see smooth_points);
+# grids made only from the Fibonacci spiral are not smoothed
+SMOOTHING_PASSES = 20
+
+
+def smooth_points(points_list, passes, neighbour_passes=40):
+    '''move pixel centres towards the centres of their Voronoi cells ('Lloyd's
+    algorithm'), so that each pixel centre ends up at the centre of mass of
+    its own cell (a 'centroidal' grid). The centres of mass are weighted by
+    the pixel density the grid is meant to have, so that refined regions stay
+    refined: that density is worked out from the starting grid (from each
+    cell's area, as density ~ 1/spacing^4, the rule for such grids), smoothed
+    over neighbouring cells so that the change in pixel size becomes gradual
+    rather than abrupt.
+
+    Where extra points are added to the spiral, the pixels at the edge of the
+    refined region are otherwise far from centroidal (their centres up to a
+    whole cell width from their cells' centres of mass), and the change in
+    pixel size is abrupt; both make the numerics there less accurate. E.g.
+    with 500 extra points in a 20 degree cap: the largest jump in pixel size
+    between neighbours falls from 5.2x to 1.8x, and the largest stencil
+    self-weight (see gradient_operators.hyperviscosity) from 11 to 3.3.
+
+    The price: the gradual transition is made from the same points, so the
+    region at full resolution is smaller than the cap the extra points were
+    put in (e.g. ~13 rather than 20 degrees in radius, with the same pixel
+    size at its centre). Ask for a cap ~5 degrees larger than needed.
+    points_list is (longitude, colatitude) pairs; returns the same.'''
+    xyz = np.array([polar_to_cartesian([colat, lon]) for lon, colat in points_list])
+
+    # the density the grid should have, from the starting grid's cell areas,
+    # smoothed (in log) over neighbouring cells
+    voronoi = SphericalVoronoi(xyz, radius=1.0, threshold=1e-6)
+    log_spacing = 0.5 * np.log(voronoi.calculate_areas())
+    _, neighbours = cKDTree(xyz).query(xyz, 7)
+    for _ in range(neighbour_passes):
+        log_spacing = log_spacing[neighbours].mean(axis=1)
+    target_tree, target_density = cKDTree(xyz), np.exp(-4 * log_spacing)
+
+    for _ in range(passes):
+        voronoi = SphericalVoronoi(xyz, radius=1.0, threshold=1e-6)
+        voronoi.sort_vertices_of_regions()
+        new = np.empty_like(xyz)
+        for i, region in enumerate(voronoi.regions):
+            # the cell as a fan of triangles from its centre; each triangle
+            # weighted by its area and the target density there
+            corners = voronoi.vertices[region]
+            nxt = np.roll(corners, -1, axis=0)
+            centres = (xyz[i] + corners + nxt) / 3
+            areas = 0.5 * np.linalg.norm(np.cross(corners - xyz[i], nxt - xyz[i]), axis=1)
+            weights = areas * target_density[target_tree.query(centres)[1]]
+            centre = (weights[:, None] * centres).sum(axis=0)
+            new[i] = centre / np.linalg.norm(centre)
+        xyz = new
+
+    colatitude = np.arccos(np.clip(xyz[:, 2], -1, 1))
+    longitude = np.arctan2(xyz[:, 1], xyz[:, 0])
+    return list(zip(longitude, colatitude))
+
+
 def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
-                     n_levels: int = 20, extra_points=None, dt=None) -> Atmosphere:
+                     n_levels: int = 20, extra_points=None, dt=None, smoothing=None) -> Atmosphere:
     # gradient_method: how horizontal gradients are calculated, one of
     # 'rbffd' (default), 'global_cubic' or 'global_linear' (the original
     # scheme) - see gradient_operators.py
@@ -395,6 +455,9 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # extra_points: optional list of additional pixel locations, as
     # (longitude, colatitude) in radians, added to the evenly spaced spiral
     # (e.g. to increase the resolution in one region)
+    # smoothing: number of smoothing passes (see smooth_points). By default
+    # SMOOTHING_PASSES if there are extra points, otherwise 0 (the spiral on
+    # its own is already very nearly centroidal)
     # dt: the timestep in seconds. By default, DT (in claude_constants.py),
     # or a whole number of minutes short enough to be stable on this grid if
     # DT is too long (see below); stored as atmosphere.dt
@@ -408,6 +471,10 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     points_list = fibonacci(n_points)
     if extra_points is not None:
         points_list = add_extra_points(points_list, extra_points)
+    if smoothing is None:
+        smoothing = SMOOTHING_PASSES if extra_points else 0
+    if smoothing:
+        points_list = smooth_points(points_list, smoothing)
 
     # add each point to the atmosphere object as a pixel
     for i, point in enumerate(points_list):
@@ -553,6 +620,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
 
     # how the grid was made, so that it can be made again (see saving.py)
     atmosphere.recipe = {'n_points': n_points, 'n_levels': n_levels, 'gradient_method': gradient_method,
+                         'smoothing': int(smoothing),
                          'extra_points': [] if extra_points is None else [tuple(map(float, p)) for p in extra_points]}
 
     print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
