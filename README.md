@@ -1,0 +1,46 @@
+# CLimate Analysis using Digital Estimations (CLAuDE)
+
+This is the project to model the climates of hypothetical planets, which could be Earth with slightly different parameters or entirely alien worlds.
+
+The tool which we'll use to accomplish this is CLimate Analysis using Digital Estimations (CLAuDE), an intuitive,
+simplistic model of atmospheric dynamics.
+
+**The purpose of CLAuDE is to be:**
+
+- versatile, such that users customise which modules of code will be used in a given simulation
+- a teaching tool, both for programming and climate physics
+- accessible, designed to run even on basic machines with appropriate parameters
+
+**Objectives**
+
+- Modular, so users can customise the complexity of the model and write their own modules.
+- To answer questions through YouTube videos about hypothetical planets, that would use the output of CLAuDE
+
+Beyond these goals, we hope that it can become a useful resource for teachers and students discussing climate
+and atmospheric dynamics.
+
+### I want to contribute!
+
+Amazing! All contributions are welcome, but please check out the [Contribution Guide](/docs/CONTRIBUTING.md) before you do.
+
+### Community
+
+**Discord**
+
+If you wish to discuss CLAuDE and other things related to climate and atmospheric dynamics, feel free
+to join the [Dr. Simon Clark Discord Server](https://discord.gg/SZu6e2F), and visit [#planet-factory](https://discord.com/channels/412010011825405972/724548486799949884). This channel is a great way for you to ask questions and get help!
+
+**YouTube**
+
+Simon creates videos about climate and atmospheric dynamics, as well as videos hypothesising
+if fictional planets could be a reality, based of what we currently know.
+
+If you think you'd enjoy these videos, you can watch them [here](https://www.youtube.com/channel/UCRRr_xrOm66qaigIbwFLvbQ).
+
+**Twitch**
+
+CLAuDE is currently being developed _sometimes_ on [Twitch](https://twitch.tv/drsimonclark) streams!
+
+### Licensing
+
+[MIT License](LICENSE)
