@@ -13,6 +13,17 @@ CLAuDE is a simple climate model of a planet's atmosphere, written in Python for
 
 ## Quick start
 
+### Easiest: double-click
+
+Install Python 3.11 or later from [python.org](https://www.python.org/downloads/) if you don't have it (on Windows, tick "Add python.exe to PATH"). Then double-click:
+- **Windows:** `start_claude.bat`
+- **Mac:** `start_claude.command` (the first time, right-click it and choose Open)
+- **Linux:** `start_claude.sh` (or run `./start_claude.sh` in a terminal)
+
+It checks your Python version and the packages CLAuDE needs (numpy, scipy, matplotlib, and tkinter for the window), offers to install anything missing, and opens CLAuDE's window. (`python model/start_claude.py --check` just checks.)
+
+### From a terminal
+
 Needs Python 3.11 or later.
 
 ```
@@ -35,7 +46,7 @@ The live plot shows the atmosphere averaged around each line of latitude. Latitu
 
 Set `plot = "map"` in the settings for a weather map of the middle layer instead.
 
-## Without installing Python
+## Without installing Python (Windows)
 
 `python build_app.py` (after `pip install pyinstaller`) builds a stand-alone Windows program in `model/dist/CLAuDE_model/`. Double-clicking `CLAuDE_model.exe` opens the graphical interface, with nothing else needed. Zip the whole `CLAuDE_model` folder to share it (about 150 MB); keep the `_internal` folder next to the program. Edit the `settings.toml` beside it to change what it starts with.
 
