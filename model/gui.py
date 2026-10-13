@@ -9,6 +9,14 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import warnings
+
+import matplotlib
+# the plots are shown inside the GUI's own window (FigureCanvasTkAgg below),
+# so pyplot draws off-screen; otherwise each plot would also open a window
+# of its own
+matplotlib.use('Agg')
+warnings.filterwarnings('ignore', message='.*(non-interactive|non-GUI backend).*')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 
@@ -16,8 +24,7 @@ import run_settings
 from grid import BOUNDARY_FIELDS, PIXEL_FIELDS
 import simulation
 from claude_constants import DAY
-from claude_plotting import (advection_diagnostic_plotting, plot_voxel, plotting_init, pixel_boundaries_viz,
-                             visualise_pixels, zonal_visualisation, plotting)
+from claude_plotting import MAP_VARIABLES, layer_description, plot_voxel, plotting_init, zonal_visualisation, plotting
 from model_run import ModelRun
 
 # the settings shown in the settings window: (section, name, label, kind)
@@ -41,6 +48,18 @@ FORM = [
     ('physics', 'horizontal_advection_order', 'Advection scheme order (1 or 2)', [1, 2]),
     ('physics', 'convective_adjustment', 'Convective adjustment', 'bool'),
 ]
+
+
+# the window icon (a globe), next to this file (and bundled with the stand-alone program)
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'claude_icon.ico')
+
+
+def set_icon(window):
+    if os.path.exists(ICON):
+        try:
+            window.iconbitmap(ICON)
+        except tk.TclError:
+            pass
 
 
 def center_window(window, width, height):
@@ -81,7 +100,8 @@ class SettingsWindow(tk.Frame):
 
         planet = self.settings['planet']
         tk.Label(self, justify='left', fg='grey30', text=(
-            f'Planet: radius {planet["radius"]:g} m, day {planet["day_length"]:g} hours, gravity {planet["gravity"]:g} m/s2, '
+            f'Planet: radius {planet["radius"]:g} m, day {planet["day_length"]:g} hours, year {planet["year_length"]:g} days, '
+            f'axial tilt {planet["axial_tilt"]:g} degrees,\ngravity {planet["gravity"]:g} m/s2, '
             f'sunlight {planet["star_brightness"]:g} W/m2\n(the planet can only be changed in the settings file)')
         ).grid(row=len(FORM) + 1, column=0, columnspan=3, padx=10, pady=8, sticky='w')
 
@@ -138,7 +158,9 @@ class SimulationWindow(tk.Frame):
         super().__init__(master)
         self.master = master
         self.master.title('CLAuDE: run')
-        center_window(self.master, 1000, 950)
+        # most of the screen, so the plot can be as large as possible
+        center_window(self.master, min(1700, int(0.9*self.master.winfo_screenwidth())),
+                      int(0.88*self.master.winfo_screenheight()))
         self.settings = settings
         self.running = False
         self.previous = None
@@ -146,8 +168,9 @@ class SimulationWindow(tk.Frame):
         self.run = ModelRun(settings, log=self.log)
 
         self.setup_control_frame()
-        self.draw_figure_on_canvas()
+        # (the pixel row goes at the bottom, before the plot takes the rest of the window)
         self.setup_pixel_info_frame()
+        self.draw_figure_on_canvas()
         self.pack()
         self.show_status()
 
@@ -177,7 +200,7 @@ class SimulationWindow(tk.Frame):
 
     def setup_pixel_info_frame(self):
         frame = tk.Frame(self.master)
-        frame.pack(fill=tk.X)
+        frame.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Label(frame, text='Select pixel:').grid(row=0, column=0, padx=10, pady=5)
         self.pixel_selection = tk.StringVar(value='0')
         self.pixel_selector = ttk.Combobox(frame, textvariable=self.pixel_selection, width=8)
@@ -188,6 +211,15 @@ class SimulationWindow(tk.Frame):
 
     def update_pixel_list(self):
         self.pixel_selector['values'] = [pixel.name for pixel in self.atmosphere.pixels]
+        # (the layers too: the number of layers can change after a spin-up)
+        if hasattr(self, 'layer_selector'):
+            self.update_layer_list()
+
+    def update_layer_list(self):
+        self.layer_names = [layer_description(self.atmosphere, k) for k in range(self.atmosphere.n_levels)]
+        self.layer_selector['values'] = self.layer_names
+        if self.layer_selection.get() not in self.layer_names:
+            self.layer_selection.set(self.layer_names[self.atmosphere.n_levels // 2])
 
     def draw_figure_on_canvas(self):
         self.fig = plotting_init('main_sim')
@@ -195,34 +227,54 @@ class SimulationWindow(tk.Frame):
         frame.pack(fill=tk.BOTH, expand=1)
         selector = tk.Frame(frame)
         selector.pack()
+        # what to plot: 'none' is fastest (nothing is drawn while running);
+        # for the map, which variable and which layer
+        self.plot_types = ['none', 'zonal', 'map']
+        self.plot_selection = tk.StringVar(value=self.settings['output']['plot'])
+        self.variable_selection = tk.StringVar(value='geopotential height')
+        self.layer_selection = tk.StringVar()
         tk.Label(selector, text='Plot:').pack(side=tk.LEFT)
-        self.plot_types = ['zonal', 'map', 'pixels', 'boundaries', 'advection']
-        self.plot_selection = tk.StringVar(value=self.settings['output']['plot']
-                                           if self.settings['output']['plot'] != 'none' else 'zonal')
-        ttk.Combobox(selector, textvariable=self.plot_selection, values=self.plot_types, state='readonly',
-                     width=12).pack(side=tk.LEFT, padx=5)
-        tk.Button(selector, text='Redraw', command=self.plot).pack(side=tk.LEFT, padx=5)
+        plot_selector = ttk.Combobox(selector, textvariable=self.plot_selection, values=self.plot_types,
+                                     state='readonly', width=8)
+        plot_selector.pack(side=tk.LEFT, padx=(5, 15))
+        tk.Label(selector, text='Map of:').pack(side=tk.LEFT)
+        self.variable_selector = ttk.Combobox(selector, textvariable=self.variable_selection,
+                                              values=list(MAP_VARIABLES), state='readonly', width=20)
+        self.variable_selector.pack(side=tk.LEFT, padx=(5, 15))
+        tk.Label(selector, text='in').pack(side=tk.LEFT)
+        self.layer_selector = ttk.Combobox(selector, textvariable=self.layer_selection, state='readonly', width=32)
+        self.layer_selector.pack(side=tk.LEFT, padx=5)
+        self.update_layer_list()
+        tk.Button(selector, text='Redraw', command=self.plot).pack(side=tk.LEFT, padx=15)
+        for combobox in (plot_selector, self.variable_selector, self.layer_selector):
+            combobox.bind('<<ComboboxSelected>>', lambda event: self.plot())
+
         self.canvas = FigureCanvasTkAgg(self.fig, master=frame)
-        self.canvas.get_tk_widget().pack()
-        self.canvas.draw()
         NavigationToolbar2Tk(self.canvas, frame).update()
+        # (the plot fills the rest of the window, and grows with it)
+        self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=1)
+        self.plot()
 
     def plot(self):
         kind = self.plot_selection.get()
-        # start each plot on a clean figure (some plots use 3D axes, others 2D)
+        is_map = kind == 'map'
+        self.variable_selector.configure(state='readonly' if is_map else 'disabled')
+        self.layer_selector.configure(state='readonly' if is_map and self.variable_selection.get() != 'surface pressure'
+                                      else 'disabled')
+        # start each plot on a clean figure
         plt.figure(self.fig.number)
         self.fig.clf()
         if kind == 'zonal':
             self.atmosphere.fetch_temps()
             zonal_visualisation(self.fig, self.atmosphere, self.run.time)
-        elif kind == 'map':
-            plotting(self.fig, self.atmosphere, self.run.time, plot_index=self.atmosphere.n_levels // 2)
-        elif kind == 'boundaries':
-            pixel_boundaries_viz(self.atmosphere.pixels[int(self.pixel_selection.get())])
-        elif kind == 'pixels':
-            visualise_pixels(self.atmosphere, self.fig)
-        elif kind == 'advection':
-            advection_diagnostic_plotting(self.fig, self.atmosphere, int(self.pixel_selection.get()))
+        elif is_map:
+            plotting(self.fig, self.atmosphere, self.run.time, variable=self.variable_selection.get(),
+                     plot_index=self.layer_names.index(self.layer_selection.get()))
+        else:
+            self.fig.text(0.5, 0.5, 'Plotting is switched off (fastest).\nChoose "zonal" or "map" above to see the model.',
+                          ha='center', va='center', fontsize=12, color='grey')
+        if kind != 'none':
+            self.fig.tight_layout()
         self.canvas.draw_idle()
 
     def show_status(self):
@@ -258,7 +310,8 @@ class SimulationWindow(tk.Frame):
             self.plot()
             return
         self.one_step()
-        if self.run.steps % int(self.settings['output']['plot_every_steps']) == 0:
+        if self.plot_selection.get() != 'none' and \
+                self.run.steps % int(self.settings['output']['plot_every_steps']) == 0:
             self.plot()
         self.master.after(1, self.keep_running)
 
@@ -308,6 +361,7 @@ class PixelInfoWindow(tk.Frame):
     def __init__(self, master, atmosphere, pixel_var):
         super().__init__()
         self.master = tk.Toplevel(master)
+        set_icon(self.master)
         self.atmosphere = atmosphere
         self.pixel_name = pixel_var.get()
         self.master.title(f'CLAuDE: Pixel Inspection for pixel {self.pixel_name}')
@@ -320,6 +374,7 @@ class PixelInfoWindow(tk.Frame):
         canvas.draw()
         NavigationToolbar2Tk(canvas, frame).update()
         plot_voxel(self.fig, self.atmosphere, int(self.pixel_name))
+        canvas.draw()
 
 
 def gui(settings=None, settings_path='settings.toml'):
@@ -327,6 +382,7 @@ def gui(settings=None, settings_path='settings.toml'):
     if settings is None:
         settings = run_settings.load()
     root = tk.Tk()
+    set_icon(root)
     menu = tk.Menu(root)
     menu.add_command(label='Exit', command=kill_all)
     root.config(menu=menu)

@@ -24,7 +24,8 @@ DEFAULTS = {
                'plot': 'zonal', 'plot_every_steps': 12},
     'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
                 'convective_adjustment': True},
-    'planet': {'radius': 6.4e6, 'day_length': 24.0, 'gravity': 9.81, 'star_brightness': 1000.0},
+    'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
+               'gravity': 9.81, 'star_brightness': 1000.0},
 }
 
 PLOT_TYPES = ('zonal', 'map', 'none')
@@ -67,6 +68,10 @@ def check(settings, path='settings'):
         fail(f'the spin-up ({spin_up["days"]} days) must be shorter than the whole run ({settings["run"]["days"]} days)')
     if output['plot'] not in PLOT_TYPES:
         fail(f'output.plot must be one of {", ".join(PLOT_TYPES)}')
+    if not 0 <= settings['planet']['axial_tilt'] <= 90:
+        fail('planet.axial_tilt must be between 0 and 90 degrees')
+    if settings['planet']['year_length'] <= 0:
+        fail('planet.year_length must be more than 0 days')
     if settings['physics']['horizontal_advection_order'] not in (1, 2):
         fail('physics.horizontal_advection_order must be 1 or 2')
 
@@ -94,7 +99,8 @@ def apply_planet(settings):
     claude_constants.PLANETARY_RADIUS = float(planet['radius'])
     claude_constants.DAY = float(planet['day_length']) * 3600
     claude_constants.ANGULAR_SPEED = 2 * math.pi / claude_constants.DAY
-    claude_constants.YEAR = claude_constants.DAY * 365.25
+    claude_constants.YEAR = claude_constants.DAY * float(planet['year_length'])
+    claude_constants.AXIAL_TILT = float(planet['axial_tilt'])
     claude_constants.GRAVITY = float(planet['gravity'])
     claude_constants.LUMINOSITY = float(planet['star_brightness'])
 

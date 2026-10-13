@@ -3,12 +3,12 @@ by radiation, by compression and expansion of the air, and by the flow of
 heat from the ground into the air. Calculated for every pixel at once.'''
 import numpy as np
 
-from claude_constants import (GRAVITY, LUMINOSITY, SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
+from claude_constants import (AXIAL_TILT, GRAVITY, LUMINOSITY, YEAR, SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
                               STEFAN_BOLTZMANN, SURFACE_HEAT_TRANSFER_COEFF,
                               SURFACE_MIN_WIND_SPEED)
 
 
-def update_temp(atmosphere, sun_lon: float):
+def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     '''radiation, adiabatic heating/cooling, and the surface heat flux, for
     every pixel at once.
 
@@ -45,9 +45,17 @@ def update_temp(atmosphere, sun_lon: float):
     for k in range(atmosphere.n_levels)[::-1]:
         downward_radiation[:, k] = downward_radiation[:, k+1]*transmission[k] + emission[:, k]
 
-    # insolation
-    solar = LUMINOSITY * np.maximum(0, np.sin(atmosphere.pixel_colatitude)) * \
-        np.maximum(0, np.sin(atmosphere.pixel_longitude - sun_lon))
+    # insolation: sunlight arriving at the ground (before reflection) is
+    # LUMINOSITY x cos(angle of the sun from overhead), where that is positive.
+    # The sun is overhead at latitude 'declination', which moves between
+    # +AXIAL_TILT and -AXIAL_TILT over a year, giving the seasons (time 0 is
+    # the northern spring equinox, when the sun is overhead at the equator)
+    declination = np.radians(AXIAL_TILT) * np.sin(2 * np.pi * time / YEAR)
+    # (sin(longitude - sun_lon) is the cosine of the 'hour angle': 1 where it is midday)
+    cos_hour_angle = np.sin(atmosphere.pixel_longitude - sun_lon)
+    cos_sun_angle = np.cos(atmosphere.pixel_colatitude) * np.sin(declination) \
+        + np.sin(atmosphere.pixel_colatitude) * np.cos(declination) * cos_hour_angle
+    solar = LUMINOSITY * np.maximum(0, cos_sun_angle)
     fields.solar_heating[:] = solar
 
     # heating of each layer by the net LW flux into it through its lower

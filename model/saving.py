@@ -25,7 +25,7 @@ from grid import BOUNDARY_FIELDS, PIXEL_FIELDS, build_atmosphere
 FORMAT_VERSION = 1
 
 # constants saved with the state; loading warns if the model's values differ
-PLANET_CONSTANTS = ['PLANETARY_RADIUS', 'DAY', 'GRAVITY', 'LUMINOSITY', 'SPEC_GAS_CONST', 'SPEC_HC_DRY_AIR']
+PLANET_CONSTANTS = ['PLANETARY_RADIUS', 'DAY', 'YEAR', 'AXIAL_TILT', 'GRAVITY', 'LUMINOSITY', 'SPEC_GAS_CONST', 'SPEC_HC_DRY_AIR']
 
 
 def save_state(path, atmosphere, time, sun_lon):
@@ -61,6 +61,9 @@ def load_state(path):
         raise ValueError(f'{path} was saved in format version {version}; this model reads version {FORMAT_VERSION}')
 
     for name in PLANET_CONSTANTS:
+        if 'constant/' + name not in data:
+            # (saved before this constant was recorded, e.g. AXIAL_TILT)
+            continue
         saved, current = float(data['constant/' + name]), float(getattr(claude_constants, name))
         if not np.isclose(saved, current):
             print(f'WARNING: {path} was saved with {name} = {saved:g}, but the model now has {current:g}')

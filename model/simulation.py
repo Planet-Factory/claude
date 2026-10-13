@@ -32,7 +32,7 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     dynamics.update_surface_wind(atmosphere)
 
     time_start_pixel_updates = timelib.time()
-    thermodynamics.update_temp(atmosphere, sun_lon)
+    thermodynamics.update_temp(atmosphere, sun_lon, time)
     time_geopot_start = timelib.time()
     dynamics.update_geopotential(atmosphere)
     time_density_start = timelib.time()

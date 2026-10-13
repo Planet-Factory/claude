@@ -45,7 +45,7 @@ print(f"2. energy budget of radiation + sensible heat, all {len(atm.pixels)} pix
 atm = build(); f = atm.pixel_fields
 f.air_temp[:] = np.maximum(288*atm.levels**(Rd*0.0065/GRAVITY), 210.0); dynamics.update_geopotential(atm)
 _update_temp = thermodynamics.update_temp
-thermodynamics.update_temp = lambda self, sun_lon: self.pixel_fields.air_temp.__iadd__(
+thermodynamics.update_temp = lambda self, sun_lon, time=0.0: self.pixel_fields.air_temp.__iadd__(
     Rd*self.pixel_fields.air_temp*(self.pixel_fields.dlogps_dt[:, None] + self.pixel_fields.v_grad_logps)/cp*self.dt)
 try:
     with contextlib.redirect_stdout(io.StringIO()):
@@ -158,6 +158,60 @@ du, dv = dynamics.wind_advection(atm.ops, u, np.zeros_like(u))
 exact = (U**2*np.sin(atm.boundary_colatitude)*np.cos(atm.boundary_colatitude)/R)[:, None]
 error = max(np.abs(du).max(), np.abs(dv - exact).max())/np.abs(exact).max()
 print(f"11. curvature terms, solid-body rotation: largest error {error:.1e} of the size of the term  {ok(error < 1e-3)}")
+
+# 12. angular momentum: with surface friction and the sponge switched off, the
+# total angular momentum of the atmosphere (its winds plus the planet's
+# rotation) should change only through the hyperviscosity. Any other change
+# is created by the numerical method; it is reported as the uniform eastward
+# acceleration of the whole atmosphere it would cause, in m/s per day.
+# KNOWN ISSUE: the model currently creates ~0.05-0.1 m/s per day (from the
+# Coriolis term: see NEXT_STEPS.md, 1.4), so this check reports but does not
+# fail until that is fixed; then set ANGULAR_MOMENTUM_KNOWN_ISSUE = False.
+ANGULAR_MOMENTUM_KNOWN_ISSUE = True
+ANGULAR_MOMENTUM_TOLERANCE = 0.005      # m/s per day
+from claude_constants import ANGULAR_SPEED, PLANETARY_RADIUS, DAY
+atm = build(150); f = atm.pixel_fields; ops = atm.ops
+Ts = 300.0 - 40.0*np.cos(atm.pixel_colatitude)**2          # strong equator-to-pole contrast
+f.air_temp[:] = np.maximum(Ts[:, None]*atm.levels**(Rd*0.0065/GRAVITY), 200.0); f.ground_temp[:] = Ts
+dynamics.update_geopotential(atm)
+arm = PLANETARY_RADIUS*np.sin(atm.pixel_colatitude)
+east = np.stack([-np.sin(atm.pixel_longitude), np.cos(atm.pixel_longitude), np.zeros_like(arm)], 1)
+def east_at_pixels(du, dv):
+    wind = du[:, :, None]*ops.boundary_east[:, None, :] + dv[:, :, None]*ops.boundary_south[:, None, :]
+    wind = (ops.boundary_to_pixel @ wind.reshape(len(du), -1)).reshape(len(arm), atm.n_levels, 3)
+    return (wind*east[:, None, :]).sum(2)
+def masses():
+    return np.exp(f.surface_pressure)[:, None]*atm.layer_thickness[None, :]*atm.pixel_area[:, None]/GRAVITY
+def angular_momentum():
+    return np.sum((east_at_pixels(atm.boundary_fields.wind_u, atm.boundary_fields.wind_v) + ANGULAR_SPEED*arm[:, None])
+                  * arm[:, None]*masses())
+smoothing = [0.0]
+step = ops.hyperviscosity_step
+def measured_step(dt, values):
+    result = step(dt, values)
+    change = (result - values).reshape(len(values), atm.n_levels, 3)
+    du, dv = (change*ops.boundary_east[:, None, :]).sum(2), (change*ops.boundary_south[:, None, :]).sum(2)
+    smoothing[0] += np.sum(east_at_pixels(du, dv)*arm[:, None]*masses())
+    return result
+ops.hyperviscosity_step = measured_step
+friction, sponge = dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE
+dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30
+try:
+    before = angular_momentum(); s = (0.0, 0.0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        while s[1] < 2*DAY:
+            s = simulation.run(s[0], s[1], atm, None)[:2]
+    created = angular_momentum() - before - smoothing[0]
+finally:
+    dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE = friction, sponge
+    ops.hyperviscosity_step = step
+acceleration = created/(np.sum(masses())*np.mean(arm))/(s[1]/DAY)
+passed = abs(acceleration) < ANGULAR_MOMENTUM_TOLERANCE
+if ANGULAR_MOMENTUM_KNOWN_ISSUE and not passed:
+    print(f"12. angular momentum created by the numerics: {acceleration:+.3f} m/s per day (tolerance {ANGULAR_MOMENTUM_TOLERANCE})"
+          f"  KNOWN ISSUE (not counted as a failure; see NEXT_STEPS.md, 1.4)")
+else:
+    print(f"12. angular momentum created by the numerics: {acceleration:+.4f} m/s per day  {ok(passed)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

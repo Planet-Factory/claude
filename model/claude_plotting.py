@@ -5,7 +5,7 @@ import numpy as np
 from scipy import sparse
 from scipy.spatial import ConvexHull, SphericalVoronoi, geometric_slerp
 
-from claude_constants import DAY, GRAVITY, PLANETARY_RADIUS
+from claude_constants import DAY, GRAVITY, PLANETARY_RADIUS, SPEC_GAS_CONST
 from common_functions import polar_to_cartesian
 import dynamics
 from grid import Atmosphere, Boundary, Pixel
@@ -41,20 +41,62 @@ def triangle_interpolation(points, targets):
                              shape=(len(targets), len(points)))
 
 
-def plotting(fig, atmosphere, time, plot_index):
-    '''a map of one layer (plot_index): the height of the layer
-    (geopotential / g) as filled contours, and the wind as arrows. Use
-    this within the simulation run() loop. The middle layer (sigma ~0.5,
-    ~5 km up) is the usual choice, like a weather map at 500 hPa: winds blow
-    along the contours, anticlockwise round lows in the northern hemisphere.'''
+# the variables plotting() can show: name -> (label for the colour bar, colour map)
+MAP_VARIABLES = {
+    'temperature': ('Temperature (K)', 'viridis'),
+    'geopotential height': ('Height of layer (m)', 'viridis'),
+    'vertical wind': ('Vertical wind (cm/s, upward positive)', 'RdBu_r'),
+    'surface pressure': ('Surface pressure (hPa)', 'viridis'),
+}
+
+
+# size of the map's wind arrows, relative to matplotlib's automatic size
+ARROW_SIZE = 0.8
+
+
+def map_values(atmosphere, variable, layer):
+    '''the values of a map variable (see MAP_VARIABLES) at every pixel, in layer'''
+    fields = atmosphere.pixel_fields
+    if variable == 'temperature':
+        return fields.air_temp[:, layer]
+    if variable == 'geopotential height':
+        return fields.geopotential[:, layer] / GRAVITY
+    if variable == 'vertical wind':
+        # the model's own vertical motion, sigma_dot (on the layer interfaces,
+        # averaged to the middle of the layer), as an upward speed:
+        # w = -R T sigma_dot / (g sigma)
+        sigma_dot = 0.5 * (fields.sigma_dot[:, layer] + fields.sigma_dot[:, layer + 1])
+        return -100 * SPEC_GAS_CONST * fields.air_temp[:, layer] * sigma_dot / (GRAVITY * atmosphere.levels[layer])
+    if variable == 'surface pressure':
+        return np.exp(fields.surface_pressure) / 100
+    raise ValueError('unknown map variable: ' + variable)
+
+
+def layer_description(atmosphere, layer):
+    '''e.g. 'layer 10 (sigma 0.47, ~5.5 km)', counting from 1 at the ground'''
+    height = np.mean(atmosphere.pixel_fields.geopotential[:, layer]) / GRAVITY / 1000
+    return f'layer {layer + 1} (sigma {atmosphere.levels[layer]:.2f}, ~{height:.1f} km)'
+
+
+def plotting(fig, atmosphere, time, plot_index, variable='geopotential height'):
+    '''a map of one variable (see MAP_VARIABLES) in one layer (plot_index,
+    from 0 at the ground) as filled contours, with the wind in that layer
+    as arrows (surface pressure: with the wind in the lowest layer). Use this
+    within the simulation run() loop. The middle layer (sigma ~0.5, ~5 km up)
+    with geopotential height is the usual weather map, like one at 500 hPa:
+    winds blow along the contours, anticlockwise round lows in the northern
+    hemisphere.'''
     plt.figure(fig.number)
     fig.clf()
+    if variable == 'surface pressure':
+        plot_index = 0
 
     # a regular latitude-longitude grid, every 2 degrees, for the contours,
-    # and every 10 degrees for the wind arrows
+    # and every 8 degrees for the wind arrows (close enough to show the
+    # circulation round individual weather systems on a full-window plot)
     longitudes = np.radians(np.arange(-180, 181, 2.0))
     latitudes = np.radians(np.arange(-90, 91, 2.0))
-    arrow_lon, arrow_lat = np.meshgrid(np.radians(np.arange(-180, 180, 10.0)), np.radians(np.arange(-80, 81, 10.0)))
+    arrow_lon, arrow_lat = np.meshgrid(np.radians(np.arange(-180, 180, 8.0)), np.radians(np.arange(-80, 81, 8.0)))
     # (the interpolation onto these grids is worked out once per atmosphere)
     if getattr(atmosphere, 'map_interpolation', None) is None:
         lon_grid, lat_grid = np.meshgrid(longitudes, latitudes)
@@ -64,11 +106,17 @@ def plotting(fig, atmosphere, time, plot_index):
                                    unit_vectors_on(arrow_lon, arrow_lat).reshape(-1, 3)))
     to_map, to_arrows = atmosphere.map_interpolation
 
-    height = atmosphere.pixel_fields.geopotential[:, plot_index] / GRAVITY
-    plt.contourf(np.degrees(longitudes), np.degrees(latitudes),
-                 (to_map @ height).reshape(len(latitudes), len(longitudes)), levels=20)
+    label, colours = MAP_VARIABLES[variable]
+    values = (to_map @ map_values(atmosphere, variable, plot_index)).reshape(len(latitudes), len(longitudes))
+    if colours == 'RdBu_r':
+        # centred on zero, so rising (red) and sinking (blue) air stand out
+        largest = max(np.abs(values).max(), 1e-6)
+        levels = np.linspace(-largest, largest, 21)
+    else:
+        levels = 20
+    plt.contourf(np.degrees(longitudes), np.degrees(latitudes), values, levels=levels, cmap=colours)
     colour_bar = plt.colorbar()
-    colour_bar.set_label('Height of layer (m)', rotation=270, labelpad=15)
+    colour_bar.set_label(label, rotation=270, labelpad=15)
 
     # winds, interpolated as 3D vectors, then turned into east and north components
     ops = atmosphere.ops
@@ -77,13 +125,19 @@ def plotting(fig, atmosphere, time, plot_index):
     wind = (to_arrows @ wind).reshape(arrow_lon.shape + (3,))
     east = np.stack([-np.sin(arrow_lon), np.cos(arrow_lon), np.zeros_like(arrow_lon)], axis=-1)
     north = np.stack([-np.sin(arrow_lat)*np.cos(arrow_lon), -np.sin(arrow_lat)*np.sin(arrow_lon), np.cos(arrow_lat)], axis=-1)
-    plt.quiver(np.degrees(arrow_lon), np.degrees(arrow_lat), (wind*east).sum(-1), (wind*north).sum(-1))
+    arrows = plt.quiver(np.degrees(arrow_lon), np.degrees(arrow_lat), (wind*east).sum(-1), (wind*north).sum(-1))
+    # arrows 20% smaller (length and width) than matplotlib's automatic size,
+    # which looked crowded at this spacing
+    arrows._init()
+    arrows.scale /= ARROW_SIZE
+    arrows.width *= ARROW_SIZE
 
     plt.xlim(-180, 180)
     plt.ylim(-90, 90)
     plt.xlabel('Longitude (degrees)')
     plt.ylabel('Latitude (degrees)')
-    plt.title(f'Layer at sigma = {atmosphere.levels[plot_index]:.2f}.  TIME: {time / DAY:.2f} days')
+    where = 'winds in the lowest layer' if variable == 'surface pressure' else layer_description(atmosphere, plot_index)
+    plt.title(f'{variable.capitalize()}, {where}.  TIME: {time / DAY:.2f} days')
     plt.pause(0.01)
 
 
@@ -393,6 +447,11 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     sigma_span = max(atmosphere.levels) - min(atmosphere.levels)
     lat_per_day = np.degrees(overturning['v_north'] / PLANETARY_RADIUS) * DAY / 180
     sigma_per_day = overturning['sigma_dot'] * DAY / sigma_span
+    # (no arrows poleward of 80 degrees: there the vertical motion is
+    # calculated by dividing by cos(latitude), which magnifies any error)
+    polar = np.abs(overturning['latitude']) > 80
+    lat_per_day[polar] = 0.0
+    sigma_per_day[polar] = 0.0
     longest = np.hypot(lat_per_day, sigma_per_day).max()
     if longest > 0:
         stride = max(1, atmosphere.n_levels // 20)     # at most ~20 rows of arrows
