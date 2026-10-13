@@ -34,9 +34,9 @@ rng = np.random.default_rng(0)
 f.air_temp[:] = 288*np.maximum(L, .2)**0.19 + rng.normal(0, 3, f.air_temp.shape)
 f.ground_temp[:] = 300 + rng.normal(0, 10, len(atm.pixels)); f.surface_wind_speed[:] = rng.uniform(0, 10, len(atm.pixels))
 T0, Tg0 = f.air_temp.copy(), f.ground_temp.copy(); ps = np.exp(f.surface_pressure)
-tr = np.exp(-(atm.optical_depth[:-1]-atm.optical_depth[1:]))
+tr = np.exp(-(atm.optical_depth[:, :-1]-atm.optical_depth[:, 1:]))
 up = SB*Tg0**4
-for k in range(atm.n_levels): up = up*tr[k] + SB*T0[:, k]**4*(1-tr[k])
+for k in range(atm.n_levels): up = up*tr[:, k] + SB*T0[:, k]**4*(1-tr[:, k])
 thermodynamics.update_temp(atm, sun_lon=0.7)
 air_gain = (cp*ps[:, None]/GRAVITY*th*(f.air_temp - T0)).sum(1)/atm.dt
 ground_gain = (f.ground_temp - Tg0)*f.ground_heat_capacity/atm.dt

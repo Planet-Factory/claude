@@ -25,7 +25,8 @@ from grid import BOUNDARY_FIELDS, PIXEL_FIELDS, build_atmosphere
 FORMAT_VERSION = 1
 
 # constants saved with the state; loading warns if the model's values differ
-PLANET_CONSTANTS = ['PLANETARY_RADIUS', 'DAY', 'YEAR', 'AXIAL_TILT', 'GRAVITY', 'LUMINOSITY', 'SPEC_GAS_CONST', 'SPEC_HC_DRY_AIR']
+PLANET_CONSTANTS = ['PLANETARY_RADIUS', 'DAY', 'YEAR', 'AXIAL_TILT', 'GRAVITY', 'LUMINOSITY', 'SPEC_GAS_CONST', 'SPEC_HC_DRY_AIR',
+                    'ALBEDO', 'OPTICAL_DEPTH_EQUATOR', 'OPTICAL_DEPTH_POLE']
 
 
 def save_state(path, atmosphere, time, sun_lon):

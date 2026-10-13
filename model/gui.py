@@ -60,7 +60,10 @@ PLANET_FORM = [
     ('year_length', 'Length of year (days)', "in this planet's days. Earth: 365.25"),
     ('axial_tilt', 'Axial tilt (degrees)', 'gives the seasons; 0: none. Earth: 23.5'),
     ('gravity', 'Gravity (m/s2)', 'Earth: 9.81'),
-    ('star_brightness', 'Sunlight (W/m2)', 'arriving where the sun is overhead, before reflection. Earth: 1000'),
+    ('star_brightness', 'Sunlight (W/m2)', 'arriving where the sun is overhead, before reflection. Earth: 1361'),
+    ('albedo', 'Albedo (0-1)', 'fraction of sunlight reflected back to space. Earth: 0.3'),
+    ('greenhouse_equator', 'Greenhouse effect at the equator', 'how opaque the air is to heat radiation. Earth: 6'),
+    ('greenhouse_poles', 'Greenhouse effect at the poles', 'Earth: 1.5'),
 ]
 
 

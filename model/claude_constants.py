@@ -15,7 +15,20 @@ ANGULAR_SPEED = 2*np.pi/DAY			# angular speed of planet (inverse seconds)
 
 ###
 
-LUMINOSITY = 1000.0                 # incoming short wave radiation (watts per square metre)
+# sunlight arriving at the planet, where the sun is overhead (W/m^2): Earth's
+# 'solar constant'. With ALBEDO 0.3 the planet absorbs 238 W/m^2 on average,
+# as Earth does (CERES satellite measurements)
+LUMINOSITY = 1361.0
+ALBEDO = 0.3                        # fraction of sunlight reflected (each pixel starts with this)
+
+# the planet's greenhouse effect: the longwave optical depth of the whole
+# atmosphere, at the equator and at the poles (in between it varies as
+# sin^2(latitude), as in Frierson, Held and Zurita-Gotor (2006), where it
+# stands for water vapour, which is concentrated in the warm tropics). Their
+# values, 6 and 1.5, give an Earth-like climate: a global-mean surface air
+# temperature of 288 K, ~300 K at the equator and ~250 K at the poles
+OPTICAL_DEPTH_EQUATOR = 6.0
+OPTICAL_DEPTH_POLE = 1.5
 
 # fraction of the longwave optical depth that varies linearly with sigma
 # (the rest varies as sigma^4), as in Frierson, Held and Zurita-Gotor (2006).

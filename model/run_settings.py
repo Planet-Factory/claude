@@ -18,15 +18,16 @@ import tomllib
 import claude_constants
 
 DEFAULTS = {
-    'grid': {'points': 150, 'levels': 20, 'timestep': 'auto'},
+    'grid': {'points': 1200, 'levels': 20, 'timestep': 'auto'},
     'run': {'days': 120.0, 'start_from': ''},
-    'spin_up': {'days': 0.0, 'points': 150, 'levels': 20, 'seed_noise': 0.1},
+    'spin_up': {'days': 90.0, 'points': 300, 'levels': 20, 'seed_noise': 0.1},
     'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
                'plot': 'zonal', 'plot_every_seconds': 2.0},
     'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
                 'convective_adjustment': True, 'momentum_scheme': 'trisk', 'sponge': 'waves'},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
-               'gravity': 9.81, 'star_brightness': 1000.0},
+               'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3,
+               'greenhouse_equator': 6.0, 'greenhouse_poles': 1.5},
 }
 
 PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
@@ -84,6 +85,10 @@ def check(settings, path='settings'):
             fail(f'planet.{name} must be more than 0')
     if planet['star_brightness'] < 0:
         fail('planet.star_brightness cannot be negative')
+    if not 0 <= planet['albedo'] <= 1:
+        fail('planet.albedo must be between 0 and 1')
+    if planet['greenhouse_equator'] < 0 or planet['greenhouse_poles'] < 0:
+        fail('planet.greenhouse_equator and greenhouse_poles cannot be negative')
     if not 0 <= settings['planet']['axial_tilt'] <= 90:
         fail('planet.axial_tilt must be between 0 and 90 degrees')
     if settings['planet']['year_length'] <= 0:
@@ -124,6 +129,9 @@ def apply_planet(settings):
     claude_constants.AXIAL_TILT = float(planet['axial_tilt'])
     claude_constants.GRAVITY = float(planet['gravity'])
     claude_constants.LUMINOSITY = float(planet['star_brightness'])
+    claude_constants.ALBEDO = float(planet['albedo'])
+    claude_constants.OPTICAL_DEPTH_EQUATOR = float(planet['greenhouse_equator'])
+    claude_constants.OPTICAL_DEPTH_POLE = float(planet['greenhouse_poles'])
 
 
 def apply_physics(settings):

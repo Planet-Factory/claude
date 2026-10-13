@@ -226,13 +226,9 @@ class Atmosphere:
         self.interfaces, self.levels, self.layer_thickness, self.alpha = vertical_grid(n_levels)
         self.log_ratio = np.log(self.interfaces[:-2] / self.interfaces[1:-1])
 
-        # longwave optical depth on the interfaces, with no latitudinal dependence
-        # NB see thermodynamics.update_temp() for paper reference for the form
-        # of this; basically the linear term fl is to improve representation
-        # of the stratosphere, which may become unnecessary with the addition
-        # of SW heating above a certain level
-        fl = OPTICAL_DEPTH_LINEAR_FRACTION
-        self.optical_depth = 4.0 * (fl * self.interfaces + (1-fl) * self.interfaces**4)
+        # longwave optical depth on the interfaces of each pixel: set by
+        # set_radiation(), once the pixels are known
+        self.optical_depth = None
 
         # list of boundaries between pixels (contain velocity data) (ms^-1)
         self.boundaries: list[Boundary] = []
@@ -446,6 +442,24 @@ def smooth_points(points_list, passes, neighbour_passes=40):
     return list(zip(longitude, colatitude))
 
 
+def set_radiation(atmosphere):
+    '''the planet's albedo (for every pixel) and the longwave optical depth
+    on the interfaces of every pixel (shape: pixels x interfaces), from the
+    planet's constants. The optical depth from the top of the atmosphere
+    down to sigma is tau0 (fl sigma + (1 - fl) sigma^4), with tau0 varying
+    from OPTICAL_DEPTH_EQUATOR to OPTICAL_DEPTH_POLE as sin^2(latitude)
+    (Frierson, Held and Zurita-Gotor 2006). The sigma^4 part puts most of
+    the absorption low down, where water vapour would be; the small linear
+    part fl (OPTICAL_DEPTH_LINEAR_FRACTION) gives the stratosphere enough to
+    reach equilibrium in months rather than decades.'''
+    atmosphere.pixel_fields.albedo[:] = constants.ALBEDO
+    sin2 = np.cos(atmosphere.pixel_colatitude)**2
+    tau0 = constants.OPTICAL_DEPTH_EQUATOR + (constants.OPTICAL_DEPTH_POLE - constants.OPTICAL_DEPTH_EQUATOR)*sin2
+    fl = constants.OPTICAL_DEPTH_LINEAR_FRACTION
+    sigma = atmosphere.interfaces[None, :]
+    atmosphere.optical_depth = tau0[:, None] * (fl*sigma + (1 - fl)*sigma**4)
+
+
 def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
                      n_levels: int = 20, extra_points=None, dt=None, smoothing=None) -> Atmosphere:
     # gradient_method: how horizontal gradients are calculated, one of
@@ -603,6 +617,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # the grid is now complete: gather every pixel's and boundary's variables
     # into shared arrays, so the physics can be calculated for all at once
     atmosphere.link_fields()
+    set_radiation(atmosphere)
     update_geopotential(atmosphere)
     update_density(atmosphere)         # (the column mass depends on the planet's gravity)
 

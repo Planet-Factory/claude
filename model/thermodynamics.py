@@ -28,7 +28,7 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     # each layer transmits a fraction exp(-optical thickness) of the
     # radiation passing through it, and emits the rest of what a black
     # body at the layer's temperature would emit
-    transmission = np.exp(-(atmosphere.optical_depth[:-1] - atmosphere.optical_depth[1:]))
+    transmission = np.exp(-(atmosphere.optical_depth[:, :-1] - atmosphere.optical_depth[:, 1:]))
     emission = STEFAN_BOLTZMANN * air_temp**4 * (1 - transmission)
 
     # calculate LW upward radiation on the interfaces, starting with
@@ -37,7 +37,7 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     upward_radiation = np.zeros((len(atmosphere.pixels), atmosphere.n_levels + 1))
     upward_radiation[:, 0] = STEFAN_BOLTZMANN*(fields.ground_temp**4)
     for k in range(atmosphere.n_levels):
-        upward_radiation[:, k+1] = upward_radiation[:, k]*transmission[k] + emission[:, k]
+        upward_radiation[:, k+1] = upward_radiation[:, k]*transmission[:, k] + emission[:, k]
 
     # calculate LW downward radiation, starting with thermal radiation
     # from top layer, then add contributions from successive layers,
@@ -46,7 +46,7 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     # (incoming radiation is shortwave)
     downward_radiation = np.zeros_like(upward_radiation)
     for k in range(atmosphere.n_levels)[::-1]:
-        downward_radiation[:, k] = downward_radiation[:, k+1]*transmission[k] + emission[:, k]
+        downward_radiation[:, k] = downward_radiation[:, k+1]*transmission[:, k] + emission[:, k]
 
     # insolation: sunlight arriving at the ground (before reflection) is
     # LUMINOSITY x cos(angle of the sun from overhead), where that is positive.
@@ -98,3 +98,26 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
         downward_radiation[:, 0] - upward_radiation[:, 0]
         - fields.sensible_heat_flux
     ) / fields.ground_heat_capacity
+
+
+def energy_budget(atmosphere):
+    '''the planet's global-mean energy budget now (useful when designing a
+    planet: averaged over a year, once the climate has settled, the sunlight
+    absorbed and the heat radiated to space should balance):
+        absorbed:   sunlight absorbed, W/m^2 (after reflection)
+        outgoing:   longwave (heat) radiation leaving the top of the atmosphere, W/m^2
+        surface:    mean ground temperature, K
+        surface_air: mean temperature of the lowest layer, brought down to the ground, K
+        air:        mean temperature of the whole atmosphere (weighted by mass), K'''
+    fields = atmosphere.pixel_fields
+    area = atmosphere.pixel_area
+    transmission = np.exp(-(atmosphere.optical_depth[:, :-1] - atmosphere.optical_depth[:, 1:]))
+    outgoing = STEFAN_BOLTZMANN*fields.ground_temp**4
+    for k in range(atmosphere.n_levels):
+        outgoing = outgoing*transmission[:, k] + STEFAN_BOLTZMANN*fields.air_temp[:, k]**4*(1 - transmission[:, k])
+    mass = np.exp(fields.surface_pressure)[:, None]*atmosphere.layer_thickness[None, :]*area[:, None]
+    mean = lambda values: np.sum(values*area)/np.sum(area)
+    return {'absorbed': mean((1 - fields.albedo)*fields.solar_heating), 'outgoing': mean(outgoing),
+            'surface': mean(fields.ground_temp),
+            'surface_air': mean(fields.air_temp[:, 0]/atmosphere.levels[0]**(SPEC_GAS_CONST/SPEC_HC_DRY_AIR)),
+            'air': np.sum(fields.air_temp*mass)/np.sum(mass)}
