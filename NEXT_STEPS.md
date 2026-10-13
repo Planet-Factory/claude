@@ -4,7 +4,7 @@ The "dry dynamical core" is stable and tested. This is the part that moves air a
 
 The next steps fall into four groups:
 
-1. finishing touches to the dry core, including one important problem found in testing (1.4);
+1. finishing touches to the dry core: angular momentum (1.4), the radiation (1.5), the default resolution (1.6) and energy conservation (1.7) are done;
 2. infrastructure (done);
 3. new physics and features;
 4. speed.
@@ -26,12 +26,14 @@ Each step also lists what it depends on.
  2. Better horizontal advection              DONE
  3. Curvature terms; smoothing fix           DONE
  4. Save/load, spin-up, settings, tests      DONE
- 5. Angular momentum: fix its numerical source   (L)    most important next step (1.4);
-                                                 groundwork (implicit Coriolis, grid smoothing) DONE
+ 5. Angular momentum: TRiSK winds            DONE (1.4)
+ 5a. Calibrate the radiation                 DONE (1.5)
+ 5b. Default resolution 1200                 DONE (1.6)
+ 5c. Energy conservation                     DONE (1.7)
  6. Seasons                                  DONE
  7. Land/sea and terrain maps                (M-L) ─► mountains need 8
  8. Terrain in the dynamics                  (M)
- 9. Water vapour and rain                    (L)   ─► best after 5 and 7
+ 9. Water vapour and rain                    (L)   ─► after 7; review the old wind scheme first
 10. Clouds and separate greenhouse gases     (L)   ─► needs 9
 11. Faster timestepping                      (M-L)  independent; makes everything at high resolution cheaper
 ```
@@ -57,29 +59,55 @@ Heat was carried sideways by a simple, very robust scheme ("first-order upwind")
   - **Then fixed at the root:** grids with extra points are now smoothed (1.4), making the change in pixel size gradual; the largest self-weight falls to ~3.3, and the brief wind spikes (up to ~100 m/s) seen on abruptly refined grids are gone (peak winds ~37 m/s in 100-180 day runs).
 - **Better timestepping (RK3): decided against for now.** It would be more accurate, but harder to follow, which matters for a teaching model.
 
-### 1.4 Angular momentum: a numerical source (L) — the most important next step
-**The problem.** The model creates westerly angular momentum (the "spin" of the atmosphere around the planet's axis) that the equations say shouldn't exist. `check_model.py` check 12 measures it: with surface friction and the sponge switched off, it is **+0.10 m/s per day** of equivalent uniform eastward acceleration at 150 pixels (about +0.04 at 600; a conserving scheme would be near 0; the check's target is 0.005).
+### 1.4 Angular momentum and the 'TRiSK' winds: DONE
+**The problem was** that the model created westerly angular momentum (the "spin" of the atmosphere around the planet's axis) that the equations say shouldn't exist: ~0.1 m/s per day of equivalent uniform eastward acceleration at 150 pixels, from the Coriolis term not matching the movement of air between pixels. Together with the sponge (which then damped the whole wind), it made the surface winds easterly at almost every latitude.
 
-Consequences:
-- The **sponge** at the top of the model (which damps winds above ~12 km to zero) is what currently removes it, so the steady state has **surface easterlies at almost every latitude** (on Earth: westerlies at 35–60°) and westerlies above the equator. Removing the sponge, or making it damp only waves, lets the upper winds grow steadily at low resolution, so the sponge must stay until the source is fixed. (At 1,200 pixels a wave-only sponge already levels off, at ~30 m/s at the top, with some surface westerlies.)
-- Jet strengths and surface winds should be read with this in mind; temperatures, the overturning circulation and weather systems are less affected.
+**What was done** (October 2026):
+- **The 'TRiSK' arrangement of the winds** (Thuburn et al. 2009, Ringler et al. 2010; `trisk.py`, `dynamics.update_winds_trisk`), now the default (`momentum_scheme = "trisk"`; the old scheme stays as `"rbf"`). Only the wind across each boundary is stepped forward; the momentum equation is in vector-invariant form; the Coriolis force is built from the same flow of air as the continuity equation, with weights that make it do no work. Checked exactly on the grid: areas, curl(grad) = 0, the weights' antisymmetry (1e-15), and a balanced flow staying balanced. It is ~40% faster than the old scheme.
+- **Very short boundaries** (where four pixels almost meet; down to 1/1000 of the distance between pixel centres) are merged out of the dynamics (below 1% of that distance). The wind across them was free to drift to ~90 m/s. Merging more (up to 10%) made the pressure force create angular momentum.
+- **The hyperviscosity was rebuilt** for the new winds, and two problems were found and fixed: setting its strength from the shortest boundaries left ordinary noise far too weakly damped (it grew to 70 m/s); and on a sphere del^4 damps the solid-body rotation of the whole atmosphere, which carries all of its net angular momentum (this took out ~0.07 m/s per day at 150 pixels, ten times more than the numerical source) - fixed, as in spectral models, by shifting the Laplacian by 2/R^2.
+- **The hyperviscosity was 10x too strong for TRiSK** (0.1 days, needed by the old scheme): it damped weather systems at 1200 pixels within ~1 day. In the Held and Suarez (1994) benchmark this gave eddies 3-5x too weak and a spurious westerly wind over the equator. With 1 day (`TRISK_HYPERVISCOSITY_TIMESCALE`) the benchmark matches theirs well at 1200 pixels: eddy-driven jets of ~25 m/s near 45 degrees, surface westerlies at 35-65 degrees (up to +5 m/s), trade winds of -6 m/s, eddy momentum flux ~45 m^2/s^2, and no superrotation.
+- **The sponge now damps only the waves** by default (`sponge = "waves"`), keeping the jets' angular momentum.
 
-**What has been found** (October 2026):
-1. **Where it is.** An angular-momentum budget that counts both the forces on the wind and the angular momentum carried by air moving between pixels pairs each force with its partner, which together should cancel. Advection and its partner cancel (to −0.0003 m/s per day); the pressure force alone gives +0.005; **the Coriolis force and its partner (the planet's angular momentum carried by moving air) leave +0.06: that is the source.**
-2. **It is spatial, not timing.** Halving and quartering the timestep makes the old and the new (implicit, below) Coriolis schemes converge to the same value (~+0.11 at 150 pixels). The old scheme's smaller value at the normal timestep was its own timing error partly cancelling the source.
-3. **A quick fix doesn't work.** Making the Coriolis force act on winds rebuilt from the across-boundary components (the ones that move air) left the source about the same; using only the across-boundary wind blew up within a day (it loses the balance between wind and pressure). What is needed is a Coriolis force that matches the continuity equation's movement of mass edge by edge *and* keeps that balance.
-4. **Grid smoothing doesn't change it** (+0.096 against +0.085 at 150 pixels).
+**What remains:** the scheme still creates a little angular momentum, ~0.015 m/s per day on average at 150 pixels in a balanced climate (from -0.002 to -0.030 over 30 days, varying with the weather), from the advection of the wind by itself (TRiSK's vorticity term). The Coriolis and pressure forces are close to exact. To balance it the surface winds need be only ~0.1 m/s more easterly, so it no longer matters for the climate; check 12 measures it (over 30 days; tolerance 0.04, against the original ~0.1). Its size shrinks only slowly with resolution, because TRiSK's rebuilt along-boundary wind is only ~1-3% accurate on these grids (which are not exactly 'centroidal'), and that error converges slowly; a more accurate reconstruction (e.g. Peixoto 2016) would be the next step if it ever matters.
 
-**Done as groundwork:**
-- **Implicit Coriolis** (Crank–Nicolson): the Coriolis force now turns the wind exactly, without changing its speed, at any timestep (`dynamics.update_winds`). It barely changes the climate (jets within ~1 m/s, with the seasons off). TRiSK needs it.
-- **Grid smoothing** for grids with extra points (see `grid.smooth_points`): TRiSK is accurate on 'centroidal' grids, and refined grids were far from it. Uniform grids are already nearly centroidal (pixel centres within 6% of a cell width of their cells' centres of mass); smoothing them changed the climate by no more than different weather does (1,200 pixels) or using 152 instead of 150 pixels (150 pixels), so they are not smoothed.
+### 1.5 Calibrate the radiation: DONE
+The atmosphere was ~20 K too cold (mean 222 K) and too stable, so weather systems were weak. The cause was the forcing, not the dynamics: the sunlight (LUMINOSITY) was 1000 W/m^2 rather than Earth's 1361, and the greenhouse effect (longwave optical depth) was 4 everywhere rather than larger in the moist tropics. Both are now planet settings (`star_brightness`, `albedo`, `greenhouse_equator`, `greenhouse_poles`), so fictional planets can be set up from physical properties. With Earth's values (1361 W/m^2, albedo 0.3) and Frierson et al.'s optical depths (6 at the equator, 1.5 at the poles), the planet absorbs 238 W/m^2 as Earth does, and settles at a global-mean surface air temperature of 288 K (600 pixels, with seasons, a year's average), with the ground ~300-313 K at the equator and ~250 K at the poles. `thermodynamics.energy_budget()` reports a planet's global energy budget and temperatures.
+Remaining: the ground is ~11 K warmer than the air above it (on Earth ~1-2 K), because without water the ground cannot lose heat by evaporation (~80 W/m^2 on Earth); this should come right with 3.3. And the outgoing radiation is ~5 W/m^2 less than the sunlight absorbed in a settled climate, partly from the energy leaks in 1.7.
 
-**The fix (Stage 3): the 'TRiSK' arrangement of the winds** (Thuburn, Ringler, Skamarock and Klemp, 2009; used in the MPAS model, on the same kind of Voronoi grid as CLAuDE's):
-- each boundary stores only the wind across it, which is what the continuity equation already uses;
-- the momentum equation in 'vector-invariant' form: the wind is pushed by the gradient of (kinetic energy + geopotential), a two-pixel difference across each boundary (no stencil self-weight: this also removes the cause of the refined-grid instability), and turned by the absolute vorticity;
-- the Coriolis force rebuilt from neighbouring boundaries with weights designed so that it does no work and is consistent with the mass fluxes;
-- full wind vectors rebuilt at pixels (from the across-boundary winds) for plots, the ground-air heat exchange and regridding.
-Known risks: angular momentum is not guaranteed exactly (check 12 will measure it); the vector-invariant form can develop the slow 'Hollingsworth' instability if kinetic energy is calculated naively (there are published remedies); and the hyperviscosity would be rebuilt for the new arrangement. Success: check 12 within its tolerance, a balanced rotating atmosphere staying steady (Williamson test 2), energy conserved without friction or smoothing, the stress tests passing, and then, with a wave-only sponge at 1,200+ pixels, the Held and Suarez (1994) benchmark: surface westerlies at ~35–60°, trades in the tropics, jets of ~25–30 m/s near 45°.
+### 1.6 Resolution: 150 pixels is too coarse for a realistic circulation: DONE (default now 1200)
+At 150 pixels (~1850 km between pixels) the jets are close to the grid scale, the hyperviscosity damps them within hours, and every test gives easterly surface winds at all latitudes and an equatorial jet aloft. With the Held-Suarez heating, 600 pixels is borderline, 1200 pixels is good, and 2400 pixels is close to Held and Suarez's published climate. The default grid is now 1200 pixels (see settings.toml for the spin-up), and 150 pixels remains useful for quick tests and teaching the mechanics.
+
+### 1.7 Energy conservation: DONE
+**The problem.** With radiation, friction, the sponge and hyperviscosity all switched off, the total energy (heat of the air plus kinetic energy) should stay constant; it gained ~1.3 W/m^2 (150 pixels). And in a normal run, the ~1.5 W/m^2 of kinetic energy removed by friction, the sponge and hyperviscosity simply disappeared. An energy budget that split every step into its parts showed where: the transport of heat (+0.8-0.9 W/m^2: temperature was advected in 'advective' form), the conversion between heat and motion (+0.45-0.6: the compression heating was not calculated from the same quantities as the pressure force's work), the transport of kinetic energy (-0.06 to -0.15), and the Coriolis term (-0.06 to -0.13).
+
+**What was done** (for the 'trisk' scheme; the 'rbf' scheme is unchanged):
+1. **Heat from dissipation:** the kinetic energy removed by friction, the sponge and hyperviscosity heats the air where it is lost (`dynamics.update_winds_trisk`).
+2. **Flux-form transport of heat:** heat is carried across each boundary and between layers with exactly the continuity equation's flow of air (`advection.calculate_advection` / `calculate_vertical_advection` with `conservative=True`), so the transport conserves it exactly and a uniform temperature stays uniform. The same code will carry water vapour (3.3).
+3. **Energy-consistent compression heating:** calculated with the winds, from the same terms as the pressure force (`dynamics.conversion_heating`): the R T d(ln ps)/dn part shared between the two pixels of each boundary, the geopotential part in the form of Simmons and Burridge (1981), which matches the model's hydrostatic equation.
+4. **The Coriolis term and the vertical advection of the wind:** the small kinetic energy the Coriolis term creates (its flow of air carries the upwind pixel's surface pressure, to match the continuity equation, while the kinetic energy is weighted by the mean of the two pixels), and the kinetic energy removed by the upwind vertical advection of the wind, are both measured each step and taken from (or returned to) the heat of the air.
+
+**Results:** with radiation off (friction, sponge and hyperviscosity on), the total energy changes by ~0.01 W/m^2 (check 13; was ~1.5), the error of stepping forward in time. A uniform tracer stays exactly uniform, and the total of any tracer is conserved to rounding error (check 14). The angular momentum created by the numerics is about unchanged (~0.015 m/s per day on average, check 12).
+
+**Lessons from the attempts that failed** (each found by the long runs, not by the checks):
+- *Compression heating from the wind at the middle of the step* (whose kinetic energy changes by exactly the pressure force's work) conserved energy to rounding error, but the temperature then lagged the motion, and fast gravity waves near the model top grew without limit within days. It is calculated from the new wind (the one the continuity equation uses).
+- *The mean surface pressure of the two pixels in the continuity equation's flow of air* (which would make the Coriolis term do no work, with no correction) made the model unstable in very strong winds (~100 m/s, in a planet tilted by 90 degrees): carried without the upwind pixel's damping, the simple forward timestep amplifies it. And using the mean in the Coriolis term alone (with upwind in the continuity equation) brought back the angular momentum source of 1.4 (~0.1 m/s per day). Hence the correction in 4.
+- *The energy-conserving centred vertical advection of the wind* (Simmons and Burridge 1981) made the winds grow without limit where air crossed more than about half a layer per timestep, in very strong convection. It is upwind, with its small loss of kinetic energy returned as heat.
+
+---|---|---|
+| Transport of heat: horizontal + vertical advection + change of mass | +0.89 / +0.80 | Temperature is advected in 'advective' form (-v.grad T, and the vertical scheme similarly), which moves heat without conserving it: the heat carried into a pixel is not exactly what leaves its neighbour |
+| Conversion: work done by the pressure force + heating by compression | +0.60 / +0.45 | The compression heating in the temperature equation (kappa T omega/p) is not calculated from the same discrete quantities as the pressure force's work on the wind, so the kinetic energy gained is not exactly the heat lost |
+| Transport of kinetic energy | -0.15 / -0.06 | A small inconsistency in the vector-invariant form's kinetic energy terms |
+| Coriolis force | -0.06 / -0.13 | The Coriolis term's flow of air uses the upwind surface pressure (as the continuity equation does) while the kinetic energy is weighted by the mean, so it does a little work |
+| Time-stepping | ~0 | |
+
+And in a normal run, a fifth item, larger than any of these: **the kinetic energy removed by surface friction, the sponge and hyperviscosity (~1.5 W/m^2) simply disappears**, instead of warming the air as friction does in reality. Altogether these are ~1% of the energy flowing through the climate (perhaps ~1 K in global-mean temperature), but for a teaching model energy budgets should close.
+
+**Proposed fixes, in order:**
+1. **Heat from dissipation (S, easy, the largest item).** Return the kinetic energy removed by friction, the sponge and hyperviscosity as heat, to the layer (and pixels) where it is lost: dT = -dK / cp. Standard in climate models (e.g. Becker 2003).
+2. **Flux-form ('conservative') advection of potential temperature (M).** Carry the heat (as ps x theta) across each boundary with exactly the flow of air the continuity equation uses (and up and down with its vertical flow), with a limiter to avoid new maxima and minima. This conserves heat by construction, and keeps a uniform temperature uniform. **It is also what water vapour will need** (its total must be conserved exactly), so it is worth doing before 3.3: the same code would carry both. (An early version of a flux form blew up, but it was not consistent with the continuity equation; this one would be.)
+3. **Energy-consistent compression heating (M-L).** Calculate kappa T omega/p from the same discrete pieces as the pressure force: its horizontal part from the flow across each boundary times the same difference in ln(ps) and the same boundary temperature, shared between the two pixels; its vertical part as in Simmons and Burridge (1981), whose vertical scheme the model already uses for hydrostatic balance. Then the kinetic energy gained by the pressure force is exactly the heat lost.
+4. **Coriolis and kinetic energy consistency (S).** Weight the kinetic energy at each boundary by the same surface pressure the flow of air uses (or vice versa), so that the Coriolis term does no work at all.
 
 ---
 
@@ -144,6 +172,8 @@ The model's vertical coordinate (σ, pressure as a fraction of surface pressure)
 **Known difficulty:** over steep slopes, this kind of coordinate computes the sideways pressure force as the small difference of two large terms, which creates spurious winds. Standard remedies are to smooth the terrain to the grid's resolution, and to test with a resting atmosphere over a mountain (it should stay at rest; this would be a new check). Adding extra pixels around major mountain ranges, as the README suggests, helps here.
 
 ### 3.3 Water vapour, evaporation and rain (L)
+**Before starting:** review the old 'rbf' wind scheme (kept for comparison; `dynamics.update_winds_rbf`) and decide whether to remove it, so that moisture is only added to one scheme.
+
 This is the largest and most valuable addition, and needs several pieces:
 
 1. **Water vapour as a carried quantity.**
@@ -153,7 +183,19 @@ This is the largest and most valuable addition, and needs several pieces:
 2. **Evaporation** from the surface, using the same kind of formula as the existing ground–air heat exchange; mainly from the sea, so it pairs with 3.1.
 3. **Condensation and rain.** When air is saturated, remove the excess water as rain and release the stored latent heat into the air. This is a big energy source in the real atmosphere.
 4. **Moist convection.** The existing dry convection scheme stays for dry air. Moist air needs its own scheme, because rising moist air releases heat as it condenses. The natural choice is the "simplified Betts–Miller" scheme from the same paper the radiation is based on (Frierson et al., 2006), or the simpler "moist convective adjustment" (Manabe, 1965).
-5. **Radiation:** water vapour is the main greenhouse gas, so the radiation's absorption should depend on it.
+5. **Radiation: couple the greenhouse effect to the water vapour.** Water vapour is the main greenhouse gas. At present its effect is imitated by a fixed latitude profile of optical depth (`greenhouse_equator` 6, `greenhouse_poles` 1.5; see 1.5). This doesn't happen automatically when water vapour is added: Frierson et al.'s own moist model kept the fixed profile, which leaves out water-vapour feedback. Proposal (as in later grey-radiation work, e.g. Byrne and O'Gorman 2013):
+   - **Two parts to the optical depth of each column:**
+     - **Background:** the well-mixed gases (CO2, methane etc.), the same everywhere, set by a planet setting (e.g. `greenhouse_gases`). A dry planet (e.g. Arrakis) uses only this.
+     - **Water vapour:** proportional to the amount of vapour above each level, with an absorption coefficient calibrated so that the Earth set-up again settles at ~288 K global-mean surface air temperature (`thermodynamics.energy_budget()` and the calibration runs of 1.5 show how).
+   - **Gains:**
+     - the greenhouse effect follows the heat: e.g. in a 90° tilt world it would move to the summer pole, which the fixed profile can't do;
+     - water-vapour feedback, the largest amplifier of climate change on Earth;
+     - settings that suit fictional worlds better ("how much greenhouse gas", "how much water") than an Earth-specific latitude profile.
+   - **Risks:**
+     - a more sensitive climate: bright or hot planets can run away (a "runaway greenhouse"), which is real physics but needs a numerical safeguard (e.g. a cap on optical depth or on vapour), and a clear message when it happens;
+     - recalibration against Earth;
+     - grey radiation still has no atmospheric 'window'.
+   - **Keep the fixed latitude profile as an option,** for dry planets or anyone wanting the simpler scheme.
 
 **What it adds:** rainfall patterns, rain belts and deserts, and stronger, more realistic circulation. Hurricanes would still need pixels of about 50 km.
 

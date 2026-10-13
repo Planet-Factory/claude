@@ -19,7 +19,7 @@ The timestep limit is roughly 2.5 seconds per km of the smallest distance betwee
 
 | Pixels | Layers | Typical pixel width | Setup | Timestep (automatic) | Time per step | **Per simulated day** | 30 days | 100 days | 1 year |
 |---|---|---|---|---|---|---|---|---|---|
-| 150 (default) | 20 | 1,850 km | 1 s | 17 min | 16 ms | **1.3 s** | 39 s | 2 min | 8 min |
+| 150 | 20 | 1,850 km | 1 s | 17 min | 16 ms | **1.3 s** | 39 s | 2 min | 8 min |
 | 300 | 20 | 1,300 km | 1 s | 17 min | 38 ms | **3.3 s** | 2 min | 6 min | 20 min |
 | 600 | 20 | 930 km | 3 s | 17 min | 101 ms | **8.5 s** | 4 min | 14 min | 52 min |
 | 1,200 | 20 | 650 km | 6 s | 17 min | 136 ms | **11.5 s** | 6 min | 19 min | 70 min |
@@ -29,7 +29,9 @@ The timestep limit is roughly 2.5 seconds per km of the smallest distance betwee
 | 2,400 | 40 | 460 km | 14 s | 13 min | 595 ms | **65.9 s** | 33 min | 1.8 h | 6.7 h |
 | 4,800 | 20 | 330 km | 37 s | 9 min | 605 ms | **96.7 s** | 48 min | 2.7 h | 9.8 h |
 
-Measured with the final code of October 2026 (the second round's changes cost under 5% per step). These figures match whole runs: with live plotting and saving, the default settings (150 pixels, 120 days) took 4.6 minutes, `examples/weather_1200.toml` 28 minutes, and `examples/spin_up_2400.toml` 41 minutes.
+Measured with the final code of October 2026, with the old 'rbf' wind scheme (the second round's changes cost under 5% per step).
+
+**With the 'trisk' wind scheme** (the default since October 2026; 20 layers): 150 pixels 10 ms per step (0.9 s per simulated day), 600 pixels 52 ms (4.4 s), 1,200 pixels 117 ms (9.9 s), 2,400 pixels 306 ms (34 s), 4,800 pixels 732 ms (117 s). That is 35-50% faster than 'rbf' up to 1,200 pixels, about the same at 2,400, and ~8% slower at 4,800, where its hyperviscosity's direct (LU) solve takes most of the time (conjugate gradients, used by 'rbf' on large grids, converge too slowly for it). The default run (since October 2026: 120 days, of which 90 on a 300-pixel spin-up grid and 30 on 1,200 pixels) takes ~13 minutes without plotting. These figures match whole runs: with live plotting and saving, the then-default settings (150 pixels, 120 days) took 4.6 minutes, `examples/weather_1200.toml` 28 minutes, and `examples/spin_up_2400.toml` 41 minutes.
 
 **Rules of thumb:**
 - Doubling the pixels makes a simulated day about 3× slower.

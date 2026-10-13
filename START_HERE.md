@@ -19,7 +19,7 @@ Needs Python 3.11 or later.
 cd model
 pip install -r requirements.txt
 python check_model.py                          # physics checks, ~30 seconds: should print "all checks passed"
-python main.py                                 # quick look: 150 pixels for 120 days, ~5 minutes
+python main.py                                 # the default run: 120 days, 1200 pixels after a 90-day spin-up on 300, ~15 minutes
 python main.py examples/weather_1200.toml      # mid-latitude weather systems: ~30 minutes
 python main.py --gui                           # the same settings, shown in a window first
 ```

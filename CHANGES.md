@@ -146,7 +146,7 @@ Key design decisions:
 
 | Pixels | Original | After precomputed gradients | Now | Overall |
 |---|---|---|---|---|
-| 150 (default) | 1.6–2.3 s per step | 0.17 s | **0.014 s** | ~110–160× faster |
+| 150 (then the default) | 1.6–2.3 s per step | 0.17 s | **0.014 s** | ~110–160× faster |
 | 1,200 | (impractical) | ~0.67 s | **0.13 s** | — |
 | 2,400 | (impractical) | ~1.2 s | **0.29 s** | — |
 
@@ -178,7 +178,13 @@ Changes made after this folder was first shared, in the same three groups. `NEXT
 - **Seasons:** the planet's axial tilt (23.5° by default) and year length are now settings; the sun moves between the tropics over the year.
 - **Implicit Coriolis:** the Coriolis force now turns the wind exactly, without changing its speed, at any timestep (Crank–Nicolson).
 - **Grid smoothing** for grids with extra points: pixel centres are moved to their cells' centres of mass and the change in pixel size made gradual (the largest stencil self-weight on refined grids falls 3–6×). Uniform grids are not smoothed (tests showed no meaningful difference).
-- **Found, not yet fixed:** a numerical source of angular momentum, which (together with the damping layer at the top that balances it) makes the surface winds easterly almost everywhere. This is now the most important next step (`NEXT_STEPS.md`, 1.4).
+- **New wind scheme ('TRiSK', now the default; `trisk.py`):** only the wind across each boundary is stepped forward, with the Coriolis force built from the same flow of air as the continuity equation, so it does no work and turns the air consistently with how it moves. This fixed the numerical source of angular momentum (from ~0.1 to ~0.005-0.03 m/s per day at 150 pixels, now too small to matter). The old scheme remains as an option.
+- **Hyperviscosity for the new scheme:** leaves the solid-body rotation of the atmosphere (and so its angular momentum) alone, and is 10x weaker than the old scheme needed. With it, the Held and Suarez (1994) benchmark is matched at 1200 pixels: eddy-driven jets near 45 degrees, surface westerlies at 35-65 degrees and trade winds.
+- **The sponge** at the top now damps only waves by default, keeping the jets' angular momentum.
+- **Radiation calibrated:** sunlight, albedo and the greenhouse effect are now planet settings; with Earth's values (1361 W/m^2, 0.3, and optical depths 6 at the equator and 1.5 at the poles) the global-mean surface air temperature is 288 K, as on Earth (it was ~20 K too cold). `thermodynamics.energy_budget()` reports a planet's energy budget.
+- **Default resolution 1200 pixels** (150 was too coarse for a realistic circulation), with a 90-day spin-up on 300 pixels.
+- **Energy conservation** (with the new wind scheme): heat is carried in flux form with exactly the continuity equation's flow of air, the compression heating is calculated from the same terms as the pressure force's work, and the kinetic energy removed by friction and smoothing heats the air. Total energy is now conserved to ~0.01 W/m^2 (it lost ~1.5 W/m^2 before), and the same transport will carry water vapour.
+- **Found while testing:** the model's own radiation gives a cold (~222 K mean), very stable atmosphere with weak weather systems; this is the next step (`NEXT_STEPS.md`, 1.5). And 150 pixels is too coarse for a realistic circulation (1.6).
 
 ### Structure
 - **Settings files** (`settings.toml`, `examples/`): everything about a run in one commented file, read by `main.py` and shown in the GUI. Planets can be changed there (radius, day length, gravity, sunlight).
@@ -188,10 +194,10 @@ Changes made after this folder was first shared, in the same three groups. `NEXT
 - **The GUI** was rebuilt around the settings (in two tabs, Run and Planet), no longer freezes while running, and has a 'Back to settings' button to set up another run, on any planet, without restarting. While running, the plot is redrawn at most every 2 seconds of real time (`output.plot_every_seconds`; drawing it is slow, so redrawing every so many steps would slow small grids by up to half), with its layout worked out once rather than at every redraw. A 'globe' plot shows any of the map variables on a globe that can be turned by clicking and dragging (`globe_plot.py`).
 - **Planet constants are read when used** (`constants.GRAVITY` etc.), so a planet can be changed part-way through a session.
 - **Each grid has its own timestep** (`atmosphere.dt`), chosen automatically, and gravity is a named constant.
-- **Automatic checks** on GitHub for every push and pull request: `check_model.py` (12 checks, including one measuring the known angular-momentum problem) and `regression_test.py` (results unchanged).
+- **Automatic checks** on GitHub for every push and pull request: `check_model.py` (12 checks, including the angular momentum created by the numerics, and either momentum scheme) and `regression_test.py` (results unchanged).
 - Removed: `run_zonal.py` (replaced by settings files), and the old JSON save/load, which no longer worked.
 
 ### Speed
-- Unchanged per step (the new advection and curvature terms add a few percent).
+- The new wind scheme is ~40% faster per step than the old one (11 against 18 ms at 150 pixels).
 - **Spin-up** roughly halves the time to a settled high-resolution climate (e.g. 2,400 pixels: 64 instead of 100 minutes for 120 days, with the same climate at the end).
 - The automatic timestep means high-resolution runs no longer need hand-tuning, or blow up because the timestep was left too long.
