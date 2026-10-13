@@ -7,10 +7,13 @@ import io, contextlib, sys
 import numpy as np
 import math
 import os, tempfile
-import grid, simulation, thermodynamics, dynamics, convection, advection, saving, regrid, run_settings
+import grid, simulation, thermodynamics, dynamics, convection, advection, saving, regrid, run_settings, trisk
 from claude_constants import GRAVITY, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB
 kappa = Rd/cp
 failures = []
+# (the scheme to check: the default, or e.g. MOMENTUM_SCHEME=rbf python check_model.py)
+dynamics.MOMENTUM_SCHEME = os.environ.get("MOMENTUM_SCHEME", dynamics.MOMENTUM_SCHEME)
+print(f"checking the {dynamics.MOMENTUM_SCHEME} momentum scheme")
 def ok(passed):
     if not passed:
         failures.append(1)
@@ -148,70 +151,122 @@ print(f"9. change resolution: same grid changes T by {change:.1e} K; 150x20 -> 3
 # 10. settings.toml (as shipped) holds the same values as the defaults in run_settings.py
 print(f"10. settings.toml matches run_settings.DEFAULTS  {ok(run_settings.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'settings.toml')) == run_settings.DEFAULTS)}")
 
-# 11. curvature terms: air in solid-body rotation, u = U sin(colatitude), feels
-# no east-west acceleration, and a north-south one of exactly
-# U^2 sin(colatitude) cos(colatitude) / R (from the change in the direction of
-# 'east' as it moves round a circle of latitude)
-atm = build(600); U = 30.0; R = 6.4E6
-u = U*np.sin(atm.boundary_colatitude)[:, None]*np.ones(atm.n_levels)
-du, dv = dynamics.wind_advection(atm.ops, u, np.zeros_like(u))
-exact = (U**2*np.sin(atm.boundary_colatitude)*np.cos(atm.boundary_colatitude)/R)[:, None]
-error = max(np.abs(du).max(), np.abs(dv - exact).max())/np.abs(exact).max()
-print(f"11. curvature terms, solid-body rotation: largest error {error:.1e} of the size of the term  {ok(error < 1e-3)}")
+# 11. advection of the wind by itself. For the 'rbf' scheme (dynamics.MOMENTUM_SCHEME):
+# air in solid-body rotation, u = U sin(colatitude), feels no east-west
+# acceleration, and a north-south one of exactly U^2 sin(colatitude)
+# cos(colatitude) / R (the 'curvature' term, from the change in the direction
+# of 'east' as it moves round a circle of latitude). For the 'trisk' scheme,
+# which has no separate curvature terms: solid-body rotation with the
+# pressure in balance with it (Williamson et al. 1992, test 2) is steady, so
+# its winds and vorticity should hardly change (exactly, apart from the
+# numerical error: the wind by ~0.5% of the Coriolis force at 600 pixels)
+from claude_constants import ANGULAR_SPEED, PLANETARY_RADIUS, DAY
+U, R = 30.0, PLANETARY_RADIUS
+if dynamics.MOMENTUM_SCHEME == 'rbf':
+    atm = build(600)
+    u = U*np.sin(atm.boundary_colatitude)[:, None]*np.ones(atm.n_levels)
+    du, dv = dynamics.wind_advection(atm.ops, u, np.zeros_like(u))
+    exact = (U**2*np.sin(atm.boundary_colatitude)*np.cos(atm.boundary_colatitude)/R)[:, None]
+    error = max(np.abs(du).max(), np.abs(dv - exact).max())/np.abs(exact).max()
+    print(f"11. curvature terms, solid-body rotation: largest error {error:.1e} of the size of the term  {ok(error < 1e-3)}")
+else:
+    atm = build(600, 2); f = atm.pixel_fields; tk = atm.ops.trisk
+    f.air_temp[:] = 250.0
+    f.surface_pressure[:] = np.log(1e5) - R/(Rd*250.0)*(ANGULAR_SPEED*U + U**2/(2*R))*np.cos(atm.pixel_colatitude)**2
+    dynamics.update_geopotential(atm)
+    atm.boundary_fields.wind_u[:] = U*np.sin(atm.boundary_colatitude)[:, None]
+    before = trisk.across(tk, atm.boundary_fields.wind_u, atm.boundary_fields.wind_v)
+    friction, sponge, smoothing_step = dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE, trisk.hyperviscosity_step
+    dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30
+    trisk.hyperviscosity_step = lambda ops, dt, values: values
+    try:
+        dynamics.update_winds(atm)
+    finally:
+        dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE, trisk.hyperviscosity_step = friction, sponge, smoothing_step
+    change = (trisk.across(tk, atm.boundary_fields.wind_u, atm.boundary_fields.wind_v) - before)/atm.dt
+    wind_error = np.sqrt(np.mean(change[tk.active]**2))/(2*ANGULAR_SPEED*U)
+    vorticity_error = np.sqrt(np.mean((tk.curl @ change)**2))/(ANGULAR_SPEED*U/R)
+    print(f"11. balanced solid-body rotation: wind tendency {wind_error:.4f} of the Coriolis force, "
+          f"vorticity tendency {vorticity_error:.3f} of Omega U / R (rms)  {ok(wind_error < 0.01 and vorticity_error < 0.05)}")
 
 # 12. angular momentum: with surface friction and the sponge switched off, the
 # total angular momentum of the atmosphere (its winds plus the planet's
 # rotation) should change only through the hyperviscosity. Any other change
 # is created by the numerical method; it is reported as the uniform eastward
 # acceleration of the whole atmosphere it would cause, in m/s per day.
-# KNOWN ISSUE: the model currently creates ~0.05-0.1 m/s per day (from the
-# Coriolis term: see NEXT_STEPS.md, 1.4), so this check reports but does not
-# fail until that is fixed; then set ANGULAR_MOMENTUM_KNOWN_ISSUE = False.
-ANGULAR_MOMENTUM_KNOWN_ISSUE = True
-ANGULAR_MOMENTUM_TOLERANCE = 0.005      # m/s per day
-from claude_constants import ANGULAR_SPEED, PLANETARY_RADIUS, DAY
-atm = build(150); f = atm.pixel_fields; ops = atm.ops
-Ts = 300.0 - 40.0*np.cos(atm.pixel_colatitude)**2          # strong equator-to-pole contrast
-f.air_temp[:] = np.maximum(Ts[:, None]*atm.levels**(Rd*0.0065/GRAVITY), 200.0); f.ground_temp[:] = Ts
-dynamics.update_geopotential(atm)
+# 'trisk' (measured from the winds across the boundaries, which is what it
+# steps forward): over 10 days from a balanced climate (check_balanced_150.npz:
+# 2000 days at 150 pixels, no seasons). It creates ~0.005-0.03 m/s per day
+# (varying with the weather), from the advection of the wind by itself. That
+# is small: surface friction acts on ~15% of the atmosphere's mass at up to
+# 1/day, so the surface winds need only be ~0.2 m/s more easterly on average
+# to balance 0.03 m/s per day (see NEXT_STEPS.md, 1.4).
+# 'rbf' (measured from the wind at the pixels): over 2 days from rest with a
+# strong equator-to-pole temperature contrast. KNOWN ISSUE: it creates ~0.1
+# m/s per day, mostly from its Coriolis term, so for it this check reports
+# but does not fail.
+ANGULAR_MOMENTUM_KNOWN_ISSUE = dynamics.MOMENTUM_SCHEME == 'rbf'
+ANGULAR_MOMENTUM_TOLERANCE = 0.03 if dynamics.MOMENTUM_SCHEME == 'trisk' else 0.005      # m/s per day
+ANGULAR_MOMENTUM_DAYS = 10 if dynamics.MOMENTUM_SCHEME == 'trisk' else 2
+if dynamics.MOMENTUM_SCHEME == 'trisk':
+    with contextlib.redirect_stdout(io.StringIO()):
+        atm, start_time, start_sun = saving.load_state(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                    'check_balanced_150.npz'))
+    f = atm.pixel_fields; ops = atm.ops; tk = ops.trisk
+else:
+    atm = build(150); f = atm.pixel_fields; ops = atm.ops; tk = ops.trisk; start_time, start_sun = 0.0, 0.0
+    Ts = 300.0 - 40.0*np.cos(atm.pixel_colatitude)**2          # strong equator-to-pole contrast
+    f.air_temp[:] = np.maximum(Ts[:, None]*atm.levels**(Rd*0.0065/GRAVITY), 200.0); f.ground_temp[:] = Ts
+    dynamics.update_geopotential(atm)
 arm = PLANETARY_RADIUS*np.sin(atm.pixel_colatitude)
+arm_boundary = PLANETARY_RADIUS*np.sin(atm.boundary_colatitude)
 east = np.stack([-np.sin(atm.pixel_longitude), np.cos(atm.pixel_longitude), np.zeros_like(arm)], 1)
-def east_at_pixels(du, dv):
-    wind = du[:, :, None]*ops.boundary_east[:, None, :] + dv[:, :, None]*ops.boundary_south[:, None, :]
-    wind = (ops.boundary_to_pixel @ wind.reshape(len(du), -1)).reshape(len(arm), atm.n_levels, 3)
-    return (wind*east[:, None, :]).sum(2)
+first, second = atm.boundary_pixels[:, 0], atm.boundary_pixels[:, 1]
 def masses():
     return np.exp(f.surface_pressure)[:, None]*atm.layer_thickness[None, :]*atm.pixel_area[:, None]/GRAVITY
+def relative_angular_momentum(wind_u, wind_v):
+    if dynamics.MOMENTUM_SCHEME == 'trisk':
+        # each boundary's wind across it, times the air in the area l d that goes with it
+        pressure = 0.5*(np.exp(f.surface_pressure)[first] + np.exp(f.surface_pressure)[second])
+        mass = pressure[:, None]*atm.layer_thickness[None, :]*(tk.l*tk.d)[:, None]/GRAVITY
+        return np.sum(mass*trisk.across(tk, wind_u, wind_v)*(tk.normal_east*arm_boundary)[:, None])
+    wind = wind_u[:, :, None]*ops.boundary_east[:, None, :] + wind_v[:, :, None]*ops.boundary_south[:, None, :]
+    wind = (ops.boundary_to_pixel @ wind.reshape(len(wind_u), -1)).reshape(len(arm), atm.n_levels, 3)
+    return np.sum((wind*east[:, None, :]).sum(2)*arm[:, None]*masses())
 def angular_momentum():
-    return np.sum((east_at_pixels(atm.boundary_fields.wind_u, atm.boundary_fields.wind_v) + ANGULAR_SPEED*arm[:, None])
-                  * arm[:, None]*masses())
+    return relative_angular_momentum(atm.boundary_fields.wind_u, atm.boundary_fields.wind_v) \
+        + np.sum(ANGULAR_SPEED*arm[:, None]**2*masses())
 smoothing = [0.0]
-step = ops.hyperviscosity_step
-def measured_step(dt, values):
-    result = step(dt, values)
+rbf_step, trisk_step = ops.hyperviscosity_step, trisk.hyperviscosity_step
+def measured_rbf_step(dt, values):
+    result = rbf_step(dt, values)
     change = (result - values).reshape(len(values), atm.n_levels, 3)
-    du, dv = (change*ops.boundary_east[:, None, :]).sum(2), (change*ops.boundary_south[:, None, :]).sum(2)
-    smoothing[0] += np.sum(east_at_pixels(du, dv)*arm[:, None]*masses())
+    smoothing[0] += relative_angular_momentum((change*ops.boundary_east[:, None, :]).sum(2),
+                                              (change*ops.boundary_south[:, None, :]).sum(2))
     return result
-ops.hyperviscosity_step = measured_step
+def measured_trisk_step(operators, dt, values):
+    result = trisk_step(operators, dt, values)
+    smoothing[0] += relative_angular_momentum(*trisk.full_wind(operators, result - values))
+    return result
+ops.hyperviscosity_step, trisk.hyperviscosity_step = measured_rbf_step, measured_trisk_step
 friction, sponge = dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE
 dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30
 try:
-    before = angular_momentum(); s = (0.0, 0.0)
+    before = angular_momentum(); s = (start_sun, start_time)
     with contextlib.redirect_stdout(io.StringIO()):
-        while s[1] < 2*DAY:
+        while s[1] < start_time + ANGULAR_MOMENTUM_DAYS*DAY:
             s = simulation.run(s[0], s[1], atm, None)[:2]
     created = angular_momentum() - before - smoothing[0]
 finally:
     dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE = friction, sponge
-    ops.hyperviscosity_step = step
-acceleration = created/(np.sum(masses())*np.mean(arm))/(s[1]/DAY)
+    ops.hyperviscosity_step, trisk.hyperviscosity_step = rbf_step, trisk_step
+acceleration = created/(np.sum(masses())*np.mean(arm))/((s[1] - start_time)/DAY)
 passed = abs(acceleration) < ANGULAR_MOMENTUM_TOLERANCE
 if ANGULAR_MOMENTUM_KNOWN_ISSUE and not passed:
-    print(f"12. angular momentum created by the numerics: {acceleration:+.3f} m/s per day (tolerance {ANGULAR_MOMENTUM_TOLERANCE})"
-          f"  KNOWN ISSUE (not counted as a failure; see NEXT_STEPS.md, 1.4)")
+    print(f"12. angular momentum created by the numerics ({dynamics.MOMENTUM_SCHEME}): {acceleration:+.3f} m/s per day "
+          f"(tolerance {ANGULAR_MOMENTUM_TOLERANCE})  KNOWN ISSUE (not counted as a failure; see NEXT_STEPS.md, 1.4)")
 else:
-    print(f"12. angular momentum created by the numerics: {acceleration:+.4f} m/s per day  {ok(passed)}")
+    print(f"12. angular momentum created by the numerics ({dynamics.MOMENTUM_SCHEME}): {acceleration:+.4f} m/s per day  {ok(passed)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

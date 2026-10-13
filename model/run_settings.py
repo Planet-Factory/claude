@@ -24,12 +24,14 @@ DEFAULTS = {
     'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
                'plot': 'zonal', 'plot_every_seconds': 2.0},
     'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
-                'convective_adjustment': True},
+                'convective_adjustment': True, 'momentum_scheme': 'trisk', 'sponge': 'waves'},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1000.0},
 }
 
 PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
+MOMENTUM_SCHEMES = ('trisk', 'rbf')
+SPONGE_TYPES = ('all', 'waves')
 
 # settings that are no longer used: skipped (with no error) in older files
 RETIRED = {('output', 'plot_every_steps')}    # now plot_every_seconds
@@ -88,6 +90,10 @@ def check(settings, path='settings'):
         fail('planet.year_length must be more than 0 days')
     if settings['physics']['horizontal_advection_order'] not in (1, 2):
         fail('physics.horizontal_advection_order must be 1 or 2')
+    if settings['physics']['momentum_scheme'] not in MOMENTUM_SCHEMES:
+        fail(f'physics.momentum_scheme must be one of {", ".join(MOMENTUM_SCHEMES)}')
+    if settings['physics']['sponge'] not in SPONGE_TYPES:
+        fail(f'physics.sponge must be one of {", ".join(SPONGE_TYPES)}')
 
 
 def save(settings, path):
@@ -121,9 +127,13 @@ def apply_planet(settings):
 
 
 def apply_physics(settings):
-    '''set the physics switches in simulation.py (these can be changed at any time)'''
+    '''set the physics switches in simulation.py and dynamics.py (these can
+    be changed at any time)'''
+    import dynamics
     import simulation
     physics = settings['physics']
     simulation.ADVECT_TEMPERATURE = bool(physics['advect_temperature'])
     simulation.HORIZONTAL_ADVECTION_ORDER = int(physics['horizontal_advection_order'])
     simulation.CONVECTIVE_ADJUSTMENT = bool(physics['convective_adjustment'])
+    dynamics.MOMENTUM_SCHEME = physics['momentum_scheme']
+    dynamics.SPONGE_WAVES_ONLY = physics['sponge'] == 'waves'

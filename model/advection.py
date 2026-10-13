@@ -6,6 +6,14 @@ import numpy as np
 
 from claude_constants import SPEC_GAS_CONST, SPEC_HC_DRY_AIR
 
+def boundary_pressure(atmosphere, pressure, outflow):
+    '''the surface pressure carried by the flow of air across each boundary:
+    that of the pixel the air comes from, for air flowing out of the first
+    pixel at rate outflow (rows: boundaries). Used by the continuity equation
+    and, so that the two match, by the TRiSK Coriolis term (dynamics.py)'''
+    first, second = atmosphere.boundary_pixels[:, 0], atmosphere.boundary_pixels[:, 1]
+    return np.where(outflow < 0, pressure[second][:, None], pressure[first][:, None])
+
 
 def vertical_advection(field, sigma_dot, interfaces):
     '''tendency -sigma_dot * d(field)/dsigma on the Lorenz grid.
@@ -95,6 +103,11 @@ def calculate_advection(atmosphere, attr_name, advect=True, order=2):
     # treatment is needed near the poles)
     outflow = atmosphere.boundary_fields.wind_u*atmosphere.boundary_direction[:, 0:1] + \
         atmosphere.boundary_fields.wind_v*atmosphere.boundary_direction[:, 1:2]
+    # (with the TRiSK scheme, no air crosses the very short boundaries it
+    # leaves out: see trisk.build_trisk)
+    closed = getattr(atmosphere, 'closed_boundaries', None)
+    if closed is not None:
+        outflow[closed] = 0.0
     towards_second = outflow > 0
     towards_first = outflow < 0
 
@@ -122,7 +135,7 @@ def calculate_advection(atmosphere, attr_name, advect=True, order=2):
 
     # mass flux carries the surface pressure of the upwind pixel; the
     # same value is used on both sides, so mass is conserved
-    upwind_pressure = np.where(towards_first, pressure[second][:, None], pressure[first][:, None])
+    upwind_pressure = boundary_pressure(atmosphere, pressure, outflow)
     fields.mass_div[:] = 0.0
     np.add.at(fields.mass_div, first, outflow*upwind_pressure)
     np.add.at(fields.mass_div, second, -outflow*upwind_pressure)

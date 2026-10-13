@@ -405,4 +405,8 @@ def build_operators(atmosphere, method='rbffd', min_stencil=25, poly_degree=3):
 
     ops.hyperviscosity_operator = hyperviscosity(atmosphere, ops)
 
+    # the operators for the TRiSK arrangement of the winds (see trisk.py)
+    from trisk import build_trisk
+    ops.trisk = build_trisk(atmosphere, ops.boundary_spacing, ops.boundary_east, ops.boundary_south)
+
     return ops

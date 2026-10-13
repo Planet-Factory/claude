@@ -3,13 +3,58 @@ continuity equation (vertical velocity and surface pressure), and the
 horizontal winds. Calculated for every pixel / boundary at once.'''
 import numpy as np
 
-from advection import vertical_advection
+from advection import boundary_pressure, vertical_advection
 from claude_constants import (SPEC_GAS_CONST,
                               FRICTION_TIMESCALE,
                               FRICTION_TOP,
                               SPONGE_TIMESCALE,
                               SPONGE_BOTTOM)
 import claude_constants as constants
+import trisk
+
+# how the momentum equation is calculated:
+#   'trisk': only the wind across each boundary is stepped forward, with the
+#            momentum equation in 'vector-invariant' form (see
+#            update_winds_trisk); the force and the movement of air match
+#            boundary by boundary
+#   'rbf':   the full wind vector at each boundary, with gradients from
+#            RBF-FD stencils (see update_winds_rbf)
+MOMENTUM_SCHEME = 'trisk'
+# number of passes used to solve for the Coriolis term's average of the
+# wind before and after the step (see update_winds_trisk)
+CORIOLIS_ITERATIONS = 3
+# the sponge near the lid damps either the whole wind (False), or only its
+# departures from the zonal mean, i.e. the waves (True). Damping the whole
+# wind also slows the jets, taking angular momentum out of the atmosphere,
+# which the surface winds must then put back: so the surface winds are
+# easterly almost everywhere. Damping only the waves keeps the angular
+# momentum, as Held and Suarez (1994) intended (they have no sponge at all).
+SPONGE_WAVES_ONLY = True
+
+
+def damping_rates(levels):
+    '''the damping rates (1/s) of the wind in each layer:
+    - surface friction (Held and Suarez, 1994): 1/FRICTION_TIMESCALE at the
+      ground, falling linearly to zero at sigma = FRICTION_TOP;
+    - a sponge layer near the lid: 1/SPONGE_TIMESCALE at sigma = 0, falling
+      linearly to zero at sigma = SPONGE_BOTTOM.
+    Both are applied implicitly, u_new = u / (1 + k dt), which is stable for any k'''
+    friction = np.maximum(0.0, (levels - FRICTION_TOP)/(1 - FRICTION_TOP)) / FRICTION_TIMESCALE
+    sponge = np.maximum(0.0, (SPONGE_BOTTOM - levels)/SPONGE_BOTTOM) / SPONGE_TIMESCALE
+    return friction, sponge
+
+
+def zonal_mean_at_boundaries(atmosphere, values):
+    '''the mean of values (one row per boundary) over each band of latitude
+    (zonal_bin_count bands), at every boundary in the band'''
+    if getattr(atmosphere, 'boundary_band', None) is None:
+        n_bins = zonal_bin_count(len(atmosphere.boundaries))
+        atmosphere.boundary_band = np.minimum((atmosphere.boundary_colatitude/np.pi*n_bins).astype(int), n_bins - 1)
+    band = atmosphere.boundary_band
+    totals = np.zeros((band.max() + 1,) + values.shape[1:])
+    np.add.at(totals, band, values)
+    counts = np.bincount(band)
+    return (totals/np.maximum(counts, 1).reshape((-1,) + (1,)*(values.ndim - 1)))[band]
 
 
 def update_geopotential(atmosphere):
@@ -143,6 +188,111 @@ def update_surface_pressure(atmosphere):
 
 
 def update_winds(atmosphere):
+    '''step the horizontal winds forward one timestep, with the scheme
+    chosen by MOMENTUM_SCHEME'''
+    if MOMENTUM_SCHEME == 'trisk':
+        update_winds_trisk(atmosphere)
+    elif MOMENTUM_SCHEME == 'rbf':
+        atmosphere.closed_boundaries = None
+        update_winds_rbf(atmosphere)
+    else:
+        raise ValueError(f'unknown momentum scheme: {MOMENTUM_SCHEME}')
+
+
+def update_winds_trisk(atmosphere):
+    '''update the wind across every boundary, u, in every layer at once,
+    with the momentum equation in 'vector-invariant' form (Satoh (2014)
+    eq. 3.3.54, with v.grad v = zeta k x v + grad(v^2/2)):
+
+        du/dt = (zeta + f) u_perp - d(K + Phi)/dn - R T d(ln ps)/dn
+                - sigma_dot du/dsigma - k u
+
+    where u_perp is the wind along the boundary, zeta the relative
+    vorticity, K = v^2/2 the kinetic energy, and d/dn the gradient across
+    the boundary. The first term is the Coriolis force together with the
+    'advection' of the wind by itself turning it (the vorticity); the
+    kinetic energy gradient is the rest of that advection. Written this way,
+    there are no curvature terms: they are part of zeta and K.
+
+    This is the 'TRiSK' scheme (see trisk.py): every term is a difference
+    between two neighbouring pixels or corners, and (zeta + f) u_perp is
+    built from the same flow of air across the boundaries as the
+    continuity equation uses, so that the Coriolis force does no work and
+    turns the air consistently with how it moves.
+
+    wind_u and wind_v hold the full wind at each boundary: the wind across
+    it, which this steps forward, and the wind along it, rebuilt from the
+    winds across the neighbouring boundaries.'''
+    ops = atmosphere.ops
+    tk = ops.trisk
+    dt = atmosphere.dt
+    fields = atmosphere.pixel_fields
+    first, second = atmosphere.boundary_pixels[:, 0], atmosphere.boundary_pixels[:, 1]
+    # no air crosses the very short boundaries removed from the TRiSK
+    # operators (see trisk.build_trisk), in the continuity equation too
+    atmosphere.closed_boundaries = ~tk.active
+
+    # the wind across each boundary (from the first pixel to the second)
+    u = trisk.across(tk, atmosphere.boundary_fields.wind_u, atmosphere.boundary_fields.wind_v)
+    pressure = np.exp(fields.surface_pressure)
+
+    # kinetic energy at the pixels, and the pressure gradient force
+    kinetic_energy = tk.kinetic_energy @ u**2
+    air_temp_boundary = 0.5*(fields.air_temp[first] + fields.air_temp[second])
+    tendency = (- tk.gradient @ (kinetic_energy + fields.geopotential)
+                - SPEC_GAS_CONST*air_temp_boundary*(tk.gradient @ fields.surface_pressure)[:, None])
+
+    # vertical advection, with sigma_dot (from the previous timestep) at the boundaries
+    sigma_dot = 0.5*(fields.sigma_dot[first] + fields.sigma_dot[second])
+    tendency += vertical_advection(u, sigma_dot, atmosphere.interfaces)
+
+    # the absolute vorticity per unit mass at the corners, q = (zeta + f) / ps,
+    # and at the boundaries (mean of the two corners)
+    vorticity = tk.curl @ u
+    q = (vorticity + tk.vertex_f[:, None]) / (tk.cell_to_vertex @ pressure)[:, None]
+    q_boundary = tk.vertex_to_edge @ q
+
+    def coriolis(wind, direction):
+        '''(zeta + f) u_perp: the flow of air across the neighbouring
+        boundaries, F = ps u (with ps from the pixel the air comes from, as in
+        the continuity equation), turned to lie along each boundary by the
+        TRiSK weights, times q. Averaging q this way (half q at the boundary,
+        half q at each neighbour) is what makes it do no work.'''
+        pressure_boundary = boundary_pressure(atmosphere, pressure, direction)
+        flow = pressure_boundary*wind
+        return 0.5*(q_boundary*(tk.perp @ flow) + tk.perp @ (q_boundary*flow))
+
+    # The Coriolis term only turns the wind, so (as in update_winds_rbf) it is
+    # applied with the average of the wind before and after the step
+    # (Crank-Nicolson), which neither speeds up nor slows down the wind:
+    #     u_new = u + dt (tendency + coriolis((u + u_new)/2))
+    # Here coriolis mixes neighbouring boundaries, so instead of solving for
+    # u_new directly, it is found by repeated substitution, starting from
+    # u_new = u. Each pass shrinks the error ~10-fold (by about f dt / 2).
+    u_new = u
+    for _ in range(CORIOLIS_ITERATIONS):
+        u_new = u + dt*(tendency + coriolis(0.5*(u + u_new), u_new))
+
+    # surface friction and the sponge (see damping_rates)
+    friction, sponge = damping_rates(atmosphere.levels)
+    u_new /= 1 + friction*dt
+    if SPONGE_WAVES_ONLY:
+        east, south = trisk.full_wind(tk, u_new)
+        mean = (zonal_mean_at_boundaries(atmosphere, east)*tk.normal_east[:, None]
+                + zonal_mean_at_boundaries(atmosphere, south)*tk.normal_south[:, None])*tk.active[:, None]
+        u_new = mean + (u_new - mean)/(1 + sponge*dt)
+    else:
+        u_new /= 1 + sponge*dt
+
+    # hyperviscosity: a del^4 diffusion of the wind, built from its
+    # divergence and vorticity (see trisk.build_hyperviscosity), applied implicitly
+    u_new = trisk.hyperviscosity_step(tk, dt, u_new)
+
+    # the full wind: across each boundary, and along it (rebuilt)
+    atmosphere.boundary_fields.wind_u[:], atmosphere.boundary_fields.wind_v[:] = trisk.full_wind(tk, u_new)
+
+
+def update_winds_rbf(atmosphere):
     '''update horizontal winds at every boundary and level at once, using
     equation 3.3.54 of Satoh (2014) with the Lagrangian
     derivative written out, and surface friction as the force F:
@@ -209,16 +359,17 @@ def update_winds(atmosphere):
     u = (a - c*b) / (1 + c**2)
     v = b + c*u
 
-    # surface friction (Held and Suarez, 1994): damping rate k is 1/FRICTION_TIMESCALE
-    # at the ground, falling linearly to zero at sigma = FRICTION_TOP.
-    # Plus a sponge layer near the lid: damping rate 1/SPONGE_TIMESCALE at
-    # sigma = 0, falling linearly to zero at sigma = SPONGE_BOTTOM.
-    # Applied implicitly, u_new = u / (1 + k dt), which is stable for any k
-    levels = atmosphere.levels
-    k = np.maximum(0.0, (levels - FRICTION_TOP)/(1 - FRICTION_TOP)) / FRICTION_TIMESCALE \
-        + np.maximum(0.0, (SPONGE_BOTTOM - levels)/SPONGE_BOTTOM) / SPONGE_TIMESCALE
-    u /= 1 + k*dt
-    v /= 1 + k*dt
+    # surface friction and the sponge (see damping_rates)
+    friction, sponge = damping_rates(atmosphere.levels)
+    u /= 1 + friction*dt
+    v /= 1 + friction*dt
+    if SPONGE_WAVES_ONLY:
+        u_mean, v_mean = zonal_mean_at_boundaries(atmosphere, u), zonal_mean_at_boundaries(atmosphere, v)
+        u = u_mean + (u - u_mean)/(1 + sponge*dt)
+        v = v_mean + (v - v_mean)/(1 + sponge*dt)
+    else:
+        u /= 1 + sponge*dt
+        v /= 1 + sponge*dt
 
     # hyperviscosity: a del^4 diffusion of the wind, damping grid-scale
     # noise (see gradient_operators.hyperviscosity). Applied implicitly,

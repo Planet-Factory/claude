@@ -49,6 +49,8 @@ FORM = [
     ('physics', 'advect_temperature', 'Winds carry heat sideways', 'bool'),
     ('physics', 'horizontal_advection_order', 'Advection scheme order (1 or 2)', [1, 2]),
     ('physics', 'convective_adjustment', 'Convective adjustment', 'bool'),
+    ('physics', 'momentum_scheme', 'Wind scheme', list(run_settings.MOMENTUM_SCHEMES)),
+    ('physics', 'sponge', 'Sponge near the lid damps', list(run_settings.SPONGE_TYPES)),
 ]
 
 # the planet's settings, in the second tab: (name, label, explanation)

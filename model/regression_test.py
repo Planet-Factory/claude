@@ -1,8 +1,11 @@
 '''Regression test: runs the model for 10 days, at 150 pixels from rest, and
 compares the result with a saved earlier result (regression_baseline.npz).
 
-    python regression_test.py           compare (exit code 1 if different)
-    python regression_test.py --update  save a new baseline
+    python regression_test.py               compare (exit code 1 if different)
+    python regression_test.py --update      save a new baseline
+    python regression_test.py --scheme rbf  the same for the other momentum
+                                            scheme (see dynamics.MOMENTUM_SCHEME),
+                                            with its own baseline
 
 check_model.py checks the physics against exact answers; this checks that
 nothing has changed the model's results at all. Any change to the physics
@@ -21,11 +24,15 @@ import sys
 
 import numpy as np
 
+import dynamics
 import grid
 import saving
 import simulation
 
-BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'regression_baseline.npz')
+HERE = os.path.dirname(os.path.abspath(__file__))
+# the baseline for each momentum scheme
+BASELINES = {'trisk': os.path.join(HERE, 'regression_baseline.npz'),
+             'rbf': os.path.join(HERE, 'regression_baseline_rbf.npz')}
 DAYS = 10
 TOLERANCE = 1e-5    # in K, m/s and ln(Pa)
 COMPARED = ['pixel/air_temp', 'pixel/ground_temp', 'pixel/surface_pressure', 'boundary/wind_u', 'boundary/wind_v']
@@ -43,7 +50,10 @@ def run():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--update', action='store_true', help='save a new baseline')
+    parser.add_argument('--scheme', choices=list(BASELINES), default='trisk', help='momentum scheme (default trisk)')
     args = parser.parse_args()
+    dynamics.MOMENTUM_SCHEME = args.scheme
+    BASELINE = BASELINES[args.scheme]
 
     atmosphere, time, sun_lon = run()
     if args.update:

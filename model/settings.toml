@@ -65,6 +65,14 @@ plot_every_seconds = 2.0
 advect_temperature = true          # winds carry heat sideways
 horizontal_advection_order = 2     # 2: accurate; 1: the simple, more diffusive scheme
 convective_adjustment = true       # mix layers that are unstable (warm air under cold)
+# how the winds are calculated: "trisk" (the wind across each boundary, with
+# the Coriolis force matched to the movement of air: see dynamics.py) or "rbf"
+# (the earlier scheme: the full wind at each boundary, with RBF-FD gradients)
+momentum_scheme = "trisk"
+# the sponge near the model's lid damps "all" of the wind, or only the
+# "waves" (departures from the average round each line of latitude), which
+# keeps the jets' angular momentum (see dynamics.SPONGE_WAVES_ONLY)
+sponge = "waves"
 
 [planet]
 # The planet. These take effect when the model starts.

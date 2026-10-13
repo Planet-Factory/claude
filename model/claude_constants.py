@@ -59,8 +59,17 @@ SPONGE_BOTTOM = 0.2					# bottom of the sponge layer (sigma)
 # apart), because the spurious growth it must outpace scales as wind speed /
 # spacing. Larger scales are damped much more slowly (time ~ wavelength^4).
 # 0.1 days at ~1850 km (150 pixels) keeps the model stable for winds up to
-# ~60 m/s (weaker values blew up within 40 days)
+# ~60 m/s (weaker values blew up within 40 days). This is for the 'rbf'
+# momentum scheme, whose stencils make grid-scale noise grow.
 HYPERVISCOSITY_TIMESCALE = 0.1*EARTH_DAY	# (seconds)
+# The same for the 'trisk' scheme, which has no such growth and needs much
+# less: with 0.1 days, weather systems at 1200 pixels were damped within ~1
+# day, and in the Held and Suarez (1994) test their eddies were 3-5x too weak,
+# with no eddy-driven jets and a spurious westerly wind over the equator. With
+# 1 day the test matches Held and Suarez: jets near 45 degrees, surface
+# westerlies at 35-65 degrees and trade winds, with the grid-scale roughness
+# of the winds only ~40% higher (3 days was also stable, but rougher)
+TRISK_HYPERVISCOSITY_TIMESCALE = 1.0*EARTH_DAY	# (seconds)
 HYPERVISCOSITY_REFERENCE_SPACING = 1.85E6	# (metres)
 
 ###
