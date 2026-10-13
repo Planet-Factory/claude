@@ -34,6 +34,15 @@ FRICTION_TOP = 0.7					# top of the frictional boundary layer (sigma)
 SURFACE_HEAT_TRANSFER_COEFF = 1E-3	# C_H, dimensionless
 SURFACE_MIN_WIND_SPEED = 1.0		# minimum (gustiness) wind speed in the formula (ms^-1)
 
+# heat capacity of the ground, per unit area: how much heat it takes to warm
+# the layer of ground that heats up and cools down each day by 1 K. 1E6 is
+# typical of land (about 0.5 m of soil), giving a daily swing in ground
+# temperature of ~10 K in the tropics. (1E5 gave swings of ~60 K and midday
+# temperatures of 350 K, which were useful for stress-testing the model.)
+# Each pixel has its own value (pixel.ground_heat_capacity), so this can be
+# overridden for e.g. sea, which would be ~2E8 for a 50 m ocean mixed layer.
+GROUND_HEAT_CAPACITY = 1E6			# (J m^-2 K^-1)
+
 # sponge layer: winds are also damped above sigma = SPONGE_BOTTOM, increasing
 # linearly to a timescale of SPONGE_TIMESCALE at the model lid. Without it,
 # spurious winds build up just below the (rigid) lid

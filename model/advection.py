@@ -46,11 +46,43 @@ def vertical_advection(field, sigma_dot, interfaces):
     return tendency
 
 
-def calculate_advection(atmosphere, attr_name, advect=True):
+def boundary_values(atmosphere, prop):
+    '''estimates of a property at each boundary, from the pixel on each side:
+    the pixel's value plus its gradient times the distance from the pixel
+    centre to the boundary (i.e. treating the property as varying linearly
+    across each pixel, rather than being constant). Each estimate is limited
+    to lie between the values in the two pixels, so that near sharp changes
+    it cannot overshoot and create new maxima or minima. Returns the
+    estimates from the first and second pixel of each boundary.'''
+    ops = atmosphere.ops
+    gradient_east = ops.pixel_to_pixel_dlon @ prop
+    gradient_south = ops.pixel_to_pixel_dlat @ prop
+    first, second = atmosphere.boundary_pixels[:, 0], atmosphere.boundary_pixels[:, 1]
+    lowest = np.minimum(prop[first], prop[second])
+    highest = np.maximum(prop[first], prop[second])
+    estimates = []
+    for side, pixel in enumerate((first, second)):
+        offset = ops.boundary_offset[:, side]
+        estimate = prop[pixel] + gradient_east[pixel]*offset[:, 0:1] + gradient_south[pixel]*offset[:, 1:2]
+        estimates.append(np.clip(estimate, lowest, highest))
+    return estimates
+
+
+def calculate_advection(atmosphere, attr_name, advect=True, order=2):
     '''the flow of air through every boundary, giving each pixel's
     horizontal divergence and mass divergence in each layer, and (if
     advect) the advective tendency -v.grad(property) of a property such
-    as air_temp or tracer, stored in flux'''
+    as air_temp or tracer, stored in flux.
+
+    order sets the value of the property carried across each boundary by
+    the air, which comes from the upwind pixel (the one the air is coming
+    from):
+      1: that pixel's value (first-order upwind). Very robust, but it
+         smears features out, as if there were extra diffusion.
+      2: that pixel's value extrapolated to the boundary using its
+         gradient, and limited (see boundary_values). Carrying a smooth
+         blob once around the planet at 150 pixels (check_model.py, check
+         7), 70% of its peak survives, against 16% with order 1.'''
     fields = atmosphere.pixel_fields
     prop = getattr(fields, attr_name)
     pressure = np.exp(fields.surface_pressure)
@@ -66,16 +98,22 @@ def calculate_advection(atmosphere, attr_name, advect=True):
     towards_second = outflow > 0
     towards_first = outflow < 0
 
-    # flux is the advective tendency -v.grad(property), upwind:
-    # only air flowing in changes the value in a pixel, by bringing the
-    # neighbour's value. (The flux form, -div(v q), is not used: it
-    # includes -q div(v), which is not a tendency of q itself and made
-    # the model blow up.)
+    # flux is the advective tendency -v.grad(q) of the property q: for each
+    # pixel, minus the sum over its boundaries of (flow out through the
+    # boundary) * (q carried across it - q in the pixel), over the pixel's
+    # area. (This is -div(v q) + q div(v), the flux form minus the part that
+    # is not a tendency of q itself. The flux form alone, -div(v q), made the
+    # model blow up.) With order 1, only air flowing in changes the value in
+    # a pixel, by bringing the neighbour's value.
     fields.flux[:] = 0.0
     if advect:
-        difference = prop[second] - prop[first]
-        np.add.at(fields.flux, first, np.where(towards_first, -outflow*difference, 0.0))
-        np.add.at(fields.flux, second, np.where(towards_second, -outflow*difference, 0.0))
+        if order == 2:
+            from_first, from_second = boundary_values(atmosphere, prop)
+        else:
+            from_first, from_second = prop[first], prop[second]
+        carried = np.where(towards_second, from_first, from_second)
+        np.add.at(fields.flux, first, -outflow*(carried - prop[first]))
+        np.add.at(fields.flux, second, outflow*(carried - prop[second]))
 
     # outflow is positive divergence
     fields.horiz_div[:] = 0.0

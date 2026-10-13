@@ -21,6 +21,9 @@ TIMING_PIXEL_DENSITY_UPDATES = 'timing_pixel_density_updates'
 # advection (of potential temperature) is always applied, as it includes the
 # cooling of rising air and warming of sinking air
 ADVECT_TEMPERATURE = True
+# horizontal advection scheme (see advection.calculate_advection): 2 is less
+# diffusive, 1 is the original first-order upwind scheme
+HORIZONTAL_ADVECTION_ORDER = 2
 # mix statically unstable layers (dry convective adjustment)
 CONVECTIVE_ADJUSTMENT = True
 
@@ -56,7 +59,8 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     dynamics.update_winds(atmosphere)
 
-    advection.calculate_advection(atmosphere, "air_temp", advect=ADVECT_TEMPERATURE)   # 'tracer'
+    advection.calculate_advection(atmosphere, "air_temp", advect=ADVECT_TEMPERATURE,
+                                  order=HORIZONTAL_ADVECTION_ORDER)   # 'tracer'
     dynamics.update_sigma_dot(atmosphere)
     advection.calculate_vertical_advection(atmosphere, "air_temp")
 

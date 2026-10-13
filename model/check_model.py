@@ -5,7 +5,8 @@
 Each line ends PASS or FAIL; the exit code is 1 if anything failed."""
 import io, contextlib, sys
 import numpy as np
-import grid, simulation, thermodynamics, dynamics, convection
+import math
+import grid, simulation, thermodynamics, dynamics, convection, advection
 from claude_constants import DT, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB
 kappa = Rd/cp
 failures = []
@@ -93,6 +94,29 @@ linked = atm.pixel_fields.air_temp[7, 3] == 111.0 and atm.pixel_fields.ground_te
 atm.pixel_fields.air_temp[7, 4] = 333.0
 linked = linked and p.air_temp[4] == 333.0
 print(f"6. pixel.air_temp / ground_temp / boundary.wind_u read and write the shared arrays  {ok(linked)}")
+
+# 7. horizontal advection: a smooth blob carried once around the equator by a
+# steady wind returns to where it started, keeps its total amount, and (with
+# the second-order scheme) much of its peak, without creating negative values
+atm = build(); f = atm.pixel_fields; P = np.array(atm.cartesian_coords)
+U = 20.0
+atm.boundary_fields.wind_u[:] = U*np.sin(atm.boundary_colatitude)[:, None]; atm.boundary_fields.wind_v[:] = 0.0
+distance = np.arccos(np.clip(P @ np.array([1.0, 0.0, 0.0]), -1, 1))
+blob = np.where(distance < 1.0, 0.5*(1 + np.cos(np.pi*distance)), 0.0)
+steps = int(round(2*math.pi*6.4E6/U/DT))
+for order in (1, 2):
+    f.tracer[:] = blob[:, None]
+    for _ in range(steps):
+        advection.calculate_advection(atm, "tracer", order=order)
+        f.tracer += DT*f.flux
+    t = f.tracer[:, 0]
+    total = np.sum(t*atm.pixel_area)/np.sum(blob*atm.pixel_area)
+    weight = np.maximum(t, 0); centre = (P*weight[:, None]).sum(0)
+    shift = abs(math.degrees(math.atan2(centre[1], centre[0])))
+    kept = t.max()/blob.max()
+    passed = abs(total - 1) < 1e-3 and shift < 10 and t.min() > -0.01*blob.max() and kept > (0.1 if order == 1 else 0.5)
+    print(f"7. advection (order {order}), blob carried once around the planet: {kept:.0%} of peak kept, "
+          f"total {total:.4f}, lowest value {t.min():+.4f}, {shift:.1f} degrees from start  {ok(passed)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

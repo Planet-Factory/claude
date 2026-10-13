@@ -12,7 +12,7 @@ from numpy._typing import NDArray
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import SphericalVoronoi, cKDTree, geometric_slerp
 
-from claude_constants import (ANGULAR_SPEED, DT, PLANETARY_RADIUS,
+from claude_constants import (ANGULAR_SPEED, DT, GROUND_HEAT_CAPACITY, PLANETARY_RADIUS,
                               OPTICAL_DEPTH_LINEAR_FRACTION)
 from common_functions import cartesian_to_polar, polar_to_cartesian
 from dynamics import update_geopotential
@@ -98,9 +98,7 @@ PIXEL_FIELDS = {
     'surface_wind_speed': ('scalar', 0.0),       # wind speed in the lowest layer (ms^-1)
     'sensible_heat_flux': ('scalar', 0.0),       # heat flux from the ground into the air (W m^-2)
     'density': ('scalar', 101300/9.81),          # mass of the air column per unit area (kg m^-2)
-    # TODO: deliberately low (realistic land ~1E6-1E7) so the large diurnal
-    # swings stress-test the dynamics; raise once the dry core is stable
-    'ground_heat_capacity': ('scalar', 1E5),     # heat capacity of the ground (J m^-2 K^-1)
+    'ground_heat_capacity': ('scalar', GROUND_HEAT_CAPACITY),   # heat capacity of the ground (J m^-2 K^-1)
     'albedo': ('scalar', 0.3),                   # how reflective the ground is (0-1)
 }
 

@@ -66,6 +66,18 @@ def local_coordinates(neighbours, target, east, south):
     return x, y
 
 
+def offsets(points, centres, east, south):
+    '''position of each point relative to its own centre (one centre per
+    point, all unit vectors) on the same flat map as local_coordinates,
+    as (x east, y south) in radians'''
+    cos_angle = np.clip(np.sum(points*centres, axis=1), -1, 1)
+    tangent = points - cos_angle[:, None]*centres
+    length = np.linalg.norm(tangent, axis=1)
+    length[length == 0] = 1.0
+    angle = np.arccos(cos_angle)
+    return angle*np.sum(tangent*east, axis=1)/length, angle*np.sum(tangent*south, axis=1)/length
+
+
 def unit_vectors(colat, lon):
     return np.stack([np.sin(colat)*np.cos(lon), np.sin(colat)*np.sin(lon),
                      np.cos(colat)], axis=1)
@@ -93,6 +105,12 @@ class Operators:
         self.boundary_south = None
         # typical distance between pixels at each boundary (metres)
         self.boundary_spacing = None
+        # position of each boundary's midpoint relative to the centre of the
+        # pixel on each side (in the same order as atmosphere.boundary_pixels),
+        # in that pixel's east and south directions: shape (boundaries, 2
+        # sides, 2) (metres). Used to estimate values at the boundaries from
+        # each pixel's value and gradient (see advection.boundary_values)
+        self.boundary_offset = None
         # hyperviscosity operator H (see hyperviscosity()), and the matrix
         # (I + DT H) of the implicit step, for the timestep last used
         self.hyperviscosity_operator = None
@@ -339,6 +357,13 @@ def build_operators(atmosphere, method='rbffd', min_stencil=25, poly_degree=3):
         weights('boundary_to_pixel', boundaries, pixels, pixel_axes, pixel_colat, pixel_lon)
 
     ops.boundary_east, ops.boundary_south = local_axes(boundary_colat, boundary_lon)
+
+    pixel_east, pixel_south = local_axes(pixel_colat, pixel_lon)
+    ops.boundary_offset = np.zeros((len(boundaries), 2, 2))
+    for side in (0, 1):
+        i = atmosphere.boundary_pixels[:, side]
+        ops.boundary_offset[:, side] = PLANETARY_RADIUS * np.stack(
+            offsets(boundaries, pixels[i], pixel_east[i], pixel_south[i]), axis=1)
 
     # local pixel spacing at each boundary: square root of the mean area of
     # the two pixels either side
