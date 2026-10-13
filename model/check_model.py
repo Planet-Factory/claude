@@ -148,5 +148,16 @@ print(f"9. change resolution: same grid changes T by {change:.1e} K; 150x20 -> 3
 # 10. settings.toml (as shipped) holds the same values as the defaults in run_settings.py
 print(f"10. settings.toml matches run_settings.DEFAULTS  {ok(run_settings.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'settings.toml')) == run_settings.DEFAULTS)}")
 
+# 11. curvature terms: air in solid-body rotation, u = U sin(colatitude), feels
+# no east-west acceleration, and a north-south one of exactly
+# U^2 sin(colatitude) cos(colatitude) / R (from the change in the direction of
+# 'east' as it moves round a circle of latitude)
+atm = build(600); U = 30.0; R = 6.4E6
+u = U*np.sin(atm.boundary_colatitude)[:, None]*np.ones(atm.n_levels)
+du, dv = dynamics.wind_advection(atm.ops, u, np.zeros_like(u))
+exact = (U**2*np.sin(atm.boundary_colatitude)*np.cos(atm.boundary_colatitude)/R)[:, None]
+error = max(np.abs(du).max(), np.abs(dv - exact).max())/np.abs(exact).max()
+print(f"11. curvature terms, solid-body rotation: largest error {error:.1e} of the size of the term  {ok(error < 1e-3)}")
+
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

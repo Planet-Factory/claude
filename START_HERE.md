@@ -20,7 +20,7 @@ cd model
 pip install -r requirements.txt
 python check_model.py                          # physics checks, ~30 seconds: should print "all checks passed"
 python main.py                                 # quick look: 150 pixels for 120 days, ~5 minutes
-python main.py examples/weather_1200.toml      # mid-latitude weather systems: ~25 minutes
+python main.py examples/weather_1200.toml      # mid-latitude weather systems: ~30 minutes
 python main.py --gui                           # the same settings, shown in a window first
 ```
 

@@ -52,6 +52,8 @@ Heat was carried sideways by a simple, very robust scheme ("first-order upwind")
 ### 1.3 Curvature terms and smoothing: DONE
 - **Curvature terms:** the wind is now advected as a 3D vector (`dynamics.wind_advection`), which includes the terms that arise because east and south point in different directions around a sphere. A steadily rotating atmosphere in balance had a leftover force of 5×10⁻⁵ m/s² at every resolution without them; with them, it shrinks from 3×10⁻⁶ at 150 pixels to 4×10⁻⁸ at 2,400, as it should.
 - **Over-damping where pixel sizes change:** the smoothing's links are now weighted by the local pixel spacing instead of 1/distance². It damped the ring where small pixels meet large ones 8–14× harder than elsewhere; now within 2×.
+  - **But that over-damping was doing a job.** Long tests found refined grids then blew up, days to months after weather systems formed in the refined region. The cause: in the transition ring, the gradient stencils are lopsided and give the point itself 10–25× more weight than anywhere on a uniform grid, which makes the momentum advection's spurious growth that much faster. The fix targets this directly: each boundary's smoothing is increased in proportion to its stencil's self-weight, where that exceeds the largest value on uniform grids (so uniform grids are exactly unchanged). Refined grids then ran 60–240 days without problems.
+  - **Remaining caveat:** with very abrupt refinement (e.g. 100 km pixels next to 1,850 km ones), brief unphysical wind spikes (up to ~100 m/s for about a day) can still appear at single boundaries in the transition ring. Two ways forward: let `extra_points` build a gradual change in spacing (and make refinement available from settings files); or the wind arrangement change in 1.4, which would also remove the self-weight problem at its root.
 - **Better timestepping (RK3): decided against for now.** It would be more accurate, but harder to follow, which matters for a teaching model.
 
 ### 1.4 Angular momentum: a numerical source (M–L) — the most important next step
@@ -95,7 +97,7 @@ A run can also carry on from a saved state at a different resolution (set `run.s
 
 ### 2.4 Automated testing: DONE
 - `.github/workflows/model_checks.yml` runs on every push and pull request (Python 3.11 and 3.13).
-- `check_model.py` now has 10 checks (~30 s), including advection, saving and loading, changing resolution, and that `settings.toml` matches the defaults.
+- `check_model.py` now has 11 checks (~30 s), including advection, the curvature terms, saving and loading, changing resolution, and that `settings.toml` matches the defaults.
 - `regression_test.py` runs 10 days and compares with a saved baseline (`regression_baseline.npz`); different Python/numpy/scipy versions differ by ~1e-8, far inside the tolerance (1e-5), while any real change to the physics fails it. After an intended change: `python regression_test.py --update`.
 
 ---

@@ -1,5 +1,6 @@
 # Mid-latitude weather systems: 1200 pixels (~650 km apart), 120 days.
-# Weather systems appear after ~40-55 days; ~25 minutes on a typical desktop.
+# Weather systems appear after ~40 days; ~30 minutes on a typical desktop.
+# (Try plot = "map" in [output] to see the weather systems themselves.)
 #     python main.py examples/weather_1200.toml
 # (Settings not given here take their defaults: see settings.toml)
 

@@ -1,6 +1,7 @@
 # A spin-up: 60 days at 150 pixels (~2 minutes) while the climate settles,
-# then 60 days at 2400 pixels (~460 km apart). From rest, 120 days at 2400
-# pixels would take about an hour; this takes about half that.
+# then 60 days at 2400 pixels (~460 km apart): about 40 minutes, against
+# over an hour for 120 days at 2400 pixels from rest. By day 100-120 the
+# climate is the same either way (tested).
 #     python main.py examples/spin_up_2400.toml
 
 [grid]

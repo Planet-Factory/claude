@@ -140,6 +140,11 @@ class Operators:
         return state
 
 
+# the largest self-weight x spacing of the wind gradient stencils on uniform
+# grids (0.71-0.76 from 30 to 4800 pixels); boundaries above it get more
+# hyperviscosity (see hyperviscosity())
+SELF_WEIGHT_REFERENCE = 0.8
+
 # number of boundaries above which the hyperviscosity step uses conjugate
 # gradients rather than a direct solve (about 1000 pixels)
 LARGE_GRID = 3000
@@ -308,7 +313,18 @@ def hyperviscosity(atmosphere, ops):
     The coefficients vary with the local spacing h so that the finest scale
     is damped at a rate proportional to 1/h: on HYPERVISCOSITY_TIMESCALE where
     pixels are HYPERVISCOSITY_REFERENCE_SPACING apart. (The spurious growth
-    hyperviscosity must outpace scales as wind speed / spacing.)'''
+    hyperviscosity must outpace scales as wind speed / spacing.)
+
+    More precisely, that spurious growth comes from the weight each wind
+    gradient stencil gives to the point itself (its 'self-weight'): the
+    momentum advection term then contains a u^2 part, which makes a spike
+    grow at a rate ~ wind speed x self-weight. On uniform grids the
+    self-weight x spacing is at most ~0.76, and the timescale above was
+    calibrated for that. Where the resolution changes, stencils are lopsided
+    and it reaches 10-20, so the coefficient there is increased in
+    proportion (by self-weight x spacing / SELF_WEIGHT_REFERENCE, where that
+    is more than 1). Without this, grids with a refined region blew up
+    days to months after weather systems formed in them.'''
 
     spacing = ops.boundary_spacing
     laplacian = graph_laplacian(np.array(atmosphere.cartesian_coords_boundaries), spacing)
@@ -320,6 +336,9 @@ def hyperviscosity(atmosphere, ops):
                         return_eigenvectors=False)[0]
     coefficient = (spacing/spacing.min())**4 * (HYPERVISCOSITY_REFERENCE_SPACING/spacing) \
         / (HYPERVISCOSITY_TIMESCALE * finest_rate)
+    self_weight = np.hypot(np.asarray(ops.boundary_to_boundary_dlon.diagonal()),
+                           np.asarray(ops.boundary_to_boundary_dlat.diagonal())) * spacing
+    coefficient *= np.maximum(1.0, self_weight / SELF_WEIGHT_REFERENCE)
     return (laplacian @ sparse.diags(coefficient) @ laplacian).tocsc()
 
 

@@ -15,21 +15,21 @@ The timestep limit is roughly 2.5 seconds per km of the smallest distance betwee
 
 ## Timings
 
-"Per simulated day" excludes plotting. Redrawing the zonal-mean plot costs 0.15–0.5 s per redraw, so redrawing every 12 timesteps adds roughly 10%.
+"Per simulated day" excludes plotting. Redrawing the plot costs about 0.1–0.4 s (the zonal-mean plot) or 0.1 s (the map, after a first draw of up to ~1 s), so redrawing every 12 timesteps adds roughly 10%.
 
-| Pixels | Layers | Typical pixel width | Setup | Timestep | Time per step | **Per simulated day** | 30 days | 100 days | 1 year |
+| Pixels | Layers | Typical pixel width | Setup | Timestep (automatic) | Time per step | **Per simulated day** | 30 days | 100 days | 1 year |
 |---|---|---|---|---|---|---|---|---|---|
-| 150 (default) | 20 | 1,850 km | 1 s | 17 min | 15 ms | **1.3 s** | 40 s | 2 min | 8 min |
-| 300 | 20 | 1,300 km | 1 s | 17 min | 36 ms | **3 s** | 1.5 min | 5 min | 19 min |
-| 600 | 20 | 930 km | 3 s | 17 min | 97 ms | **8 s** | 4 min | 14 min | 50 min |
-| 1,200 | 20 | 650 km | 6 s | 17 min | 132 ms | **11 s** | 6 min | 19 min | 1.1 h |
-| 1,200 | 40 | 650 km | 7 s | 17 min | 288 ms | **24 s** | 12 min | 41 min | 2.5 h |
-| 1,600 | 40 | 570 km | 9 s | 16 min | 406 ms | **37 s** | 18 min | 1 h | 3.7 h |
-| 2,400 | 20 | 460 km | 15 s | 13 min | 296 ms | **33 s** | 16 min | 55 min | 3.3 h |
-| 2,400 | 40 | 460 km | 15 s | 13 min | 646 ms | **72 s** | 36 min | 2 h | 7.3 h |
-| 4,800 | 20 | 330 km | 37 s | 9 min | 585 ms | **94 s** | 47 min | 2.6 h | 9.5 h |
+| 150 (default) | 20 | 1,850 km | 1 s | 17 min | 16 ms | **1.3 s** | 39 s | 2 min | 8 min |
+| 300 | 20 | 1,300 km | 1 s | 17 min | 38 ms | **3.3 s** | 2 min | 6 min | 20 min |
+| 600 | 20 | 930 km | 3 s | 17 min | 101 ms | **8.5 s** | 4 min | 14 min | 52 min |
+| 1,200 | 20 | 650 km | 6 s | 17 min | 136 ms | **11.5 s** | 6 min | 19 min | 70 min |
+| 1,200 | 40 | 650 km | 6 s | 17 min | 291 ms | **24.7 s** | 12 min | 41 min | 2.5 h |
+| 1,600 | 40 | 570 km | 9 s | 16 min | 420 ms | **37.8 s** | 19 min | 63 min | 3.8 h |
+| 2,400 | 20 | 460 km | 14 s | 13 min | 285 ms | **31.5 s** | 16 min | 52 min | 3.2 h |
+| 2,400 | 40 | 460 km | 14 s | 13 min | 595 ms | **65.9 s** | 33 min | 1.8 h | 6.7 h |
+| 4,800 | 20 | 330 km | 37 s | 9 min | 605 ms | **96.7 s** | 48 min | 2.7 h | 9.8 h |
 
-These figures match the live runs we've done. For example, 1,200 pixels with live plotting ran at about 12 s per simulated day.
+Measured with the final code of October 2026 (the second round's changes cost under 5% per step). These figures match whole runs: with live plotting and saving, the default settings (150 pixels, 120 days) took 4.6 minutes, `examples/weather_1200.toml` 28 minutes, and `examples/spin_up_2400.toml` 41 minutes.
 
 **Rules of thumb:**
 - Doubling the pixels makes a simulated day about 3× slower.
@@ -76,7 +76,7 @@ So a run of 100–120 days is a good default for looking at the lower atmosphere
 
 **Only approximately:** the systems are just barely resolved, a few pixels across, so they are smoother than real ones.
 
-**Good for:** the smallest setup that shows realistic mid-latitude dynamics. A 120-day run takes about 25 minutes with 20 layers, or about 15 with a 60-day spin-up at 150 pixels.
+**Good for:** the smallest setup that shows realistic mid-latitude dynamics. A 120-day run takes about 28 minutes with 20 layers and live plotting, or about 15 with a 60-day spin-up at 150 pixels.
 
 ### 2,400–4,800 pixels (330–460 km): better-resolved weather
 
@@ -90,9 +90,9 @@ So a run of 100–120 days is a good default for looking at the lower atmosphere
 
 ### Mixing pixel sizes
 
-`build_atmosphere(n, extra_points=[...])` adds extra pixels in one region. Tests with up to 1,500 extra points packed into a 20° cap were stable, but:
+`build_atmosphere(n, extra_points=[...])` adds extra pixels in one region. Tests with 150 to 1,500 extra points packed into a 20° or 30° cap, including over a pole and across the ±180° line, were stable for 60–240 days, but:
 - the whole run must use the timestep for the *smallest* pixels (chosen automatically);
-- the smoothing damps the wind up to about 2× harder in the ring where small and large pixels meet (it was 8–14× before this was fixed).
+- the smoothing is deliberately stronger at the few boundaries in the ring where small and large pixels meet, where the numerics are least accurate. With very abrupt refinement (e.g. 100 km next to 1,850 km pixels), brief unphysical wind spikes (up to ~100 m/s, for about a day) can still appear there. Prefer a gradual change in pixel size.
 
 Refined regions are not yet available from settings files (only from Python: `build_atmosphere(n, extra_points=...)`).
 
