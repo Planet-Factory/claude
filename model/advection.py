@@ -4,7 +4,7 @@ Also calculates the flow of air (divergence and mass divergence) through
 each pixel's boundaries, used by the continuity equation in dynamics.py.'''
 import numpy as np
 
-from claude_constants import DT, SPEC_GAS_CONST, SPEC_HC_DRY_AIR
+from claude_constants import SPEC_GAS_CONST, SPEC_HC_DRY_AIR
 
 
 def vertical_advection(field, sigma_dot, interfaces):
@@ -149,4 +149,4 @@ def calculate_vertical_advection(atmosphere, attr_name):
 
 def apply_advection(atmosphere, attr_name):
     # step the advected property forward using the tendency in flux
-    getattr(atmosphere.pixel_fields, attr_name)[:] += DT * atmosphere.pixel_fields.flux
+    getattr(atmosphere.pixel_fields, attr_name)[:] += atmosphere.dt * atmosphere.pixel_fields.flux

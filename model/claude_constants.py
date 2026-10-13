@@ -3,6 +3,7 @@ import numpy as np
 STEFAN_BOLTZMANN = 5.67E-8			# (Watts per metre**2 per Kelvin**4)
 SPEC_HC_DRY_AIR = 1E3 				# specific heat capacity of dry air (J/kg)
 SPEC_GAS_CONST = 287.0				# specific gas constant for dry air (J/kg K)
+GRAVITY = 9.81						# acceleration due to gravity (m s^-2)
 
 ###
 
@@ -62,4 +63,7 @@ HYPERVISCOSITY_REFERENCE_SPACING = 1.85E6	# (metres)
 
 ###
 
-DT = 60.0*17						# time step (seconds)
+# the longest timestep (seconds). Each grid uses this, or a shorter timestep
+# if its pixels are too close together for this to be stable (see
+# build_atmosphere and atmosphere.dt)
+DT = 60.0*17

@@ -7,7 +7,7 @@ import io, contextlib, sys
 import numpy as np
 import math
 import grid, simulation, thermodynamics, dynamics, convection, advection
-from claude_constants import DT, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB
+from claude_constants import GRAVITY, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB
 kappa = Rd/cp
 failures = []
 def ok(passed):
@@ -34,18 +34,18 @@ tr = np.exp(-(atm.optical_depth[:-1]-atm.optical_depth[1:]))
 up = SB*Tg0**4
 for k in range(atm.n_levels): up = up*tr[k] + SB*T0[:, k]**4*(1-tr[k])
 thermodynamics.update_temp(atm, sun_lon=0.7)
-air_gain = (cp*ps[:, None]/9.81*th*(f.air_temp - T0)).sum(1)/DT
-ground_gain = (f.ground_temp - Tg0)*f.ground_heat_capacity/DT
+air_gain = (cp*ps[:, None]/GRAVITY*th*(f.air_temp - T0)).sum(1)/atm.dt
+ground_gain = (f.ground_temp - Tg0)*f.ground_heat_capacity/atm.dt
 expected = (1-f.albedo)*f.solar_heating - up
 err = np.abs(air_gain + ground_gain - expected).max()/np.abs(expected).max()
 print(f"2. energy budget of radiation + sensible heat, all {len(atm.pixels)} pixels: max relative error {err:.1e}  {ok(err < 1e-9)}")
 
 # 3. a resting atmosphere (no radiation, only compression heating) stays at rest
 atm = build(); f = atm.pixel_fields
-f.air_temp[:] = np.maximum(288*atm.levels**(Rd*0.0065/9.81), 210.0); dynamics.update_geopotential(atm)
+f.air_temp[:] = np.maximum(288*atm.levels**(Rd*0.0065/GRAVITY), 210.0); dynamics.update_geopotential(atm)
 _update_temp = thermodynamics.update_temp
 thermodynamics.update_temp = lambda self, sun_lon: self.pixel_fields.air_temp.__iadd__(
-    Rd*self.pixel_fields.air_temp*(self.pixel_fields.dlogps_dt[:, None] + self.pixel_fields.v_grad_logps)/cp*DT)
+    Rd*self.pixel_fields.air_temp*(self.pixel_fields.dlogps_dt[:, None] + self.pixel_fields.v_grad_logps)/cp*self.dt)
 try:
     with contextlib.redirect_stdout(io.StringIO()):
         s = (0.0, 0.0)
@@ -103,12 +103,12 @@ U = 20.0
 atm.boundary_fields.wind_u[:] = U*np.sin(atm.boundary_colatitude)[:, None]; atm.boundary_fields.wind_v[:] = 0.0
 distance = np.arccos(np.clip(P @ np.array([1.0, 0.0, 0.0]), -1, 1))
 blob = np.where(distance < 1.0, 0.5*(1 + np.cos(np.pi*distance)), 0.0)
-steps = int(round(2*math.pi*6.4E6/U/DT))
+steps = int(round(2*math.pi*6.4E6/U/atm.dt))
 for order in (1, 2):
     f.tracer[:] = blob[:, None]
     for _ in range(steps):
         advection.calculate_advection(atm, "tracer", order=order)
-        f.tracer += DT*f.flux
+        f.tracer += atm.dt*f.flux
     t = f.tracer[:, 0]
     total = np.sum(t*atm.pixel_area)/np.sum(blob*atm.pixel_area)
     weight = np.maximum(t, 0); centre = (P*weight[:, None]).sum(0)

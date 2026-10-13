@@ -218,7 +218,7 @@ class SimulationWindow(tk.Frame):
     def step_sim_backwards(self):
         self.atmosphere = copy.deepcopy(self.prev_atmosphere_state)
         
-        prev_sun_lon, prev_time = simulation.reverse_time_and_sun_lon(get_sun_lon(), get_time())
+        prev_sun_lon, prev_time = simulation.reverse_time_and_sun_lon(get_sun_lon(), get_time(), self.atmosphere.dt)
         set_sun_lon(prev_sun_lon)
         set_time(prev_time)
         
@@ -228,7 +228,7 @@ class SimulationWindow(tk.Frame):
         
         simulation.visualise(get_time(), self.atmosphere, self.fig)
         
-        next_sun_lon, next_time = simulation.iterate_time(get_sun_lon(), get_time())
+        next_sun_lon, next_time = simulation.iterate_time(get_sun_lon(), get_time(), self.atmosphere.dt)
         set_sun_lon(next_sun_lon)
         set_time(next_time)
 

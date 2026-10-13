@@ -274,15 +274,24 @@ def global_rbf_weights(nodes, targets, colat, lon, kernel, degree, step):
     return values, d_east, d_south
 
 
-def graph_laplacian(nodes, n_neighbours=8):
+def graph_laplacian(nodes, spacing, n_neighbours=8):
     '''a simple Laplacian-like operator: each point is linked to its nearest
-    neighbours with weight 1/distance^2, made symmetric. It is less accurate
-    than an RBF-FD Laplacian, but is guaranteed to be negative semi-definite
-    (it can only smooth), on any grid'''
-    distance, nearest = cKDTree(nodes).query(nodes, n_neighbours + 1)
+    neighbours, made symmetric. It is less accurate than an RBF-FD
+    Laplacian, but is guaranteed to be negative semi-definite (it can only
+    smooth), on any grid.
+
+    The link between points i and j has weight 1/(spacing_i * spacing_j),
+    where spacing is the typical distance between points around each one,
+    rather than 1/distance^2. On a uniform grid these are much the same,
+    but where the resolution changes, the short links from a large cell to
+    its small neighbours would otherwise have very large weights, and damp
+    the winds there far more than intended (about 10x, measured on refined
+    grids; now within about 2x)'''
+    _, nearest = cKDTree(nodes).query(nodes, n_neighbours + 1)
     rows = np.repeat(np.arange(len(nodes)), n_neighbours)
-    weights = 1.0 / (distance[:, 1:].ravel() * PLANETARY_RADIUS)**2
-    links = sparse.csr_matrix((weights, (rows, nearest[:, 1:].ravel())), shape=(len(nodes),)*2)
+    columns = nearest[:, 1:].ravel()
+    weights = 1.0 / (spacing[rows] * spacing[columns])
+    links = sparse.csr_matrix((weights, (rows, columns)), shape=(len(nodes),)*2)
     links = links.maximum(links.T)
     return links - sparse.diags(np.asarray(links.sum(axis=1)).ravel())
 
@@ -299,8 +308,8 @@ def hyperviscosity(atmosphere, ops):
     pixels are HYPERVISCOSITY_REFERENCE_SPACING apart. (The spurious growth
     hyperviscosity must outpace scales as wind speed / spacing.)'''
 
-    laplacian = graph_laplacian(np.array(atmosphere.cartesian_coords_boundaries))
     spacing = ops.boundary_spacing
+    laplacian = graph_laplacian(np.array(atmosphere.cartesian_coords_boundaries), spacing)
     # damping rate of the finest scale on the grid, per unit coefficient
     finest_rate = eigsh((laplacian @ laplacian).tocsc(), k=1, which='LA',
                         return_eigenvectors=False)[0]

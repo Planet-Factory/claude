@@ -12,7 +12,7 @@ from numpy._typing import NDArray
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import SphericalVoronoi, cKDTree, geometric_slerp
 
-from claude_constants import (ANGULAR_SPEED, DT, GROUND_HEAT_CAPACITY, PLANETARY_RADIUS,
+from claude_constants import (ANGULAR_SPEED, DT, GRAVITY, GROUND_HEAT_CAPACITY, PLANETARY_RADIUS,
                               OPTICAL_DEPTH_LINEAR_FRACTION)
 from common_functions import cartesian_to_polar, polar_to_cartesian
 from dynamics import update_geopotential
@@ -97,7 +97,7 @@ PIXEL_FIELDS = {
     'solar_heating': ('scalar', 0.0),            # incoming short wave radiation at the ground (W m^-2)
     'surface_wind_speed': ('scalar', 0.0),       # wind speed in the lowest layer (ms^-1)
     'sensible_heat_flux': ('scalar', 0.0),       # heat flux from the ground into the air (W m^-2)
-    'density': ('scalar', 101300/9.81),          # mass of the air column per unit area (kg m^-2)
+    'density': ('scalar', 101300/GRAVITY),          # mass of the air column per unit area (kg m^-2)
     'ground_heat_capacity': ('scalar', GROUND_HEAT_CAPACITY),   # heat capacity of the ground (J m^-2 K^-1)
     'albedo': ('scalar', 0.3),                   # how reflective the ground is (0-1)
 }
@@ -388,7 +388,7 @@ def add_extra_points(points_list, extra_points, closeness=0.7):
 
 
 def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
-                     n_levels: int = 20, extra_points=None) -> Atmosphere:
+                     n_levels: int = 20, extra_points=None, dt=None) -> Atmosphere:
     # gradient_method: how horizontal gradients are calculated, one of
     # 'rbffd' (default), 'global_cubic' or 'global_linear' (the original
     # scheme) - see gradient_operators.py
@@ -396,6 +396,9 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # extra_points: optional list of additional pixel locations, as
     # (longitude, colatitude) in radians, added to the evenly spaced spiral
     # (e.g. to increase the resolution in one region)
+    # dt: the timestep in seconds. By default, DT (in claude_constants.py),
+    # or a whole number of minutes short enough to be stable on this grid if
+    # DT is too long (see below); stored as atmosphere.dt
 
     atmosphere = Atmosphere(n_levels)
 
@@ -545,10 +548,19 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     closest = min(math.acos(np.clip(np.dot(*[p.coords[0] for p in b.bordering_pixels]), -1, 1))
                   for b in atmosphere.boundaries) * PLANETARY_RADIUS
     atmosphere.max_timestep = 2.0 * closest / 1000
+    if dt is None:
+        dt = min(DT, 60 * max(1, math.floor(atmosphere.max_timestep / 60)))
+    atmosphere.dt = float(dt)
+
+    # how the grid was made, so that it can be made again (see saving.py)
+    atmosphere.recipe = {'n_points': n_points, 'n_levels': n_levels, 'gradient_method': gradient_method,
+                         'extra_points': [] if extra_points is None else [tuple(map(float, p)) for p in extra_points]}
 
     print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
           + str(len(atmosphere.boundaries)) + ' boundaries')
-    print(f'Closest pixel centres are {closest/1000:.0f} km apart: keep the timestep DT '
-          f'below about {atmosphere.max_timestep:.0f} s (currently {DT:.0f} s)')
+    print(f'Closest pixel centres are {closest/1000:.0f} km apart, so the timestep should be '
+          f'below about {atmosphere.max_timestep:.0f} s: using {atmosphere.dt:.0f} s')
+    if atmosphere.dt > atmosphere.max_timestep:
+        print('WARNING: this timestep is probably too long to be stable on this grid')
 
     return atmosphere

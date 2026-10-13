@@ -4,10 +4,8 @@ horizontal winds. Calculated for every pixel / boundary at once.'''
 import numpy as np
 
 from advection import vertical_advection
-from claude_constants import (DT, SPEC_GAS_CONST, FRICTION_TIMESCALE, FRICTION_TOP,
+from claude_constants import (GRAVITY, SPEC_GAS_CONST, FRICTION_TIMESCALE, FRICTION_TOP,
                               SPONGE_TIMESCALE, SPONGE_BOTTOM, PLANETARY_RADIUS)
-
-GRAVITY = 9.81      # (ms^-2)
 
 
 def update_geopotential(atmosphere):
@@ -23,7 +21,7 @@ def update_geopotential(atmosphere):
 
 
 def update_density(atmosphere):
-    atmosphere.pixel_fields.density[:] = np.exp(atmosphere.pixel_fields.surface_pressure)/9.81
+    atmosphere.pixel_fields.density[:] = np.exp(atmosphere.pixel_fields.surface_pressure)/GRAVITY
 
 
 def update_sigma_dot(atmosphere):
@@ -130,13 +128,13 @@ def update_surface_pressure(atmosphere):
     from the same fluxes through the boundaries as sigma_dot, so mass is
     conserved exactly'''
     fields = atmosphere.pixel_fields
-    surface_pressure = np.exp(fields.surface_pressure) * (1 + DT * fields.dlogps_dt)
+    surface_pressure = np.exp(fields.surface_pressure) * (1 + atmosphere.dt * fields.dlogps_dt)
     if np.any(surface_pressure <= 0):
         raise RuntimeError(
             f'Surface pressure in pixel {int(np.argmin(surface_pressure))} became negative: '
             'the simulation has become unstable. This usually means the timestep '
-            'DT is too long for the pixel spacing (fast pressure waves cross '
-            'more than about one pixel per timestep) - try a smaller DT.')
+            f'timestep ({atmosphere.dt:.0f} s) is too long for the pixel spacing (fast pressure '
+            'waves cross more than about one pixel per timestep) - try a smaller one.')
     fields.surface_pressure[:] = np.log(surface_pressure)
 
 
@@ -145,15 +143,21 @@ def update_winds(atmosphere):
     equation 3.3.54 of Satoh (2014) with the Lagrangian
     derivative written out, and surface friction as the force F:
 
-        du/dt = - u du/dx - v du/dy - sigma_dot du/dsigma
+        du/dt = - (v.grad v)_east  - sigma_dot du/dsigma
                 - f v - dPhi/dx - R T d(ln ps)/dx - k u
-        dv/dt = - u dv/dx - v dv/dy - sigma_dot dv/dsigma
+        dv/dt = - (v.grad v)_south - sigma_dot dv/dsigma
                 + f u - dPhi/dy - R T d(ln ps)/dy - k v
 
     where x is eastward and y is southward (increasing colatitude). Arrays
-    have one row per boundary (or pixel) and one column per level.'''
+    have one row per boundary (or pixel) and one column per level.
+
+    Horizontal advection of the wind, v.grad v, is calculated for the wind
+    as a 3D vector (see wind_advection), which includes the 'curvature'
+    terms that arise because east and south point in different directions
+    at different places on a sphere.'''
 
     ops = atmosphere.ops
+    dt = atmosphere.dt
 
     air_temp = atmosphere.pixel_fields.air_temp
     geopotential = atmosphere.pixel_fields.geopotential
@@ -165,10 +169,7 @@ def update_winds(atmosphere):
     sigma_dot = ops.pixel_to_boundary @ atmosphere.pixel_fields.sigma_dot
 
     # gradients needed for the momentum equation
-    du_dlon = ops.boundary_to_boundary_dlon @ u
-    du_dlat = ops.boundary_to_boundary_dlat @ u
-    dv_dlon = ops.boundary_to_boundary_dlon @ v
-    dv_dlat = ops.boundary_to_boundary_dlat @ v
+    u_advection, v_advection = wind_advection(ops, u, v)
     dgeopotential_dlon = ops.pixel_to_boundary_dlon @ geopotential
     dgeopotential_dlat = ops.pixel_to_boundary_dlat @ geopotential
     dlogps_dlon = (ops.pixel_to_boundary_dlon @ log_ps)[:, None]
@@ -177,12 +178,12 @@ def update_winds(atmosphere):
     u_vertical_advection = vertical_advection(u, sigma_dot, atmosphere.interfaces)
     v_vertical_advection = vertical_advection(v, sigma_dot, atmosphere.interfaces)
 
-    u += DT * (- u*du_dlon - v*du_dlat + u_vertical_advection
+    u += dt * (u_advection + u_vertical_advection
                - f*v
                - dgeopotential_dlon
                - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlon)
 
-    v += DT * (- u*dv_dlon - v*dv_dlat + v_vertical_advection
+    v += dt * (v_advection + v_vertical_advection
                + f*u
                - dgeopotential_dlat
                - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlat)
@@ -191,25 +192,50 @@ def update_winds(atmosphere):
     # at the ground, falling linearly to zero at sigma = FRICTION_TOP.
     # Plus a sponge layer near the lid: damping rate 1/SPONGE_TIMESCALE at
     # sigma = 0, falling linearly to zero at sigma = SPONGE_BOTTOM.
-    # Applied implicitly, u_new = u / (1 + k DT), which is stable for any k
+    # Applied implicitly, u_new = u / (1 + k dt), which is stable for any k
     levels = atmosphere.levels
     k = np.maximum(0.0, (levels - FRICTION_TOP)/(1 - FRICTION_TOP)) / FRICTION_TIMESCALE \
         + np.maximum(0.0, (SPONGE_BOTTOM - levels)/SPONGE_BOTTOM) / SPONGE_TIMESCALE
-    u /= 1 + k*DT
-    v /= 1 + k*DT
+    u /= 1 + k*dt
+    v /= 1 + k*dt
 
     # hyperviscosity: a del^4 diffusion of the wind, damping grid-scale
     # noise (see gradient_operators.hyperviscosity). Applied implicitly,
-    # wind_new = (I + DT H)^-1 wind, which is stable for any timestep, to
+    # wind_new = (I + dt H)^-1 wind, which is stable for any timestep, to
     # the wind as a 3D vector (u east + v south), whose components are
     # smooth everywhere, even across the poles
     east, south = ops.boundary_east[:, None, :], ops.boundary_south[:, None, :]
     wind = u[:, :, None]*east + v[:, :, None]*south          # (boundary, level, xyz)
     n_boundaries, n_levels = u.shape
-    wind = ops.hyperviscosity_step(DT, wind.reshape(n_boundaries, 3*n_levels)).reshape(n_boundaries, n_levels, 3)
+    wind = ops.hyperviscosity_step(dt, wind.reshape(n_boundaries, 3*n_levels)).reshape(n_boundaries, n_levels, 3)
 
     atmosphere.boundary_fields.wind_u[:] = (wind*east).sum(axis=2)
     atmosphere.boundary_fields.wind_v[:] = (wind*south).sum(axis=2)
+
+
+def wind_advection(ops, u, v):
+    '''horizontal advection of the wind, -v.grad v, as its east and south
+    components (u, v) at every boundary and level.
+
+    The east and south directions differ from place to place on a sphere,
+    so advecting u and v as if they were ordinary numbers misses part of
+    the change in the wind's direction as air moves: the 'curvature' (or
+    'metric') terms, e.g. + u v tan(latitude) / R in du/dt. Written out in
+    latitude and longitude these become infinite at the poles. Instead, the
+    wind is turned into a 3D vector (x, y, z components, which are smooth
+    everywhere), each component is advected as an ordinary number, and
+    the result is turned back into east and south components. Its part
+    pointing straight up (out of the sphere) is the centripetal
+    acceleration needed to keep air on the curved surface, which gravity
+    provides, so it is left out.'''
+    east, south = ops.boundary_east[:, None, :], ops.boundary_south[:, None, :]
+    wind = u[:, :, None]*east + v[:, :, None]*south          # (boundary, level, xyz)
+    n_boundaries, n_levels = u.shape
+    flat = wind.reshape(n_boundaries, 3*n_levels)
+    dwind_dx = (ops.boundary_to_boundary_dlon @ flat).reshape(n_boundaries, n_levels, 3)
+    dwind_dy = (ops.boundary_to_boundary_dlat @ flat).reshape(n_boundaries, n_levels, 3)
+    advection = -(u[:, :, None]*dwind_dx + v[:, :, None]*dwind_dy)
+    return (advection*east).sum(axis=2), (advection*south).sum(axis=2)
 
 
 def update_surface_wind(atmosphere):

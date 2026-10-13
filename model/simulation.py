@@ -3,7 +3,7 @@ import json
 import time as timelib
 import numpy as np
 
-from claude_constants import DAY, DT
+from claude_constants import DAY
 import thermodynamics
 import dynamics
 import advection
@@ -85,19 +85,19 @@ def run(sun_lon: float, time: float, atmosphere, fig):
         plot_voxel(fig, atmosphere, 9)
 
     ###
-    sun_lon, time = iterate_time(sun_lon, time)
+    sun_lon, time = iterate_time(sun_lon, time, atmosphere.dt)
 
     return sun_lon, time, timings
 
-def iterate_time(sun_lon, time):
-    sun_lon += DT * 2 * math.pi / DAY
-    time += DT
+def iterate_time(sun_lon, time, dt):
+    sun_lon += dt * 2 * math.pi / DAY
+    time += dt
     
     return sun_lon, time
 
-def reverse_time_and_sun_lon(sun_lon, time):
-    sun_lon -= 2* (DT * 2 * math.pi / DAY)
-    time -= 2 * DT
+def reverse_time_and_sun_lon(sun_lon, time, dt):
+    sun_lon -= 2* (dt * 2 * math.pi / DAY)
+    time -= 2 * dt
     
     return sun_lon, time 
 

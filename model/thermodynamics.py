@@ -3,7 +3,7 @@ by radiation, by compression and expansion of the air, and by the flow of
 heat from the ground into the air. Calculated for every pixel at once.'''
 import numpy as np
 
-from claude_constants import (DT, LUMINOSITY, SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
+from claude_constants import (GRAVITY, LUMINOSITY, SPEC_GAS_CONST, SPEC_HC_DRY_AIR,
                               STEFAN_BOLTZMANN, SURFACE_HEAT_TRANSFER_COEFF,
                               SURFACE_MIN_WIND_SPEED)
 
@@ -17,6 +17,7 @@ def update_temp(atmosphere, sun_lon: float):
     https://www.gfdl.noaa.gov/bibliography/related_files/dmwf0601.pdf'''
 
     fields = atmosphere.pixel_fields
+    dt = atmosphere.dt
     kappa = SPEC_GAS_CONST/SPEC_HC_DRY_AIR
     air_temp = fields.air_temp
     surface_pressure = np.exp(fields.surface_pressure)[:, None]
@@ -53,7 +54,7 @@ def update_temp(atmosphere, sun_lon: float):
     # interface minus that out through its upper interface:
     # dT/dt = (g / (cp * ps)) * (flux difference) / (sigma thickness)
     net_flux = upward_radiation - downward_radiation
-    heating = 9.81 * (net_flux[:, :-1] - net_flux[:, 1:]) / \
+    heating = GRAVITY * (net_flux[:, :-1] - net_flux[:, 1:]) / \
         (SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness)
 
     # adiabatic term is kappa*T*omega/p, with omega/p from Satoh eq. 3.3.60:
@@ -61,7 +62,7 @@ def update_temp(atmosphere, sun_lon: float):
     # sigma_dot/sigma part is included in the vertical advection of
     # potential temperature (see advection.calculate_vertical_advection)
     omega_over_p = fields.dlogps_dt[:, None] + fields.v_grad_logps
-    air_temp += (SPEC_GAS_CONST*air_temp*omega_over_p/SPEC_HC_DRY_AIR + heating) * DT
+    air_temp += (SPEC_GAS_CONST*air_temp*omega_over_p/SPEC_HC_DRY_AIR + heating) * dt
 
     # sensible heat flux from the ground into the lowest layer, from the
     # bulk formula H = density * cp * C_H * |V| * (T_ground - T_air), with
@@ -73,15 +74,15 @@ def update_temp(atmosphere, sun_lon: float):
     wind_speed = np.sqrt(fields.surface_wind_speed**2 + SURFACE_MIN_WIND_SPEED**2)
     exchange = air_density * SPEC_HC_DRY_AIR * SURFACE_HEAT_TRANSFER_COEFF * wind_speed
     # heat capacity (per unit area) of the lowest layer, as felt by surface_air_temp
-    air_heat_capacity = SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness[0] / 9.81 * exner_lowest
+    air_heat_capacity = SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness[0] / GRAVITY * exner_lowest
     # solved implicitly, so the ground and air cannot overshoot each
     # other whatever the timestep
     fields.sensible_heat_flux[:] = exchange * (fields.ground_temp - surface_air_temp) / \
-        (1 + DT * exchange * (1/fields.ground_heat_capacity + 1/air_heat_capacity))
-    air_temp[:, 0] += DT * fields.sensible_heat_flux * 9.81 / \
+        (1 + dt * exchange * (1/fields.ground_heat_capacity + 1/air_heat_capacity))
+    air_temp[:, 0] += dt * fields.sensible_heat_flux * GRAVITY / \
         (SPEC_HC_DRY_AIR * surface_pressure * atmosphere.layer_thickness[0])
 
-    fields.ground_temp += DT * (
+    fields.ground_temp += dt * (
         (1-fields.albedo)*solar +
         downward_radiation[:, 0] - upward_radiation[:, 0]
         - fields.sensible_heat_flux
