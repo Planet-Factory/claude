@@ -8,27 +8,37 @@ CLAuDE is a simple climate model of a planet's atmosphere, written in Python for
 |---|---|
 | `CHANGES.md` | What changed from the original: physics, code structure and speed |
 | `PERFORMANCE.md` | How long runs take at different settings, and what you'll see in them |
-| `NEXT_STEPS.md` | Proposed roadmap: water vapour and rain, land/sea maps, low-to-high-resolution spin-up, and more |
+| `NEXT_STEPS.md` | Roadmap: what's done, and what's next (water vapour and rain, land/sea maps, ...) |
 | `model/` | The model code; `model/README.md` explains every file and every piece of physics |
 
 ## Quick start
 
+Needs Python 3.11 or later.
+
 ```
 cd model
 pip install -r requirements.txt
-python check_model.py                          # physics checks, ~1 minute, should print "all checks passed"
-python run_zonal.py --points 150 --days 60     # quick look: ~2 minutes
-python run_zonal.py --points 1200 --days 120   # weather systems appear after ~55 days: ~25 minutes
+python check_model.py                          # physics checks, ~30 seconds: should print "all checks passed"
+python main.py                                 # quick look: 150 pixels for 120 days, ~5 minutes
+python main.py examples/weather_1200.toml      # mid-latitude weather systems: ~25 minutes
+python main.py --gui                           # the same settings, shown in a window first
 ```
 
-`run_zonal.py` opens a live plot of the atmosphere averaged around each line of latitude. Latitude runs along the bottom and height up the side: σ = 1 is the ground and σ = 0.2 is about 12 km up.
+Everything about a run is set in a settings file: the grid, how long to run, a cheaper "spin-up" grid to start on, what to save and plot, which physics to switch on, and the planet itself. `model/settings.toml` explains every setting; copy it to set up your own runs. `model/examples/` has a few more.
+
+The state of the model is saved every 10 simulated days (in `output/`, with a picture of the plot), and a run can carry on from any saved state, at the same or a different resolution.
+
+The live plot shows the atmosphere averaged around each line of latitude. Latitude runs along the bottom and height up the side: σ = 1 is the ground and σ = 0.2 is about 12 km up.
 - **Colours:** temperature.
 - **White lines:** east–west wind speed in m/s. Solid lines are westerly, dashed lines easterly.
 - **Black arrows:** the large-scale overturning circulation.
 
-`python main.py` runs the original 3D view, and `python main.py --gui` the GUI.
+Set `plot = "map"` in the settings for a weather map of the middle layer instead.
+
+## Checks
+
+`.github/workflows/model_checks.yml` runs `check_model.py` (the physics against exact answers) and `regression_test.py` (that the results haven't changed) on GitHub for every push and pull request. If a change is meant to change the results, update the baseline with `python regression_test.py --update`, and say why in the commit.
 
 ## Not included
 
 - `Satoh_atmospheric_modelling.pdf`, the textbook the code's equation numbers refer to. It is copyrighted; see References in `model/README.md`.
-- `data.json`, an old saved state that doesn't match the current data layout.

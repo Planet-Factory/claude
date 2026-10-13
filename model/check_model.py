@@ -6,7 +6,8 @@ Each line ends PASS or FAIL; the exit code is 1 if anything failed."""
 import io, contextlib, sys
 import numpy as np
 import math
-import grid, simulation, thermodynamics, dynamics, convection, advection
+import os, tempfile
+import grid, simulation, thermodynamics, dynamics, convection, advection, saving, regrid, run_settings
 from claude_constants import GRAVITY, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB
 kappa = Rd/cp
 failures = []
@@ -117,6 +118,35 @@ for order in (1, 2):
     passed = abs(total - 1) < 1e-3 and shift < 10 and t.min() > -0.01*blob.max() and kept > (0.1 if order == 1 else 0.5)
     print(f"7. advection (order {order}), blob carried once around the planet: {kept:.0%} of peak kept, "
           f"total {total:.4f}, lowest value {t.min():+.4f}, {shift:.1f} degrees from start  {ok(passed)}")
+
+# 8. saving and loading: a run saved, loaded and carried on gives exactly
+# the same results as one that wasn't interrupted
+atm = build(); s = (0.0, 0.0)
+with contextlib.redirect_stdout(io.StringIO()):
+    for _ in range(50): s = simulation.run(s[0], s[1], atm, None)[:2]
+    path = os.path.join(tempfile.mkdtemp(), 'state.npz')
+    saving.save_state(path, atm, s[1], s[0])
+    loaded, time, sun_lon = saving.load_state(path)
+    s2 = (sun_lon, time)
+    for _ in range(50):
+        s = simulation.run(s[0], s[1], atm, None)[:2]; s2 = simulation.run(s2[0], s2[1], loaded, None)[:2]
+same = s == s2 and all(np.array_equal(getattr(atm.pixel_fields, n), getattr(loaded.pixel_fields, n)) for n in grid.PIXEL_FIELDS)     and all(np.array_equal(getattr(atm.boundary_fields, n), getattr(loaded.boundary_fields, n)) for n in grid.BOUNDARY_FIELDS)
+os.remove(path)
+print(f"8. save, load and carry on: identical to an uninterrupted run  {ok(same)}")
+
+# 9. changing resolution: onto the same grid nothing changes; onto a finer
+# grid with more layers the total mass of the atmosphere is unchanged
+with contextlib.redirect_stdout(io.StringIO()):
+    same_grid = regrid.change_resolution(atm, 150, seed_noise=0)
+    finer = regrid.change_resolution(atm, 300, n_levels=30, seed_noise=0)
+change = np.abs(same_grid.pixel_fields.air_temp - atm.pixel_fields.air_temp).max()
+mass = lambda a: np.sum(np.exp(a.pixel_fields.surface_pressure)*a.pixel_area)
+mass_change = abs(mass(finer)/mass(atm) - 1)
+print(f"9. change resolution: same grid changes T by {change:.1e} K; 150x20 -> 300x30 changes total mass by {mass_change:.1e}  "
+      f"{ok(change < 1e-9 and mass_change < 1e-12)}")
+
+# 10. settings.toml (as shipped) holds the same values as the defaults in run_settings.py
+print(f"10. settings.toml matches run_settings.DEFAULTS  {ok(run_settings.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'settings.toml')) == run_settings.DEFAULTS)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

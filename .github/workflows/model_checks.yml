@@ -1,0 +1,31 @@
+# Runs the model's checks on every push and pull request:
+#   check_model.py      the physics against exact answers
+#   regression_test.py  that the model's results haven't changed
+#                       (if they changed on purpose, update the baseline:
+#                       python regression_test.py --update)
+name: Model checks
+
+on: [push, pull_request]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.11', '3.13']
+    defaults:
+      run:
+        working-directory: model
+    env:
+      MPLBACKEND: Agg       # no screen: draw plots off-screen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install requirements
+        run: pip install -r requirements.txt
+      - name: Physics checks
+        run: python check_model.py
+      - name: Regression test
+        run: python regression_test.py

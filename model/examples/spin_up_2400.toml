@@ -1,0 +1,19 @@
+# A spin-up: 60 days at 150 pixels (~2 minutes) while the climate settles,
+# then 60 days at 2400 pixels (~460 km apart). From rest, 120 days at 2400
+# pixels would take about an hour; this takes about half that.
+#     python main.py examples/spin_up_2400.toml
+
+[grid]
+points = 2400
+
+[run]
+days = 120
+
+[spin_up]
+days = 60
+points = 150
+levels = 20
+seed_noise = 0.1
+
+[output]
+folder = "output_spin_up_2400"

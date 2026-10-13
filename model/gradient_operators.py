@@ -176,7 +176,9 @@ def neighbour_lists(atmosphere):
     pixel_boundaries = [[] for _ in atmosphere.pixels]
     boundary_pixels = []
     for j, boundary in enumerate(atmosphere.boundaries):
-        p, q = [pixel.name for pixel in boundary.bordering_pixels]
+        # (sorted: a set's order can change from run to run, which would change
+        # the stencils' order and so the rounding of their weights)
+        p, q = sorted(pixel.name for pixel in boundary.bordering_pixels)
         pixel_neighbours[p].add(q)
         pixel_neighbours[q].add(p)
         pixel_boundaries[p].append(j)
@@ -311,7 +313,10 @@ def hyperviscosity(atmosphere, ops):
     spacing = ops.boundary_spacing
     laplacian = graph_laplacian(np.array(atmosphere.cartesian_coords_boundaries), spacing)
     # damping rate of the finest scale on the grid, per unit coefficient
-    finest_rate = eigsh((laplacian @ laplacian).tocsc(), k=1, which='LA',
+    # (with a fixed starting vector, so that the same grid always gives exactly
+    # the same operator)
+    start = np.random.default_rng(0).random(laplacian.shape[0])
+    finest_rate = eigsh((laplacian @ laplacian).tocsc(), k=1, which='LA', v0=start,
                         return_eigenvectors=False)[0]
     coefficient = (spacing/spacing.min())**4 * (HYPERVISCOSITY_REFERENCE_SPACING/spacing) \
         / (HYPERVISCOSITY_TIMESCALE * finest_rate)

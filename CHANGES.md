@@ -163,3 +163,31 @@ Where the speed came from:
 3. **Choosing the right linear solver.** After step 2, about 85% of the time on large grids went into the implicit smoothing step, which solves a sparse linear system. On small grids a direct sparse factorisation (LU) is computed once and reused. On large grids (above about 3,000 boundaries) the factorisation becomes much denser than the matrix itself, so an iterative method (conjugate gradients) is used instead, which is about 2.4× faster there. All three wind components are solved together.
 
 The remaining cost is dominated by that smoothing solve and by the sparse matrix multiplies. Both scale roughly in proportion to the number of pixels × layers. See `PERFORMANCE.md` for timings by configuration.
+
+---
+
+## 4. Second round (October 2026)
+
+Changes made after this folder was first shared, in the same three groups. `NEXT_STEPS.md` has more detail on each, and on what was found while testing them.
+
+### Physics
+- **Ground heat capacity** raised to a realistic value for land (1E6 J m⁻² K⁻¹, from a deliberately low stress-test value): the ground's daily temperature swing fell from about 60 K to about 10 K.
+- **Less diffusive horizontal advection** (second order, limited), the horizontal equivalent of the vertical scheme. A smooth blob carried once around the planet keeps 70% of its peak, against 16% before. Weather systems now form sooner and at lower resolution.
+- **Curvature terms** in the wind equations, by advecting the wind as a 3D vector. A balanced, steadily rotating atmosphere now stays balanced, to an accuracy that improves with resolution.
+- **The smoothing** no longer over-damps winds where small pixels meet large ones (8–14× too strong before, within 2× now).
+- **Found, not yet fixed:** a numerical source of angular momentum, which (together with the damping layer at the top that balances it) makes the surface winds easterly almost everywhere. This is now the most important next step (`NEXT_STEPS.md`, 1.4).
+
+### Structure
+- **Settings files** (`settings.toml`, `examples/`): everything about a run in one commented file, read by `main.py` and shown in the GUI. Planets can be changed there (radius, day length, gravity, sunlight).
+- **`saving.py`**: save and load the model state (exactly: a resumed run is identical to an uninterrupted one).
+- **`regrid.py`** and the `[spin_up]` settings: start on a cheap grid while the climate settles, then switch to the full grid; or resume a saved state at a different resolution.
+- **`model_run.py`**: a whole run (build or load, step, switch grid, save) in one class, used by both `main.py` and the GUI.
+- **The GUI** was rebuilt around the settings, and no longer freezes while running.
+- **Each grid has its own timestep** (`atmosphere.dt`), chosen automatically, and gravity is a named constant.
+- **Automatic checks** on GitHub for every push and pull request: `check_model.py` (10 checks against exact answers) and `regression_test.py` (results unchanged).
+- Removed: `run_zonal.py` (replaced by settings files), and the old JSON save/load, which no longer worked.
+
+### Speed
+- Unchanged per step (the new advection and curvature terms add a few percent).
+- **Spin-up** roughly halves the time to a settled high-resolution climate (e.g. 2,400 pixels: 64 instead of 100 minutes for 120 days, with the same climate at the end).
+- The automatic timestep means high-resolution runs no longer need hand-tuning, or blow up because the timestep was left too long.

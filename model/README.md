@@ -22,11 +22,15 @@ It is because of both of these goals that the project is written in python, whic
 
 ## Running it
 
-Python 3.10 or later, with the packages in requirements.txt (pip install -r requirements.txt). Tested with Python 3.11 (numpy 1.24, scipy 1.10, matplotlib 3.7) and Python 3.14 (numpy 2.5, scipy 1.18).
+Python 3.11 or later, with the packages in requirements.txt (pip install -r requirements.txt). Tested with Python 3.11 (numpy 1.24, scipy 1.10, matplotlib 3.7) and Python 3.14 (numpy 2.5, scipy 1.18, matplotlib 3.11).
 
-- python main.py: the original entry point (150 pixels, 3D plot of the atmosphere); python main.py --gui for the GUI.
-- python run_zonal.py: live zonal-mean plot; see python run_zonal.py --help.
-- python check_model.py: physics checks (about a minute).
+Everything about a run - the grid, how long to run, a spin-up at lower resolution, what to save and plot, which physics to switch on, and the planet - is set in a settings file. settings.toml explains each setting.
+
+- python main.py: run with the settings in settings.toml (150 pixels for 120 days, with a live zonal-mean plot).
+- python main.py examples/weather_1200.toml: run with another settings file (see the examples folder).
+- python main.py --gui: the same, but showing the settings in a window first, where they can be changed, and running in the window.
+- python check_model.py: checks of the physics against exact answers (about 30 seconds).
+- python regression_test.py: checks that the model's results haven't changed (about 15 seconds).
 
 ## Guide to the existing files
 
@@ -36,16 +40,21 @@ Python 3.10 or later, with the packages in requirements.txt (pip install -r requ
 - common_functions.py: simple functions used in calculations elsewhere, such as converting from polar to cartesian coordinates
 - construct_atmosphere.py: kept so that existing scripts that use construct_atmosphere.build_atmosphere() still work; it re-exports the contents of grid.py.
 - convection.py: dry convective adjustment.
-- check_model.py: automatic checks of the physics against exact answers (hydrostatic balance, energy budget, an atmosphere at rest stays at rest, convective adjustment). Run it after changing the physics.
-- data.json: (not included in this copy) simulation.save() writes the model state here, and simulation.load() reads it back. Saves from older versions of the model are not compatible with this one.
+- check_model.py: automatic checks of the physics against exact answers (hydrostatic balance, energy budget, an atmosphere at rest stays at rest, convective adjustment, conservation of mass, advection, saving and loading, changing resolution). Run it after changing the physics.
 - dynamics.py: hydrostatic balance (geopotential), the continuity equation (vertical velocity and surface pressure), and the horizontal winds.
+- examples/: example settings files (mid-latitude weather at 1200 pixels, a spin-up into 2400 pixels, a faster-spinning planet).
 - fibonacci_spiral.py: a function which takes in a number, and outputs the locations of that number of points evenly distributed on a sphere (via a Fibonacci spiral).
 - gradient_operators.py: builds, once at startup, the matrices used to calculate horizontal gradients and to interpolate between Pixels and Boundaries (see "Horizontal gradients" below).
 - grid.py: definitions of the Atmosphere, Pixel, and Boundary classes (and Fields, where their variables are stored), and the function build_atmosphere() that constructs the grid and initiates the simulation.
-- gui.py: functions to allow for real-time display of variables from the simulated atmosphere.
-- main.py: the master program the user currently runs to start the simulation.
-- run_zonal.py: runs the model with a live zonal-mean plot (temperature, zonal wind and the overturning circulation), e.g. python run_zonal.py --points 1200 --days 120. It chooses a stable timestep for the resolution automatically.
-- simulation.py: contains the basic functions governing the simulation, including the primary loop, run()
+- gui.py: the graphical interface (python main.py --gui): a window showing the run settings, then one that runs the model with a live plot, with buttons to run, pause, step forwards and back, and save the state.
+- main.py: the program to run: reads a settings file and runs the model (see Running it, above).
+- model_run.py: ModelRun, a whole run as set up in a settings file: builds the grid (or loads a saved state), steps the model forward, switches from the spin-up grid to the full grid, and saves the state regularly. Used by main.py and gui.py.
+- regression_test.py, regression_baseline.npz: a 10-day run whose results are compared with a saved baseline, to catch any unintended change to the model's results.
+- regrid.py: moving a model state onto a different grid (more or fewer pixels and/or layers), e.g. after a spin-up at low resolution.
+- run_settings.py: reading (and writing) settings files, and the default settings.
+- saving.py: saving the model state to a file and loading it again, so a run can be carried on later.
+- settings.toml: the settings for a run, with an explanation of each.
+- simulation.py: contains the basic functions governing the simulation, including run(), which moves the model forward one timestep.
 - standard_atmosphere.txt: global reference for Earth's atmosphere of three variables at specified heights (in km). These variables are, in order: temperature (in Kelvin), density (in kg/m^3), and pressure (in Pa).
 - thermodynamics.py: the temperature equation - radiation, heating/cooling by compression/expansion of the air, and the sensible heat flux from the ground.
 
@@ -75,10 +84,11 @@ The file fibonacci_spiral.py evenly distributes a set number of points around th
 
 - Horizontal velocity calculation
     - Calculated for every Boundary and layer at once in dynamics.update_winds(), using equation 3.3.54 of Satoh (2014) and the Lagrangian derivative, including vertical advection of momentum.
+    - Horizontal advection of momentum (dynamics.wind_advection()) treats the wind as a 3D vector: its x, y and z components are each advected, and the result is turned back into east and south components. This includes the 'curvature' terms (e.g. u v tan(latitude) / R), which arise because east and south point in different directions at different places on the sphere, without the tan(latitude) that becomes infinite at the poles. For a steadily rotating atmosphere in balance, leaving them out left an unbalanced force of ~5E-5 m/s^2 at every resolution; with them, the imbalance is 2.6E-6 at 150 pixels and falls to 4E-8 at 2400.
     - Surface friction follows Held and Suarez (1994): winds are damped only below sigma = 0.7 (FRICTION_TOP), with the damping rate increasing linearly to 1/day (FRICTION_TIMESCALE) at the ground. Above that there is no friction, so jets can form aloft.
     - A sponge layer damps winds above sigma = 0.2 (SPONGE_BOTTOM), increasing linearly to a 1-day timescale (SPONGE_TIMESCALE) at the top. Without it, a spurious wind grew slowly just below the rigid lid near the equator (to ~95 m/s after 80 days, and still growing).
     - Hyperviscosity (a del^4 diffusion of the wind, built in gradient_operators.hyperviscosity()) damps grid-scale noise, which would otherwise build up and blow up the model. It is applied to the wind as a 3D vector, so it behaves correctly across the poles.
-    - It is built as H = L G L from a simple symmetric 'graph' Laplacian L (each boundary linked to its nearest neighbours with weight 1/distance^2) and a diagonal matrix G of coefficients, and applied implicitly, wind_new = (I + DT H)^-1 wind. Because H is symmetric and positive semi-definite, this damps every pattern and amplifies none, for any timestep and however much the resolution varies. (An earlier version using the more accurate RBF-FD Laplacian, applied explicitly, was unstable on grids with varying resolution: it amplified some patterns and was too stiff for the timestep.)
+    - It is built as H = L G L from a simple symmetric 'graph' Laplacian L (each boundary linked to its 8 nearest neighbours, with weight 1/(spacing_i spacing_j), where spacing is the local distance between pixels at each end of the link) and a diagonal matrix G of coefficients, and applied implicitly, wind_new = (I + DT H)^-1 wind. Because H is symmetric and positive semi-definite, this damps every pattern and amplifies none, for any timestep and however much the resolution varies. (An earlier version using the more accurate RBF-FD Laplacian, applied explicitly, was unstable on grids with varying resolution: it amplified some patterns and was too stiff for the timestep. Link weights of 1/distance^2 damped the ring where the resolution changes 8-14x harder than elsewhere, because a large cell's links to its small neighbours are short; with weights based on the local spacing it is within a factor of 2.)
     - Why it is needed: on a scattered grid, each RBF-FD gradient stencil gives a non-zero weight to the point itself, so the momentum advection term u.grad(u) contains a u^2 'self-advection' part, whose spurious growth rate is roughly (wind speed / pixel spacing). The finest scale is therefore damped at a rate proportional to 1/(local pixel spacing): on HYPERVISCOSITY_TIMESCALE (0.1 days) where pixels are HYPERVISCOSITY_REFERENCE_SPACING (1850 km, i.e. 150 pixels) apart, twice as fast where they are half as far apart. This keeps the model stable for winds up to about 60 m/s at any resolution, and also works with variable resolution. (A fixed timescale at all resolutions was stable at 150 pixels but blew up at 300.)
 
 - Horizontal gradients
@@ -106,11 +116,16 @@ The file fibonacci_spiral.py evenly distributes a set number of points around th
     - convection.convective_adjustment() applies dry convective adjustment (Manabe and Strickler, 1964): any unstable layers are mixed to a common potential temperature, conserving their heat content. The result (the closest stable profile with the same heat content) is calculated for all columns at once from a direct formula, rather than by mixing pairs of layers one at a time. It can be switched off with CONVECTIVE_ADJUSTMENT in simulation.py.
 
 - Timestep
-    - The model steps forward explicitly, so the timestep DT must be short enough that fast pressure waves cross less than about one pixel per step. Stress tests on uniform and variable-resolution grids found the longest stable timestep to be 2.2-2.5 seconds per km of the closest distance between two pixel centres. build_atmosphere() prints this distance and a recommended maximum DT (2 s per km), and stores it as atmosphere.max_timestep. E.g. 150 pixels (closest centres 1619 km): default 1020 s, stable up to at least 3570 s, unstable at 4080 s; 2400 pixels (404 km): stable at 680 s, unstable at 1020 s. If DT is too long the surface pressure oscillates with growing amplitude and the model stops with an error explaining this.
+    - The model steps forward explicitly, so the timestep must be short enough that fast pressure waves cross less than about one pixel per step. Stress tests on uniform and variable-resolution grids found the longest stable timestep to be 2.2-2.5 seconds per km of the closest distance between two pixel centres. build_atmosphere() works out a recommended maximum (2 s per km, stored as atmosphere.max_timestep), and each grid uses DT (17 minutes, in claude_constants.py) or, if that is too long for the grid, the longest whole number of minutes below its maximum (stored as atmosphere.dt, and used by all the physics). E.g. 150 pixels (closest centres 1619 km): 1020 s (stable up to at least 3570 s, unstable at 4080 s); 2400 pixels (404 km): 780 s (stable at 680 s, unstable at 1020 s). A different timestep can be given with build_atmosphere(n, dt=...) or in the settings file. If the timestep is too long the surface pressure oscillates with growing amplitude and the model stops with an error explaining this.
     - Apart from this limit, results hardly depend on DT: 80-day runs with DT from 255 s to 3570 s gave the same climate to within 0.1 K.
 
+### Saving, loading and changing resolution
+
+- saving.save_state(path, atmosphere, time, sun_lon) saves every variable of every pixel and boundary, the model time, and how the grid was made, in one compressed numpy file (.npz). saving.load_state(path) rebuilds exactly the same grid and fills it in: a run saved, loaded and carried on gives exactly the same results as one that wasn't interrupted. The file can also be read without the model (np.load), e.g. for analysis.
+- regrid.change_resolution(atmosphere, n_points, n_levels) moves a model state onto a different grid: each variable is interpolated from the old pixel (or boundary) positions to the new ones (thin plate spline radial basis functions, from the 30 nearest points), the wind as a 3D vector, and, if the number of layers changes, in the vertical (linearly in ln(sigma), roughly height); the surface pressure is then scaled so that the total mass of the atmosphere is unchanged, and any unstable layers are mixed (convective adjustment). A little random noise (spin_up.seed_noise in the settings, 0.1 K by default) is added to the temperature, to start off mid-latitude weather systems, which a smooth low-resolution state does not contain.
+- This allows a cheap 'spin-up': the [spin_up] settings run the model on a cheaper grid first, while the climate settles, then switch to the full grid. A run can also carry on from a saved state (run.start_from), on the same grid or (if [grid] is different) on a new one.
+
 ## Currently missing features that would be essential to add in the future
-- Regular saving of data to .json or a similar format, at a specified time interval (either number of timesteps or effective time passed).
 - The ability to load a custom map for the planet's surface, indicating oceans and continents. This would alter the thermal properties of the ground, and the friction characteristics (impacting horizontal velocities).
 - Terrain, impacting initial surface temperature as well as vertical and horizontal velocity. This could also be added to the simulation using a height map, as with the above point.
 - Water vapour as a scalar variable which can be added in the bottom grid cell (through evapotranspiration), and removed throughout the water column (through precipitation) with associated latent heat fluxes. 
@@ -118,14 +133,14 @@ The file fibonacci_spiral.py evenly distributes a set number of points around th
 - Presently the greenhouse effect is represented through a global optical depth. It would be desirable to separate this out into the effects of different components - water vapour, methane, carbon dioxide, etc.
 
 ## Current issues
-- Resolution and mid-latitude weather: at pixel spacings of ~650 km or less (1200+ evenly spaced pixels, or inside a refined region) the circulation develops baroclinic eddies - mid-latitude weather systems - with ~10x more eddy kinetic energy, a strong poleward eddy heat flux, and jets of ~25-30 m/s (against ~12 m/s at 150-600 pixels). They appear sooner at finer resolution (~day 55 at 1200 pixels, ~day 45 at 2400, ~day 28 in a refined region with ~320 km spacing). At the default 150 pixels (~1850 km) the grid is too coarse to represent these systems at all, so mid-latitude dynamics need ~1200 pixels or more (or a refined region).
-- The hyperviscosity over-damps the ring where the resolution changes (coarse pixels' large coefficients act on short links to fine neighbours): harmless for stability, but it damps winds there more than intended.
+- Angular momentum: the model creates westerly angular momentum that the equations say should not exist (about 1.5E19 N m at 150-300 pixels, about a third of the surface friction torque; smaller at 600-1200 pixels). It comes from the Coriolis term: each Boundary holds the full wind vector, but only the component across the Boundary moves air, so the Coriolis force does not exactly match the north-south movement of mass. The sponge layer currently removes it, so the surface winds are easterly at almost every latitude, and there are westerlies over the equator aloft (strongest at low resolution). Removing the sponge lets the upper winds grow without limit. A fix (winds stored as their component across each Boundary, with the along-Boundary part reconstructed so as to conserve energy and angular momentum, as in 'TRiSK' schemes) is the main next step for the dynamics; see NEXT_STEPS.md.
+- Resolution and mid-latitude weather: vigorous baroclinic eddies (mid-latitude weather systems) form from about day 40 at 1200-2400 pixels (~650-460 km spacing), with local winds of 30-40 m/s and a strong poleward eddy heat flux. At coarser resolution they form later and stay weaker (day ~60-70 at 600 pixels, ~110 at 300, ~200 at 150).
+- The hyperviscosity still damps the ring where the resolution changes about 2x harder than elsewhere (it was 8-14x before its links were weighted by the local spacing): harmless for stability.
 - The ground is on average 15-18 K warmer than the lowest layer of air (whose midpoint is ~200 m up). With no water there is no evaporation, which on Earth carries more heat away from the ground than the sensible heat flux does, and near-surface winds are light, so the sensible heat flux (C_H = 1E-3) needs a large temperature difference to carry the heat the ground absorbs.
 - The ground heat capacity (GROUND_HEAT_CAPACITY in claude_constants.py) is 1E6 J m^-2 K^-1, typical of land, giving a daily swing in ground temperature of ~10 K in the tropics. (It was 1E5 while the dynamics were being debugged: the resulting ~60 K daily swings were a useful stress test.)
-- Momentum advection treats the wind components as scalars and has no curvature (metric) terms; advecting the 3D wind vector would add these.
-- The timestep must be reduced by hand as resolution increases (see Timestep above); a semi-implicit treatment of the fast pressure waves would remove this limit.
+- The timestep must be shorter as resolution increases (see Timestep above; it is now chosen automatically), which makes high resolution expensive; a semi-implicit treatment of the fast pressure waves would remove this limit.
 - Most of each timestep (~85% at 1200+ pixels) is now the implicit hyperviscosity step in dynamics.update_winds(), a sparse linear solve (direct below ~3000 boundaries, conjugate gradients above). Typical times per step: 14 ms at 150 pixels, 130 ms at 1200, 290 ms at 2400.
-- Currently there is a great deal of code commented out, which is not there for information but represents older versions of the simulation, or options which are currently inactive. For example the simulation.load() and simulation.save() functions. It would be desirable to: a) tidy up the code such that only 'active' lines are present, and b) represent options in the GUI.
+- There is still some code commented out, mainly in claude_plotting.py, which represents older versions of the plots or options which are currently inactive. It would be desirable to tidy up the code such that only 'active' lines are present.
 
 ## References
 

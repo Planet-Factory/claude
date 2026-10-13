@@ -1,304 +1,340 @@
-import tkinter as tk
-from tkinter import ttk
+'''A graphical interface for CLAuDE: python main.py --gui
+
+The first window shows the run settings (from the settings file), which can
+be changed before starting, or saved as a new settings file. The second runs
+the model, with a live plot, and buttons to run, pause, step, and save the
+model state.'''
 import copy
-import sys
-sys.setrecursionlimit(10000)
-from matplotlib.figure import Figure 
-from matplotlib.backends.backend_tkagg import (FigureCanvasTkAgg, NavigationToolbar2Tk) 
-from functools import partial
-import grid
-import simulation as simulation
-from claude_constants import DAY
-from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels, zonal_visualisation, advection_diagnostic_plotting, plot_pixel_and_neighbour_heating, plot_voxel
+import os
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 
+import run_settings
+from grid import BOUNDARY_FIELDS, PIXEL_FIELDS
+import simulation
+from claude_constants import DAY
+from claude_plotting import (advection_diagnostic_plotting, plot_voxel, plotting_init, pixel_boundaries_viz,
+                             visualise_pixels, zonal_visualisation, plotting)
+from model_run import ModelRun
 
-sun_lon = 0  # where the sun is initially overhead
-time = 0     # start the clock
-
-def get_sun_lon():
-    return sun_lon
-
-def set_sun_lon(v):
-    global sun_lon
-    sun_lon = v
-    return sun_lon
-
-def get_time():
-    return time
-
-def set_time(v):
-    global time
-    time = v
-    return time
-
-atmosphere_built = False
+# the settings shown in the settings window: (section, name, label, kind)
+# where kind is 'int', 'float', 'text', 'file', 'bool' or a list of choices
+FORM = [
+    ('grid', 'points', 'Number of pixels', 'int'),
+    ('grid', 'levels', 'Number of layers', 'int'),
+    ('grid', 'timestep', 'Timestep (seconds, or "auto")', 'text'),
+    ('run', 'days', 'Length of run (days, including spin-up)', 'float'),
+    ('run', 'start_from', 'Carry on from a saved state (blank: start afresh)', 'file'),
+    ('spin_up', 'days', 'Spin-up: days on a cheaper grid first (0: none)', 'float'),
+    ('spin_up', 'points', 'Spin-up: number of pixels', 'int'),
+    ('spin_up', 'levels', 'Spin-up: number of layers', 'int'),
+    ('spin_up', 'seed_noise', 'Spin-up: noise added when switching (K)', 'float'),
+    ('output', 'folder', 'Folder for saved states', 'text'),
+    ('output', 'save_every_days', 'Save the state every ... days (0: never)', 'float'),
+    ('output', 'save_plots', 'Save a picture of the plot with each state', 'bool'),
+    ('output', 'plot', 'Plot', list(run_settings.PLOT_TYPES)),
+    ('output', 'plot_every_steps', 'Redraw the plot every ... timesteps', 'int'),
+    ('physics', 'advect_temperature', 'Winds carry heat sideways', 'bool'),
+    ('physics', 'horizontal_advection_order', 'Advection scheme order (1 or 2)', [1, 2]),
+    ('physics', 'convective_adjustment', 'Convective adjustment', 'bool'),
+]
 
 
 def center_window(window, width, height):
-    x = (root.winfo_screenwidth() // 2) - (width // 2)
-    y = (root.winfo_screenheight() // 2) - (height // 2)
+    x = (window.winfo_screenwidth() // 2) - (width // 2)
+    y = (window.winfo_screenheight() // 2) - (height // 2)
     window.geometry(f'{width}x{height}+{x}+{y}')
 
-class BuildAtmosphereWindow(tk.Frame):
-    def __init__(self, master):
-        super().__init__()
+
+class SettingsWindow(tk.Frame):
+    '''the run settings, to check or change before starting'''
+
+    def __init__(self, master, settings, settings_path):
+        super().__init__(master)
         self.master = master
-        self.master.title("CLAuDE: Build Atmosphere")
-        center_window(self.master, 500, 300)
-        
-        # Control atmposhere build
-        # initialise atmosphere, create points at initial temperatures
-        tk.Label(self, text="Select number of points in atmosphere").grid(row=0, column=0)
-        self.atmosphere_n = tk.Scale(self, from_=100, to=200, orient=tk.HORIZONTAL)
-        self.atmosphere_n.grid(row=2, column=0, padx=10, pady=10)
-        self.atmosphere_n.set(150)
-        
-        atmopshere_button = tk.Button(self, text="Build Atmosphere", command=partial(self.build_atmosphere, self.atmosphere_n.get()))
-        atmopshere_button.grid(row=3, column=0, padx=10, pady=10)
-        
-        self.pack()
-        
-    def build_atmosphere(self, n: int):
-        atmosphere = grid.build_atmosphere(n)
-        for widget in self.winfo_children():
-            widget.destroy()
+        self.settings = copy.deepcopy(settings)
+        self.master.title('CLAuDE: run settings')
+        center_window(self.master, 640, 640)
+
+        tk.Label(self, text=f'Settings from {os.path.basename(settings_path)}', font=('', 11, 'bold')).grid(
+            row=0, column=0, columnspan=3, pady=(10, 5))
+        self.variables = {}
+        for row, (section, name, label, kind) in enumerate(FORM, start=1):
+            tk.Label(self, text=label, anchor='w').grid(row=row, column=0, sticky='w', padx=10, pady=2)
+            value = self.settings[section][name]
+            if kind == 'bool':
+                variable = tk.BooleanVar(value=bool(value))
+                tk.Checkbutton(self, variable=variable).grid(row=row, column=1, sticky='w')
+            elif isinstance(kind, list):
+                variable = tk.StringVar(value=str(value))
+                ttk.Combobox(self, textvariable=variable, values=[str(v) for v in kind], width=12,
+                             state='readonly').grid(row=row, column=1, sticky='w')
+            else:
+                variable = tk.StringVar(value=str(value))
+                tk.Entry(self, textvariable=variable, width=30 if kind == 'file' else 14).grid(row=row, column=1, sticky='w')
+                if kind == 'file':
+                    tk.Button(self, text='Browse...', command=lambda v=variable: self.browse(v)).grid(row=row, column=2)
+            self.variables[(section, name)] = (variable, kind)
+
+        planet = self.settings['planet']
+        tk.Label(self, justify='left', fg='grey30', text=(
+            f'Planet: radius {planet["radius"]:g} m, day {planet["day_length"]:g} hours, gravity {planet["gravity"]:g} m/s2, '
+            f'sunlight {planet["star_brightness"]:g} W/m2\n(the planet can only be changed in the settings file)')
+        ).grid(row=len(FORM) + 1, column=0, columnspan=3, padx=10, pady=8, sticky='w')
+
+        buttons = tk.Frame(self)
+        buttons.grid(row=len(FORM) + 2, column=0, columnspan=3, pady=10)
+        tk.Button(buttons, text='Start run', command=self.start).pack(side=tk.LEFT, padx=10)
+        tk.Button(buttons, text='Save these settings as...', command=self.save_as).pack(side=tk.LEFT, padx=10)
+        self.pack(fill=tk.BOTH, expand=1)
+
+    def browse(self, variable):
+        path = filedialog.askopenfilename(filetypes=[('Saved model states', '*.npz'), ('All files', '*.*')])
+        if path:
+            variable.set(path)
+
+    def read_form(self):
+        '''the settings as entered (or None, after explaining any problem)'''
+        settings = copy.deepcopy(self.settings)
+        try:
+            for (section, name), (variable, kind) in self.variables.items():
+                value = variable.get()
+                if kind == 'int' or kind == [1, 2]:
+                    value = int(value)
+                elif kind == 'float':
+                    value = float(value)
+                elif name == 'timestep' and value.strip() != 'auto':
+                    value = float(value)
+                settings[section][name] = value
+            run_settings.check(settings, 'settings')
+        except ValueError as error:
+            messagebox.showerror('CLAuDE', f'Please check the settings:\n{error}')
+            return None
+        return settings
+
+    def save_as(self):
+        settings = self.read_form()
+        if settings is None:
+            return
+        path = filedialog.asksaveasfilename(defaultextension='.toml', filetypes=[('Settings files', '*.toml')])
+        if path:
+            run_settings.save(settings, path)
+
+    def start(self):
+        settings = self.read_form()
+        if settings is None:
+            return
         self.destroy()
-        
-        SimulationWindow(self.master, atmosphere)
+        SimulationWindow(self.master, settings)
 
 
 class SimulationWindow(tk.Frame):
-    def __init__(self, master, atmosphere):
-        super().__init__()
+    '''runs the model, with a live plot'''
+
+    def __init__(self, master, settings):
+        super().__init__(master)
         self.master = master
-        self.master.title("CLAuDE: Run Simulation")
-        center_window(self.master, 1000, 1000)
-        
-        self.sim_running = False
-        self.atmosphere = atmosphere
-        
+        self.master.title('CLAuDE: run')
+        center_window(self.master, 1000, 950)
+        self.settings = settings
+        self.running = False
+        self.previous = None
+
+        self.run = ModelRun(settings, log=self.log)
+
         self.setup_control_frame()
         self.draw_figure_on_canvas()
         self.setup_pixel_info_frame()
-        
         self.pack()
-        
-    def setup_control_frame(self):
-        controls_frame = tk.Frame(self.master)
-        controls_frame.place(width=500, height=200)
-        controls_frame.pack(fill=tk.BOTH, expand=1)
-        
-        self.time_str = tk.StringVar()
-        self.time_label = tk.Label(controls_frame, textvariable=self.time_str)
-        self.time_label.grid(row=0, column=0)
-        self.time_str.set("Time...")
-        
-        start_button = tk.Button(controls_frame, text="Run Sim", command=self.run_sim)
-        start_button.grid(row=3, column=0, padx=10, pady=10)
-        
-        pause_button = tk.Button(controls_frame, text="Pause Sim", command=self.pause_sim)
-        pause_button.grid(row=3, column=1, padx=10, pady=10)
-    
-        step_forwards_button = tk.Button(controls_frame, text="Step Sim Forwards", command=self.step_sim_forwards)
-        step_forwards_button.grid(row=3, column=2, padx=10, pady=10)
-        
-        step_backwards_button = tk.Button(controls_frame, text="Step Sim Backwards (once only)", command=self.step_sim_backwards)
-        step_backwards_button.grid(row=3, column=3, padx=10, pady=10)
-        
-        self.diagnostic_timing_str = tk.StringVar()
-        self.diagnostic_timing_str.set("Calculation timings will appear here....")
-        self.timing_label = tk.Label(controls_frame, textvariable=self.diagnostic_timing_str, justify="left")
-        self.timing_label.grid(row=4, column=0, padx=10, pady=10, columnspan=3)
-        
-    def setup_pixel_info_frame(self):
-        pixel_info_frame = tk.Frame(self.master)
-        pixel_info_frame.pack(fill=tk.BOTH, expand=1)
-        
-        tk.Label(pixel_info_frame, text="Select pixel:").grid(row=0, column=0, padx=10, pady=10)
-        
-        self.pixel_selection = tk.StringVar()
-        # self.pixel_selection.set("0")
-        pixel_values = [pixel.name for pixel in self.atmosphere.pixels]
-        pixel_selector = ttk.Combobox(pixel_info_frame, textvariable=self.pixel_selection, values=pixel_values)
-        pixel_selector.grid(row=1, column=0, padx=10, pady=10)
-        
-        checker = tk.Label(pixel_info_frame, textvariable=self.pixel_selection)
-        checker.grid(row=1, column=1, padx=10, pady=10)
+        self.show_status()
 
-        master = self.master
-        atmosphere = self.atmosphere
-        pixel_selection = self.pixel_selection
-        inspect_button = tk.Button(pixel_info_frame, text="Inspect pixel", command=partial(PixelInfoWindow, master, atmosphere, pixel_selection))
-        inspect_button.grid(row=1, column=2, padx=10, pady=10)
+    @property
+    def atmosphere(self):
+        return self.run.atmosphere
+
+    def log(self, message):
+        print(message)
+        if hasattr(self, 'message'):
+            self.message.set(message)
+
+    def setup_control_frame(self):
+        controls = tk.Frame(self.master)
+        controls.pack(fill=tk.X)
+        self.status = tk.StringVar()
+        tk.Label(controls, textvariable=self.status, font=('', 10, 'bold')).grid(row=0, column=0, columnspan=5, pady=(8, 0))
+        self.message = tk.StringVar()
+        tk.Label(controls, textvariable=self.message, fg='grey30').grid(row=1, column=0, columnspan=5)
+        for column, (text, command) in enumerate([('Run', self.start), ('Pause', self.pause),
+                                                  ('Step forwards', self.step_forwards),
+                                                  ('Step backwards (once only)', self.step_backwards),
+                                                  ('Save state', self.save_state)]):
+            tk.Button(controls, text=text, command=command).grid(row=2, column=column, padx=8, pady=8)
+        self.timings = tk.StringVar(value='Calculation timings will appear here...')
+        tk.Label(controls, textvariable=self.timings, justify='left').grid(row=3, column=0, columnspan=5)
+
+    def setup_pixel_info_frame(self):
+        frame = tk.Frame(self.master)
+        frame.pack(fill=tk.X)
+        tk.Label(frame, text='Select pixel:').grid(row=0, column=0, padx=10, pady=5)
+        self.pixel_selection = tk.StringVar(value='0')
+        self.pixel_selector = ttk.Combobox(frame, textvariable=self.pixel_selection, width=8)
+        self.pixel_selector.grid(row=0, column=1, padx=10, pady=5)
+        tk.Button(frame, text='Inspect pixel', command=lambda: PixelInfoWindow(
+            self.master, self.atmosphere, self.pixel_selection)).grid(row=0, column=2, padx=10, pady=5)
+        self.update_pixel_list()
+
+    def update_pixel_list(self):
+        self.pixel_selector['values'] = [pixel.name for pixel in self.atmosphere.pixels]
 
     def draw_figure_on_canvas(self):
-        # Set up plots
-        self.fig = plotting_init("main_sim")
-        
-        # creating the Tkinter canvas 
-        # containing the Matplotlib figure 
-        self.canvas_frame = tk.Frame(self.master)
-        self.canvas_frame.pack(fill=tk.BOTH, expand=1)
-        
-        # Plot selection
-        plot_label = tk.Label(self.canvas_frame, text="Select plot type:")
-        plot_label.pack()
-        self.boundaries_key = "boundaries"
-        self.pixels_key = "pixels"
-        self.zonal_key = "zonal"
-        self.advection_key = "advection"
-        self.plot_types = [self.boundaries_key, self.pixels_key, self.zonal_key, self.advection_key]
-        self.plot_selection = tk.StringVar()
-        self.plot_selection.set(self.zonal_key)
-        plot_selector = ttk.Combobox(self.canvas_frame, textvariable=self.plot_selection, values=list(self.plot_types))
-        plot_selector.pack()
-        
-        sumbit_plot_button = tk.Button(self.canvas_frame, text="Change plot without running sim", command=self.plot)
-        sumbit_plot_button.pack()
-        
-        canvas = FigureCanvasTkAgg(self.fig, master = self.canvas_frame)
-        canvas.get_tk_widget().pack()
-        canvas.draw()
-
-        # creating the Matplotlib toolbar
-        toolbar = NavigationToolbar2Tk(canvas, self.canvas_frame) 
-        toolbar.update()
+        self.fig = plotting_init('main_sim')
+        frame = tk.Frame(self.master)
+        frame.pack(fill=tk.BOTH, expand=1)
+        selector = tk.Frame(frame)
+        selector.pack()
+        tk.Label(selector, text='Plot:').pack(side=tk.LEFT)
+        self.plot_types = ['zonal', 'map', 'pixels', 'boundaries', 'advection']
+        self.plot_selection = tk.StringVar(value=self.settings['output']['plot']
+                                           if self.settings['output']['plot'] != 'none' else 'zonal')
+        ttk.Combobox(selector, textvariable=self.plot_selection, values=self.plot_types, state='readonly',
+                     width=12).pack(side=tk.LEFT, padx=5)
+        tk.Button(selector, text='Redraw', command=self.plot).pack(side=tk.LEFT, padx=5)
+        self.canvas = FigureCanvasTkAgg(self.fig, master=frame)
+        self.canvas.get_tk_widget().pack()
+        self.canvas.draw()
+        NavigationToolbar2Tk(self.canvas, frame).update()
 
     def plot(self):
-        if self.plot_selection.get() == self.boundaries_key:
-            pixel = self.atmosphere.pixels[int(self.pixel_selection.get())]
-            pixel_boundaries_viz(pixel)
-        elif self.plot_selection.get() == self.pixels_key:
-            visualise_pixels(self.atmosphere)
-        elif self.plot_selection.get() == self.zonal_key:
-            zonal_visualisation(self.fig, self.atmosphere, get_time())
-        elif self.plot_selection.get() == self.advection_key:
+        kind = self.plot_selection.get()
+        # start each plot on a clean figure (some plots use 3D axes, others 2D)
+        plt.figure(self.fig.number)
+        self.fig.clf()
+        if kind == 'zonal':
+            self.atmosphere.fetch_temps()
+            zonal_visualisation(self.fig, self.atmosphere, self.run.time)
+        elif kind == 'map':
+            plotting(self.fig, self.atmosphere, self.run.time, plot_index=self.atmosphere.n_levels // 2)
+        elif kind == 'boundaries':
+            pixel_boundaries_viz(self.atmosphere.pixels[int(self.pixel_selection.get())])
+        elif kind == 'pixels':
+            visualise_pixels(self.atmosphere, self.fig)
+        elif kind == 'advection':
             advection_diagnostic_plotting(self.fig, self.atmosphere, int(self.pixel_selection.get()))
-        else:
-            print("no plot type selected")
-    
-    def run_sim(self):
-        if not self.sim_running:
-            self.sim_running = True
-    
-        while self.sim_running:
-            # output how far we are into the simulation
-            time_days = 'TIME: ' + str(round(get_time() / DAY, 2)).zfill(2) + 'days'
-            print(time_days)
-            self.time_str.set(time_days)
-            
-            # perform calculations, move onto the next time step
-            sun_lon, time, timings = simulation.run(get_sun_lon(), get_time(), self.atmosphere, None)
-            self.plot()
-            
-            set_sun_lon(sun_lon)
-            set_time(time)
-            self.update_timings(timings)
-            
-            
-    def pause_sim(self):
-        self.sim_running = False
-        
-    def step_sim_forwards(self):
-        self.prev_atmosphere_state = copy.deepcopy(self.atmosphere)
-        
-        time_days = 'TIME: ' + str(round(get_time() / DAY, 2)).zfill(2) + 'days'
-        print(time_days)
-        self.time_str.set(time_days)
-        
-        # perform calculations, move onto the next time step
-        sun_lon, time, timings = simulation.run(get_sun_lon(), get_time(), self.atmosphere, None)
-        self.plot()
-        
-        set_sun_lon(sun_lon)
-        set_time(time)
-        self.update_timings(timings)
-        
-    def step_sim_backwards(self):
-        self.atmosphere = copy.deepcopy(self.prev_atmosphere_state)
-        
-        prev_sun_lon, prev_time = simulation.reverse_time_and_sun_lon(get_sun_lon(), get_time(), self.atmosphere.dt)
-        set_sun_lon(prev_sun_lon)
-        set_time(prev_time)
-        
-        time_days = 'TIME: ' + str(round(get_time() / DAY, 2)).zfill(2) + 'days'
-        print(time_days)
-        self.time_str.set(time_days)
-        
-        simulation.visualise(get_time(), self.atmosphere, self.fig)
-        
-        next_sun_lon, next_time = simulation.iterate_time(get_sun_lon(), get_time(), self.atmosphere.dt)
-        set_sun_lon(next_sun_lon)
-        set_time(next_time)
+        self.canvas.draw_idle()
 
-    def update_timings(self, timings: dict):
-        self.diagnostic_timing_str.set(f'Overall Pixel Update Time:\t\t\t{timings[simulation.TIMING_ALL_PIXEL_UPDATES]:.3g}s\n\
-Overall Pixel Temp Update Time:\t\t{timings[simulation.TIMING_PIXEL_TEMP_UPDATES]:.3g}s\n\
-Overall Pixel Geopotential Update Time:\t{timings[simulation.TIMING_PIXEL_GEOPOTENTIAL_UPDATES]:.3g}s\n\
-Overall Pixel Density Update Time:\t\t{timings[simulation.TIMING_PIXEL_DENSITY_UPDATES]:.3g}s')
+    def show_status(self):
+        recipe = self.atmosphere.recipe
+        stage = ''
+        if self.run.switch_time is not None:
+            stage = f'  (spinning up until day {self.run.switch_time / DAY:.1f})'
+        self.status.set(f'Day {self.run.day:.2f} of {self.settings["run"]["days"]:g}   |   '
+                        f'{len(self.atmosphere.pixels)} pixels, {recipe["n_levels"]} layers, '
+                        f'timestep {self.atmosphere.dt:.0f} s{stage}')
+
+    def one_step(self):
+        n_pixels = len(self.atmosphere.pixels)
+        timings = self.run.step()
+        if len(self.atmosphere.pixels) != n_pixels:      # the grid has just changed
+            self.update_pixel_list()
+        self.show_status()
+        self.show_timings(timings)
+
+    def start(self):
+        if not self.running:
+            self.running = True
+            self.keep_running()
+
+    def keep_running(self):
+        # one step at a time, through the window's event loop, so that the
+        # window stays responsive (e.g. to the Pause button)
+        if not self.running:
+            return
+        if self.run.finished:
+            self.running = False
+            self.log(f'Finished: day {self.run.day:.1f}')
+            self.plot()
+            return
+        self.one_step()
+        if self.run.steps % int(self.settings['output']['plot_every_steps']) == 0:
+            self.plot()
+        self.master.after(1, self.keep_running)
+
+    def pause(self):
+        self.running = False
+
+    def step_forwards(self):
+        # remember the state before the step: the model's variables (all
+        # held in the Fields arrays), the time, and which grid it was on
+        run, atmosphere = self.run, self.run.atmosphere
+        fields = {(kind, name): getattr(getattr(atmosphere, kind), name).copy()
+                  for kind, names in (('pixel_fields', PIXEL_FIELDS), ('boundary_fields', BOUNDARY_FIELDS))
+                  for name in names}
+        self.previous = (atmosphere, fields, run.time, run.sun_lon, run.switch_time, run.next_save, run.steps)
+        self.one_step()
+        self.plot()
+
+    def step_backwards(self):
+        if self.previous is None:
+            self.log('Nothing to step back to (step forwards first)')
+            return
+        atmosphere, fields, *rest = self.previous
+        for (kind, name), values in fields.items():
+            getattr(getattr(atmosphere, kind), name)[:] = values
+        self.run.atmosphere = atmosphere
+        self.run.time, self.run.sun_lon, self.run.switch_time, self.run.next_save, self.run.steps = rest
+        self.previous = None
+        self.update_pixel_list()
+        self.show_status()
+        self.plot()
+
+    def save_state(self):
+        path = filedialog.asksaveasfilename(defaultextension='.npz', initialfile=f'state_day{self.run.day:06.1f}.npz',
+                                            filetypes=[('Saved model states', '*.npz')])
+        if path:
+            self.run.save(path)
+
+    def show_timings(self, timings):
+        self.timings.set(
+            f'Pixel updates: {timings[simulation.TIMING_ALL_PIXEL_UPDATES]:.3g} s   '
+            f'(temperature {timings[simulation.TIMING_PIXEL_TEMP_UPDATES]:.3g} s, '
+            f'geopotential {timings[simulation.TIMING_PIXEL_GEOPOTENTIAL_UPDATES]:.3g} s, '
+            f'density {timings[simulation.TIMING_PIXEL_DENSITY_UPDATES]:.3g} s)')
 
 
 class PixelInfoWindow(tk.Frame):
     def __init__(self, master, atmosphere, pixel_var):
         super().__init__()
         self.master = tk.Toplevel(master)
-        
         self.atmosphere = atmosphere
         self.pixel_name = pixel_var.get()
-        
         self.master.title(f'CLAuDE: Pixel Inspection for pixel {self.pixel_name}')
         center_window(self.master, 1000, 1000)
-        
-        self.draw_figure_on_canvas()
-        # self.plot_pixel_neighbour_heating()
-        self.plot_voxel()
-        
-    def draw_figure_on_canvas(self):
-        # Set up plots
-        self.fig = plotting_init("pixel_info")
-        
-        # creating the Tkinter canvas 
-        # containing the Matplotlib figure 
-        self.canvas_frame = tk.Frame(self.master)
-        self.canvas_frame.pack(fill=tk.BOTH, expand=1)
-        
-        canvas = FigureCanvasTkAgg(self.fig, master = self.canvas_frame)
+        self.fig = plotting_init('pixel_info')
+        frame = tk.Frame(self.master)
+        frame.pack(fill=tk.BOTH, expand=1)
+        canvas = FigureCanvasTkAgg(self.fig, master=frame)
         canvas.get_tk_widget().pack()
         canvas.draw()
-
-        # creating the Matplotlib toolbar
-        toolbar = NavigationToolbar2Tk(canvas, self.canvas_frame) 
-        toolbar.update()
-        
-    def plot_pixel_neighbour_heating(self):
-        plot_pixel_and_neighbour_heating(self.fig, self.atmosphere, int(self.pixel_name))
-        
-    def plot_voxel(self):
+        NavigationToolbar2Tk(canvas, frame).update()
         plot_voxel(self.fig, self.atmosphere, int(self.pixel_name))
 
-def gui():
-    global root
-    root = tk.Tk()
-    root.eval('tk::PlaceWindow . center')
-    
-    menu = tk.Menu(root)
-    menu.add_command(label="Exit", command=kill_all)
-    root.config(menu=menu)
 
-    BuildAtmosphereWindow(root)
+def gui(settings=None, settings_path='settings.toml'):
+    global root
+    if settings is None:
+        settings = run_settings.load()
+    root = tk.Tk()
+    menu = tk.Menu(root)
+    menu.add_command(label='Exit', command=kill_all)
+    root.config(menu=menu)
+    SettingsWindow(root, settings, settings_path)
     root.mainloop()
+
 
 def kill_all():
     for widget in root.winfo_children():
         widget.destroy()
     root.destroy()
-
-def build_atmosphere_shim(n: int):
-    global atmosphere_built 
-    if not atmosphere_built:
-        atmosphere_built = True
-        
-        grid.build_atmosphere(n)
-
-

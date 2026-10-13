@@ -356,7 +356,6 @@ class Atmosphere:
 
     def fetch_surface_pressure(self):
         self.surface_pressure = self.pixel_fields.surface_pressure.tolist()
-        print(round(math.exp(np.min(self.surface_pressure))/100, 2), round(math.exp(np.max(self.surface_pressure))/100, 2))
 
     def fetch_surface_temp(self):
         self.ground_temperature = self.pixel_fields.ground_temp.tolist()

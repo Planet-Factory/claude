@@ -1,0 +1,71 @@
+# CLAuDE run settings
+#
+# Everything about a run is set here. To run with these settings:
+#     python main.py                    (reads settings.toml)
+#     python main.py my_run.toml        (reads another settings file)
+#     python main.py --gui              (shows these settings in a window first)
+# Copy this file to set up different runs; the examples folder has some.
+# Anything left out of a copy takes its default (the values shown here; see
+# DEFAULTS in run_settings.py).
+
+[grid]
+# number of pixels, spread evenly over the planet. More pixels show finer
+# detail but are slower: 150 runs ~100 days in 2 minutes; mid-latitude
+# weather systems need about 1200 or more (see PERFORMANCE.md)
+points = 150
+# number of layers in the vertical (20 is enough for the current physics)
+levels = 20
+# timestep in seconds, or "auto": the longest timestep that is stable for
+# the grid, up to 17 minutes (more pixels need shorter timesteps). A number
+# is used for the spin-up grid (below) too
+timestep = "auto"
+
+[run]
+# total length of the run, in days (including any spin-up below)
+days = 120
+# carry on from a saved state (a .npz file written by an earlier run),
+# instead of starting from a still, uniform atmosphere. "" to start afresh
+start_from = ""
+
+[spin_up]
+# A model started from rest takes 2-3 months for its lower atmosphere to
+# settle into a steady climate. That is quick at low resolution and slow at
+# high resolution. So the run can start on a cheaper grid, and switch to the
+# grid set in [grid] above once the climate has settled.
+# Number of days to run on the cheaper grid first (0: no spin-up)
+days = 0
+# the cheaper grid
+points = 150
+levels = 20
+# size (in kelvin) of the random disturbances added to the temperature when
+# switching, which start mid-latitude weather systems off on the new grid
+# (a smooth low-resolution state has none). 0 for none
+seed_noise = 0.1
+
+[output]
+# folder for saved states and pictures (created if needed)
+folder = "output"
+# save the model state every this many days (0: never). A saved state can
+# be used to carry on later (run.start_from)
+save_every_days = 10
+# also save a picture of the plot each time the state is saved
+save_plots = true
+# what to show while running: "zonal" (averages around each line of
+# latitude: temperature, winds and the overturning circulation), "map" (a
+# map of the middle layer: geopotential height and winds), or "none" (fastest)
+plot = "zonal"
+# redraw the plot every this many timesteps
+plot_every_steps = 12
+
+[physics]
+# switch parts of the model on or off, e.g. to see what each one does
+advect_temperature = true          # winds carry heat sideways
+horizontal_advection_order = 2     # 2: accurate; 1: the simple, more diffusive scheme
+convective_adjustment = true       # mix layers that are unstable (warm air under cold)
+
+[planet]
+# The planet. These take effect when the model starts.
+radius = 6.4e6            # metres (Earth: 6.4e6)
+day_length = 24           # hours, from one sunrise to the next (Earth: 24)
+gravity = 9.81            # metres per second squared (Earth: 9.81)
+star_brightness = 1000    # sunlight arriving where the sun is overhead, W/m^2 (before reflection)

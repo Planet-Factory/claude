@@ -1,0 +1,108 @@
+'''Reading run settings from a settings file (see settings.toml).
+
+    settings = run_settings.load('my_run.toml')
+    settings['grid']['points']        # e.g. 1200
+
+Anything not in the file takes its value from DEFAULTS below. A setting
+that isn't one of these (e.g. a misspelt name) is an error, rather than
+being silently ignored.
+
+The planet's settings change constants in claude_constants.py, which the
+other model files read when they are first imported. So apply_planet()
+must be called before importing them (main.py does this).'''
+import copy
+import math
+import tomllib
+
+import claude_constants
+
+DEFAULTS = {
+    'grid': {'points': 150, 'levels': 20, 'timestep': 'auto'},
+    'run': {'days': 120.0, 'start_from': ''},
+    'spin_up': {'days': 0.0, 'points': 150, 'levels': 20, 'seed_noise': 0.1},
+    'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
+               'plot': 'zonal', 'plot_every_steps': 12},
+    'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
+                'convective_adjustment': True},
+    'planet': {'radius': 6.4e6, 'day_length': 24.0, 'gravity': 9.81, 'star_brightness': 1000.0},
+}
+
+PLOT_TYPES = ('zonal', 'map', 'none')
+
+
+def load(path=None):
+    '''the settings in the file at path (or the defaults, if path is None),
+    as a dictionary of sections, each a dictionary of settings'''
+    settings = copy.deepcopy(DEFAULTS)
+    if path is None:
+        return settings
+    with open(path, 'rb') as file:
+        from_file = tomllib.load(file)
+    for section, values in from_file.items():
+        if section not in settings:
+            raise ValueError(f'{path}: unknown section [{section}]; the sections are '
+                             + ', '.join(f'[{name}]' for name in DEFAULTS))
+        for name, value in values.items():
+            if name not in settings[section]:
+                raise ValueError(f'{path}: unknown setting "{name}" in [{section}]; the settings there are '
+                                 + ', '.join(DEFAULTS[section]))
+            settings[section][name] = value
+    check(settings, path)
+    return settings
+
+
+def check(settings, path='settings'):
+    '''raise an error explaining any setting that can't be used'''
+    def fail(message):
+        raise ValueError(f'{path}: {message}')
+    grid, spin_up, output = settings['grid'], settings['spin_up'], settings['output']
+    for section in (grid, spin_up):
+        if int(section['points']) < 12 or int(section['levels']) < 2:
+            fail('a grid needs at least 12 points and 2 levels')
+    if grid['timestep'] != 'auto' and not (isinstance(grid['timestep'], (int, float)) and grid['timestep'] > 0):
+        fail('grid.timestep must be "auto" or a number of seconds')
+    if spin_up['days'] < 0 or settings['run']['days'] <= 0:
+        fail('run.days must be more than 0, and spin_up.days at least 0')
+    if spin_up['days'] >= settings['run']['days']:
+        fail(f'the spin-up ({spin_up["days"]} days) must be shorter than the whole run ({settings["run"]["days"]} days)')
+    if output['plot'] not in PLOT_TYPES:
+        fail(f'output.plot must be one of {", ".join(PLOT_TYPES)}')
+    if settings['physics']['horizontal_advection_order'] not in (1, 2):
+        fail('physics.horizontal_advection_order must be 1 or 2')
+
+
+def save(settings, path):
+    '''write settings to a settings file (without the explanations in settings.toml)'''
+    def as_toml(value):
+        if isinstance(value, bool):
+            return 'true' if value else 'false'
+        if isinstance(value, str):
+            return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        return repr(value)
+    with open(path, 'w', encoding='utf-8') as file:
+        file.write('# CLAuDE run settings (see settings.toml for what each one does)\n')
+        for section, values in settings.items():
+            file.write(f'\n[{section}]\n')
+            for name, value in values.items():
+                file.write(f'{name} = {as_toml(value)}\n')
+
+
+def apply_planet(settings):
+    '''set the planet's constants in claude_constants. Call before importing
+    the rest of the model (which copies the constants when imported)'''
+    planet = settings['planet']
+    claude_constants.PLANETARY_RADIUS = float(planet['radius'])
+    claude_constants.DAY = float(planet['day_length']) * 3600
+    claude_constants.ANGULAR_SPEED = 2 * math.pi / claude_constants.DAY
+    claude_constants.YEAR = claude_constants.DAY * 365.25
+    claude_constants.GRAVITY = float(planet['gravity'])
+    claude_constants.LUMINOSITY = float(planet['star_brightness'])
+
+
+def apply_physics(settings):
+    '''set the physics switches in simulation.py (these can be changed at any time)'''
+    import simulation
+    physics = settings['physics']
+    simulation.ADVECT_TEMPERATURE = bool(physics['advect_temperature'])
+    simulation.HORIZONTAL_ADVECTION_ORDER = int(physics['horizontal_advection_order'])
+    simulation.CONVECTIVE_ADJUSTMENT = bool(physics['convective_adjustment'])

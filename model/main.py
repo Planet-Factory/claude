@@ -1,40 +1,58 @@
+'''Runs CLAuDE, as set up in a settings file (see settings.toml):
+
+    python main.py                    reads settings.toml (next to this file)
+    python main.py my_run.toml        reads another settings file
+    python main.py --gui              shows the settings in a window, to check
+                                      or change them, then runs in the window
+
+The model state is saved regularly (see [output] in the settings), and a
+saved state can be carried on from later (run.start_from).'''
 import argparse
-import grid
-import simulation as simulation
-from gui import gui
-from claude_constants import DAY
-from claude_plotting import plotting_init, pixel_boundaries_viz, visualise_pixels, plot_voxel
+import math
+import os
 
+import run_settings
 
-parser = argparse.ArgumentParser()
-parser.add_argument('--gui', dest='use_gui', action='store_true')
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('settings', nargs='?', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'settings.toml'),
+                    help='settings file (default: settings.toml)')
+parser.add_argument('--gui', dest='use_gui', action='store_true', help='use the graphical interface')
 args = parser.parse_args()
 
+settings = run_settings.load(args.settings)
+# the planet's constants must be set before the rest of the model is imported
+run_settings.apply_planet(settings)
+
 if args.use_gui:
-    gui()
+    from gui import gui
+    gui(settings, args.settings)
 else:
-    # initialise atmosphere, create points at initial temperatures
-    atmosphere = grid.build_atmosphere(150)
+    import matplotlib.pyplot as plt
+    from claude_plotting import plotting_init
+    from model_run import ModelRun
 
-    # for pixel in atmosphere.pixels:
-    #     print(pixel.name)
-    #     pixel_boundaries_viz(pixel)
+    run = ModelRun(settings)
+    output = settings['output']
+    figure = plotting_init('CLAuDE') if output['plot'] != 'none' else None
+    if figure is not None:
+        figure.set_size_inches((10, 6))
+    next_report = math.floor(run.day)
 
-    # visualise_pixels(atmosphere)
-    # polar_diagnostic_plotting(atmosphere)
-    fig = plotting_init("CLAuDE")
+    while not run.finished:
+        run.step()
+        if figure is not None and run.steps % int(output['plot_every_steps']) == 0:
+            run.plot(figure)
+            if not plt.fignum_exists(figure.number):        # window closed: stop
+                print(f'Plot window closed: stopping at day {run.day:.1f}')
+                break
+        if run.day >= next_report:
+            print(f'day {run.day:.1f}')
+            next_report = math.floor(run.day) + 1
 
-    sun_lon = 0  # where the sun is initially overhead
-    time = 0     # start the clock
-
-    # time, sun_lon = simulation.load(atmosphere)
-
-    while True:
-
-        # output how far we are into the simulation
-        print('TIME: ', str(round(time / DAY, 2)).zfill(2), "days")
-
-        # perform calculations, move onto the next time step
-        sun_lon, time, _ = simulation.run(sun_lon, time, atmosphere, fig)
-
-        # simulation.save(sun_lon, time, atmosphere)
+    if run.finished:
+        print(f'Finished {run.day:.1f} days')
+    if output['save_every_days'] > 0 and run.last_saved != run.time:
+        run.save()      # the final state
+    if figure is not None and plt.fignum_exists(figure.number):
+        plt.ioff()
+        plt.show()      # keep the final plot open

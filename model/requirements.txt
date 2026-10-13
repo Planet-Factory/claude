@@ -1,5 +1,6 @@
+# Python 3.11 or later (settings files are read with tomllib)
 # tested with numpy 1.24 / scipy 1.10 / matplotlib 3.7 (Python 3.11)
-# and numpy 2.5 / scipy 1.18 (Python 3.14)
+# and numpy 2.5 / scipy 1.18 / matplotlib 3.11 (Python 3.14)
 numpy>=1.24
 scipy>=1.10
 matplotlib>=3.7

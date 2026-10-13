@@ -1,9 +1,11 @@
 # Likely next steps
 
-The "dry dynamical core" is now stable and tested. This is the part that moves air around and handles heat, without water. The next steps fall into four groups:
+The "dry dynamical core" is stable and tested. This is the part that moves air around and handles heat, without water. Section 2 (infrastructure) is now done too: runs are set up in a settings file, can be saved, resumed, and spun up at low resolution, and are checked automatically.
 
-1. finishing touches to that core;
-2. infrastructure the bigger features depend on;
+The next steps fall into four groups:
+
+1. finishing touches to the dry core, including one important problem found in testing (1.4);
+2. infrastructure (done);
 3. new physics and features;
 4. speed.
 
@@ -20,71 +22,81 @@ Each step also lists what it depends on.
 ## Suggested order at a glance
 
 ```
- 1. Realistic ground heat capacity       (S)  ─┐
- 2. Save / load model state              (S-M) ├─► 5. Low-res spin-up, then switch to high res (M)
- 3. Better horizontal advection          (S)   │
- 4. Seasons                              (S)  ─┘
- 6. Land/sea and terrain maps            (M-L) ─► needs 1; mountains need 7
- 7. Terrain in the dynamics              (M)
- 8. Water vapour and rain                (L)  ─► needs 3; best after 6
- 9. Clouds and separate greenhouse gases (L)  ─► needs 8
-10. Faster timestepping                  (M-L)  independent; makes everything at high resolution cheaper
+ 1. Realistic ground heat capacity           DONE
+ 2. Better horizontal advection              DONE
+ 3. Curvature terms; smoothing fix           DONE
+ 4. Save/load, spin-up, settings, tests      DONE
+ 5. Angular momentum: fix its numerical source   (M-L)  most important next step (1.4)
+ 6. Seasons                                  (S)
+ 7. Land/sea and terrain maps                (M-L) ─► mountains need 8
+ 8. Terrain in the dynamics                  (M)
+ 9. Water vapour and rain                    (L)   ─► best after 5 and 7
+10. Clouds and separate greenhouse gases     (L)   ─► needs 9
+11. Faster timestepping                      (M-L)  independent; makes everything at high resolution cheaper
 ```
 
 ---
 
 ## 1. Finish the dry core
 
-### 1.1 Realistic ground heat capacity (S)
-The ground's heat capacity is deliberately set about 10–100× too low (`1E5` in `grid.py`). Its temperature therefore swings wildly between day and night, which was useful for flushing out instabilities. Now that the core is stable it should be raised to a realistic value, about 10⁶–10⁷ for land, and the stress tests re-run. This is the first step towards an ocean: a simple "slab ocean" is the same idea with a much larger value, about 2×10⁸, equivalent to 50 m of water.
+### 1.1 Realistic ground heat capacity: DONE
+Raised from the stress-test value of 1E5 to 1E6 J m⁻² K⁻¹, typical of land (`GROUND_HEAT_CAPACITY` in `claude_constants.py`). The daily swing in tropical ground temperature fell from about 60 K to about 10 K, and the hottest midday ground from about 350 K to 320 K. This is the first step towards an ocean: a simple "slab ocean" is the same idea with a much larger value, about 2×10⁸, equivalent to 50 m of water.
 
-### 1.2 Less diffusive horizontal advection (S)
-Heat is currently carried sideways by a simple, very robust scheme ("first-order upwind") that smears features out. A more accurate version that reuses the existing gradient matrices has been prototyped and tested:
-- it is 5× less diffusive;
-- it was stable in 5 test runs;
-- it strengthens the jet streams, which changes the model's climate.
+**Still open:** the ground stays 15–18 K warmer on average than the lowest layer of air. That isn't the heat capacity. The ground–air heat exchange is weak in light winds, and with no water there's no evaporation to carry heat away, which on Earth carries more heat than direct heating of the air does. Water vapour (3.3) is the main fix; the heat-exchange coefficient is worth revisiting with the land/sea map (3.1).
 
-It's left out until the team decides whether to adopt it. It also matters for water vapour (section 3.3), where smearing would spread humidity unrealistically.
+### 1.2 Less diffusive horizontal advection: DONE
+Heat was carried sideways by a simple, very robust scheme ("first-order upwind") that smears features out. The default is now a second-order scheme that estimates the value at each boundary from the upwind pixel's value and gradient, limited so it can't overshoot (`HORIZONTAL_ADVECTION_ORDER` in `simulation.py`; set it to 1 for the old scheme). Carrying a smooth blob once around the planet keeps 70% of its peak instead of 16% (`check_model.py`, check 7). Weather systems now form at lower resolution and sooner (at 1,200 pixels, from about day 40 instead of 55), and are about twice as energetic.
 
-### 1.3 Smaller dynamics improvements (S–M each)
-- **Curvature terms:** the wind equations leave out some small terms that arise because the planet is a sphere. Treating the wind as a 3D vector when moving it around would include them naturally.
-- **Better timestepping:** the model uses the simplest timestepping method (forward Euler), which slightly amplifies waves every step. A third-order Runge–Kutta method (RK3) is standard with this kind of grid. It costs about 3× per step, but would let the artificial smoothing and the damping at the top of the model both be weakened.
-- **Over-damping where pixel sizes change:** the noise smoothing over-damps the wind slightly in the ring where small pixels meet large ones. A small change to how it weights each link would fix this.
+**Still to do:** compare the jets against the published Held and Suarez (1994) benchmark (after 1.4).
+
+### 1.3 Curvature terms and smoothing: DONE
+- **Curvature terms:** the wind is now advected as a 3D vector (`dynamics.wind_advection`), which includes the terms that arise because east and south point in different directions around a sphere. A steadily rotating atmosphere in balance had a leftover force of 5×10⁻⁵ m/s² at every resolution without them; with them, it shrinks from 3×10⁻⁶ at 150 pixels to 4×10⁻⁸ at 2,400, as it should.
+- **Over-damping where pixel sizes change:** the smoothing's links are now weighted by the local pixel spacing instead of 1/distance². It damped the ring where small pixels meet large ones 8–14× harder than elsewhere; now within 2×.
+- **Better timestepping (RK3): decided against for now.** It would be more accurate, but harder to follow, which matters for a teaching model.
+
+### 1.4 Angular momentum: a numerical source (M–L) — the most important next step
+An angular-momentum budget of the model (the "spin" of the atmosphere around the planet's axis) found that **the model creates westerly angular momentum that the equations say shouldn't exist**: about 1% of the atmosphere's relative angular momentum per day at 300 pixels, about a third as large as the torque from surface friction. It was there before this round's changes (with the old wind advection it was 1.5×10¹⁹ N m, now 1.7×10¹⁹).
+
+Consequences:
+- The **sponge** at the top of the model (which damps winds above ~12 km to zero) is currently what removes it, so the steady state has **surface easterlies at every latitude** (on Earth: westerlies at 35–60°) and **westerlies above the equator** (on Earth: weak winds). Removing the sponge, or making it damp only waves, lets the upper winds grow steadily (to 34 m/s at the top by day 120, still growing) - so the sponge must stay until the source is fixed.
+- Jet strengths and surface winds should be read with this in mind; temperatures, the overturning circulation and weather systems are less affected.
+
+Where it comes from: the budget shows it in the **Coriolis term**. Each boundary stores the full wind vector, but air only moves between pixels with the part of the wind *across* each boundary. The part *along* each boundary moves no air, but the Coriolis force still acts on it, so the Coriolis force doesn't exactly match the north-south movement of mass, as it must for angular momentum to be conserved.
+
+The standard fix is a different arrangement of the winds (as in most modern models on similar grids, e.g. "TRiSK" on Voronoi grids, used by the MPAS model): store only the wind across each boundary, and reconstruct the along-boundary part from neighbouring boundaries in a way that conserves energy and angular momentum. It's a substantial change to `dynamics.py` and the gradient operators, which should be tested against the budget scripts used to find the problem (worth adding to `check_model.py` as a check).
 
 ---
 
-## 2. Infrastructure
+## 2. Infrastructure: DONE
 
-### 2.1 Save and load the model state (S–M)
-`simulation.save()` / `load()` exist, but predate the current data layout and no longer match it. Since every variable now lives in a few numpy arrays (`atmosphere.pixel_fields`, `atmosphere.boundary_fields`), saving is straightforward: write those arrays, the grid definition and the model time to a file. A `.npz` file is simplest; netCDF is the standard in climate science and opens in common tools. Include a format version number. This step unlocks restarting long runs, sharing results, and the resolution switching in 2.2.
+### 2.1 Save and load the model state: DONE
+`saving.py` saves every variable, the model time and how the grid was made in one compressed numpy file (`.npz`), with a format version number, and loads it again. A run saved, loaded and carried on gives exactly the same results as one that wasn't interrupted (this needed two small fixes, so that building the same grid twice gives exactly the same numbers). The files can also be opened without the model (`np.load`) for analysis.
 
-### 2.2 Spin up at low resolution, then switch to high resolution (M)
-**Why:** a model started from rest takes 60–100 simulated days for the lower atmosphere to settle, and months for the upper atmosphere. At 150 pixels, 100 days takes about 2 minutes. At 2,400 pixels it takes about an hour. Spinning up cheaply and then switching to high resolution for the period you care about saves most of that time.
+### 2.2 Spin up at low resolution, then switch to high resolution: DONE
+`regrid.py` moves a model state onto a different grid (pixels and/or layers): every variable is interpolated, the wind as a 3D vector, the vertical in ln(σ), the atmosphere's total mass is kept exactly, and small random temperature disturbances start off weather systems. In a settings file:
 
-**How:**
-1. Run at low resolution until the climate settles, and save the state (needs 2.1).
-2. Build the high-resolution grid, and interpolate each field from the old pixel positions to the new ones. The code already has the tools for this: scattered-point interpolation is what `gradient_operators.py` is built on.
-   - Interpolate temperature, the logarithm of surface pressure, and ground temperature at the pixel centres.
-   - Winds live on boundaries and have a direction. Interpolate them as 3D vectors, then convert back to east/north components at each new boundary, so they behave correctly near the poles.
-   - If the number of layers changes too, also interpolate in the vertical.
-3. Rescale surface pressure so the total mass of the atmosphere is exactly the same as before.
-4. Run a short settling-in period at the new resolution.
+```
+[spin_up]
+days = 60          # days on the cheaper grid first (0: none)
+points = 150       # the cheaper grid
+levels = 20
+seed_noise = 0.1   # kelvin: disturbances that start weather systems on the new grid
+```
 
-**Things to watch:**
-- **Imbalance shock.** Interpolated fields won't be in exact balance on the new grid, which sets off fast pressure waves for the first few hours. Briefly increasing the noise smoothing usually handles this.
-- **Weather systems need seeding.** A smooth low-resolution state contains no weather systems. At high resolution they grow from small disturbances, so add a little random noise to temperature when switching, so they form in days rather than weeks.
-- **Validation:** compare a switched run with a run started at high resolution from rest. After the settling-in period they should have the same average climate.
+Tested: after the switch the climate (averaged over days 100–120) matches a run started at high resolution from rest, to within the natural variability (0.6–0.7 K and 1 m/s rms), and the runs take 28 instead of 49 minutes (1,200 pixels) or 64 instead of 100 minutes (2,400 pixels). There is no "shock" at the switch. Weather systems form 10–12 days after it, whatever the noise (0 to 1 K): interpolation leaves enough small disturbances. Switching layers (20 to 40) works too.
 
-A natural generalisation is the reverse direction, and "zooming": adding extra pixels over a region of interest partway through a run.
+A run can also carry on from a saved state at a different resolution (set `run.start_from` and a different `[grid]`). Not yet possible from a settings file: adding extra points in one region (`build_atmosphere(n, extra_points=...)` and `regrid.change_resolution` support it).
 
-### 2.3 Regular output and run configuration (S–M)
-- Write snapshots at a chosen interval, building on 2.1.
-- Collect run settings in one configuration file (pixels, layers, timestep, physics switches, planet parameters), rather than spread across `claude_constants.py` and `simulation.py`.
-- Expose them in the GUI. The README lists this as a goal.
+### 2.3 Regular output and run configuration: DONE
+- One **settings file** (`settings.toml`, explained line by line) holds everything about a run: grid, run length, spin-up, output, physics switches and the planet (radius, day length, gravity, sunlight). A misspelt setting is an error, not silently ignored. `python main.py my_run.toml` runs it; `examples/` has three.
+- The state (and a picture of the plot) is **saved every 10 days** by default.
+- The **GUI** (`python main.py --gui`) shows the settings in a form, which can be changed or saved as a new settings file, then runs the model in the window, with buttons to run, pause, step forwards and back, and save the state. (It also fixes two older problems: the window froze while running, and the number-of-points slider was ignored.)
+- The **timestep is chosen automatically** for each grid (the longest stable one, up to 17 minutes), so changing resolution needs no other changes.
 
-### 2.4 Automated testing (S)
-- Run `check_model.py` automatically on every pull request. The repository already has GitHub Actions workflows for linting.
-- Add a short "regression" run that compares against saved results, so unintended changes to the climate are caught.
+### 2.4 Automated testing: DONE
+- `.github/workflows/model_checks.yml` runs on every push and pull request (Python 3.11 and 3.13).
+- `check_model.py` now has 10 checks (~30 s), including advection, saving and loading, changing resolution, and that `settings.toml` matches the defaults.
+- `regression_test.py` runs 10 days and compares with a saved baseline (`regression_baseline.npz`); different Python/numpy/scipy versions differ by ~1e-8, far inside the tolerance (1e-5), while any real change to the physics fails it. After an intended change: `python regression_test.py --update`.
 
 ---
 
@@ -121,7 +133,7 @@ This is the largest and most valuable addition, and needs several pieces:
 1. **Water vapour as a carried quantity.**
    - The advection code already handles any quantity (`advection.calculate_advection(atmosphere, "tracer")`).
    - The vertical scheme already conserves totals exactly.
-   - Horizontal transport of water must also conserve the total exactly: no model should create or destroy water. That means switching it to a "flux form", which counts what crosses each boundary in mass-weighted amounts, and probably using the less diffusive scheme from 1.2.
+   - Horizontal transport of water must also conserve the total exactly: no model should create or destroy water. That means switching it to a "flux form", which counts what crosses each boundary in mass-weighted amounts, reusing the boundary values from the less diffusive scheme in 1.2.
 2. **Evaporation** from the surface, using the same kind of formula as the existing ground–air heat exchange; mainly from the sea, so it pairs with 3.1.
 3. **Condensation and rain.** When air is saturated, remove the excess water as rain and release the stored latent heat into the air. This is a big energy source in the real atmosphere.
 4. **Moist convection.** The existing dry convection scheme stays for dry air. Moist air needs its own scheme, because rising moist air releases heat as it condenses. The natural choice is the "simplified Betts–Miller" scheme from the same paper the radiation is based on (Frierson et al., 2006), or the simpler "moist convective adjustment" (Manabe, 1965).
@@ -135,7 +147,7 @@ This is the largest and most valuable addition, and needs several pieces:
 
 ### 3.5 Seasons and other planets (S)
 - **Seasons:** the sun is currently always overhead at the equator. An axial tilt and an orbit are a few lines in the sunlight calculation in `thermodynamics.py`, and the year length is already defined in `claude_constants.py`.
-- **Other planets:** radius, rotation rate, day length, gravity and the brightness of the star are mostly already parameters, which suits the project's "hypothetical planets" goal. Gravity is still hard-coded as 9.81 in a few places and should become a named constant.
+- **Other planets:** radius, day length (rotation), gravity and the brightness of the star can now be set in the `[planet]` section of a settings file. Tested: 12- and 48-hour days, and a planet half Earth's size with 0.4× gravity, all stable over 120 days. Still to add as settings: the air's composition (gas constant, heat capacity), surface pressure, and the strength of the greenhouse effect (optical depth).
 
 ---
 

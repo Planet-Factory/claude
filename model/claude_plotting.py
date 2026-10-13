@@ -2,117 +2,88 @@ from collections import defaultdict
 import matplotlib.pyplot as plt
 from matplotlib import cm
 import numpy as np
-from scipy.interpolate import griddata
-from scipy.spatial import SphericalVoronoi, geometric_slerp
+from scipy import sparse
+from scipy.spatial import ConvexHull, SphericalVoronoi, geometric_slerp
 
-from claude_constants import DAY, PLANETARY_RADIUS
+from claude_constants import DAY, GRAVITY, PLANETARY_RADIUS
 from common_functions import polar_to_cartesian
 import dynamics
 from grid import Atmosphere, Boundary, Pixel
 
-# how many points to plot pole-to-pole,
-# plot twice this many across all longitudes
-resolution = 45
+def unit_vectors_on(lon, lat):
+    '''3D unit vectors of points at longitudes and latitudes (radians)'''
+    return np.stack([np.cos(lat)*np.cos(lon), np.cos(lat)*np.sin(lon), np.sin(lat)], axis=-1)
 
-grid_longitudes = np.linspace(-np.pi, np.pi, 2*resolution)
-grid_latitudes = np.linspace(0, np.pi, resolution)
 
-GRID_LATS, GRID_LONS = np.meshgrid(grid_latitudes, grid_longitudes)
-
-cartesian_grid = []
-for i in range(len(grid_latitudes)):
-    for j in range(len(grid_longitudes)):
-        cartesian_grid.append((grid_latitudes[i], grid_longitudes[j]))
-
-test_list = polar_to_cartesian(cartesian_grid)
+def triangle_interpolation(points, targets):
+    '''a sparse matrix that interpolates values at points (3D unit vectors,
+    e.g. pixel centres) linearly onto targets, within the triangles that join
+    neighbouring points. Calculated once for each grid (see plotting()), so
+    that drawing a map each time is just a matrix multiplication.'''
+    hull = ConvexHull(points)
+    triangles = hull.simplices
+    normals, offsets = hull.equations[:, :3], -hull.equations[:, 3]
+    rows, columns, weights = [], [], []
+    for first in range(0, len(targets), 2000):
+        chunk = targets[first:first + 2000]
+        # the triangle a direction passes through is the face of the hull the
+        # ray from the centre meets first
+        facing = chunk @ normals.T / offsets
+        face = np.argmax(facing, axis=1)
+        corners = points[triangles[face]]                  # (targets, 3 corners, 3)
+        # barycentric weights: solve corners^T w = target (then normalise)
+        w = np.linalg.solve(np.transpose(corners, (0, 2, 1)), chunk[:, :, None])[:, :, 0]
+        w /= w.sum(axis=1, keepdims=True)
+        rows.append(np.repeat(np.arange(first, first + len(chunk)), 3))
+        columns.append(triangles[face].ravel())
+        weights.append(w.ravel())
+    return sparse.csr_matrix((np.concatenate(weights), (np.concatenate(rows), np.concatenate(columns))),
+                             shape=(len(targets), len(points)))
 
 
 def plotting(fig, atmosphere, time, plot_index):
-    ''' use this within the simulation run() loop'''
-    plt.figure(num="CLAuDE")
-    plt.cla()
+    '''a map of one layer (plot_index): the height of the layer
+    (geopotential / g) as filled contours, and the wind as arrows. Use
+    this within the simulation run() loop. The middle layer (sigma ~0.5,
+    ~5 km up) is the usual choice, like a weather map at 500 hPa: winds blow
+    along the contours, anticlockwise round lows in the northern hemisphere.'''
+    plt.figure(fig.number)
+    fig.clf()
 
-    regridded_u = griddata(
-        atmosphere.boundary_locations, atmosphere.winds[0][plot_index],
-        (GRID_LATS, GRID_LONS),
-        method='linear',
-        fill_value=0.0
-    )
-    regridded_u = np.transpose(regridded_u)
+    # a regular latitude-longitude grid, every 2 degrees, for the contours,
+    # and every 10 degrees for the wind arrows
+    longitudes = np.radians(np.arange(-180, 181, 2.0))
+    latitudes = np.radians(np.arange(-90, 91, 2.0))
+    arrow_lon, arrow_lat = np.meshgrid(np.radians(np.arange(-180, 180, 10.0)), np.radians(np.arange(-80, 81, 10.0)))
+    # (the interpolation onto these grids is worked out once per atmosphere)
+    if getattr(atmosphere, 'map_interpolation', None) is None:
+        lon_grid, lat_grid = np.meshgrid(longitudes, latitudes)
+        atmosphere.map_interpolation = (
+            triangle_interpolation(np.array(atmosphere.cartesian_coords), unit_vectors_on(lon_grid, lat_grid).reshape(-1, 3)),
+            triangle_interpolation(np.array(atmosphere.cartesian_coords_boundaries),
+                                   unit_vectors_on(arrow_lon, arrow_lat).reshape(-1, 3)))
+    to_map, to_arrows = atmosphere.map_interpolation
 
-    regridded_v = griddata(
-        atmosphere.boundary_locations, atmosphere.winds[1][plot_index],
-        (GRID_LATS, GRID_LONS),
-        method='linear',
-        fill_value=0.0
-    )
-    regridded_v = np.transpose(regridded_v)
+    height = atmosphere.pixel_fields.geopotential[:, plot_index] / GRAVITY
+    plt.contourf(np.degrees(longitudes), np.degrees(latitudes),
+                 (to_map @ height).reshape(len(latitudes), len(longitudes)), levels=20)
+    colour_bar = plt.colorbar()
+    colour_bar.set_label('Height of layer (m)', rotation=270, labelpad=15)
 
-    # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.temperature_interp[plot_index](test_list).reshape(
-    #                  len(grid_latitudes), len(grid_longitudes))
-    #              )
+    # winds, interpolated as 3D vectors, then turned into east and north components
+    ops = atmosphere.ops
+    wind = (atmosphere.boundary_fields.wind_u[:, plot_index, None]*ops.boundary_east
+            + atmosphere.boundary_fields.wind_v[:, plot_index, None]*ops.boundary_south)
+    wind = (to_arrows @ wind).reshape(arrow_lon.shape + (3,))
+    east = np.stack([-np.sin(arrow_lon), np.cos(arrow_lon), np.zeros_like(arrow_lon)], axis=-1)
+    north = np.stack([-np.sin(arrow_lat)*np.cos(arrow_lon), -np.sin(arrow_lat)*np.sin(arrow_lon), np.cos(arrow_lat)], axis=-1)
+    plt.quiver(np.degrees(arrow_lon), np.degrees(arrow_lat), (wind*east).sum(-1), (wind*north).sum(-1))
 
-    plt.contourf(grid_longitudes, grid_latitudes,
-                 atmosphere.interpolator(atmosphere.geopotential[plot_index])(test_list).reshape(
-                     len(grid_latitudes), len(grid_longitudes))
-                 )
-
-    # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.gt_interp(test_list).reshape(
-    #                  len(grid_latitudes), len(grid_longitudes))
-    #              )
-
-    # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.omega_interp[plot_index](test_list).reshape(
-    #                  len(grid_latitudes), len(grid_longitudes))
-    #              )
-
-    # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.flux_interp[plot_index](test_list).reshape(
-    #                  len(grid_latitudes), len(grid_longitudes))
-    #              )
-
-    # plt.contourf(grid_longitudes, grid_latitudes,
-    #              atmosphere.sp_interp(test_list).reshape(
-    #                  len(grid_latitudes), len(grid_longitudes))
-    #              )
-
-    plt.quiver(grid_longitudes, grid_latitudes,
-               regridded_u, regridded_v,
-               )
-
-    # option to display pixels and boundaries that go over the pole
-    # for pixel in atmosphere.pixels:
-    #     if pixel.is_polar:
-    #         plt.scatter(pixel.longitude, pixel.latitude, color='red')
-    #         for boundary in pixel.boundaries:
-    #             if boundary.is_polar:
-    #                 plt.scatter(boundary.longitude,
-    #                             boundary.latitude, color='green')
-    #             else:
-    #                 plt.scatter(boundary.longitude,
-    #                             boundary.latitude, color='green', s=0.25)
-    #     if not pixel.is_polar:
-    #         plt.scatter(
-    #             pixel.longitude, pixel.latitude,
-    #             color='black', s=0.2
-    #         )
-    ###
-
-    # option to display where boundary/velocity points
-    # and resample points are located
-    # plt.scatter(atmosphere.boundary_longitudes,
-    #             atmosphere.boundary_latitudes, s=0.1, color='black')
-    # plt.scatter(atmosphere.longitudes,
-    #             atmosphere.latitudes, s=0.8, color='blue')
-    # plt.scatter(GRID_LONS, GRID_LATS, s=0.2, color='green')
-    ###
-
-    plt.xlabel('Longitude')
-    plt.ylabel('Latitude')
-    plt.title('TIME: ' + str(round(time / DAY, 2)).zfill(2) + " days")
-
+    plt.xlim(-180, 180)
+    plt.ylim(-90, 90)
+    plt.xlabel('Longitude (degrees)')
+    plt.ylabel('Latitude (degrees)')
+    plt.title(f'Layer at sigma = {atmosphere.levels[plot_index]:.2f}.  TIME: {time / DAY:.2f} days')
     plt.pause(0.01)
 
 
@@ -182,7 +153,7 @@ def advection_diagnostic_plotting(fig, atmosphere, pixel_number):
 
     index = -1
 
-    plt.figure(num="CLAuDE")
+    plt.figure(fig.number)
     plt.cla()
 
     chosen_pixel = atmosphere.pixels[pixel_number]
@@ -254,7 +225,7 @@ def plotting_init(plot_num: str):
     return fig
 
 
-def visualise_pixels(atmosphere):
+def visualise_pixels(atmosphere, fig=None):
     '''display the pixels created in the atmosphere object, the centre points,
     boundaries, and voronoi vertices
     NB this looks DREADFUL with more than ~50 points, use cautiously
@@ -274,7 +245,8 @@ def visualise_pixels(atmosphere):
 
     # plot a sphere for the underlying planet
     t_vals = np.linspace(0, 1, 2000)
-    fig = plt.figure(num="CLAuDE")
+    if fig is None:
+        fig = plt.figure(num="CLAuDE")
     ax = fig.add_subplot(111, projection='3d')
     # plot the unit sphere for reference (optional)
     u = np.linspace(0, 2 * np.pi, 100)

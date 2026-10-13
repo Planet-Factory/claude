@@ -4,14 +4,14 @@ All timings were measured on one Windows 10 desktop, using Python 3.11 with 4 th
 
 ## The two settings that matter
 
-- **Pixels** (horizontal resolution): `build_atmosphere(n_points)`, or `run_zonal.py --points N`. More pixels means smaller pixels, so finer detail.
-- **Layers** (vertical resolution): `n_levels`, or `--levels`. The default is 20.
+- **Pixels** (horizontal resolution): `points` in the `[grid]` section of a settings file (or `build_atmosphere(n_points)`). More pixels means smaller pixels, so finer detail.
+- **Layers** (vertical resolution): `levels` in `[grid]`. The default is 20.
 
 The cost of a simulated day grows faster than the number of pixels, for two reasons:
 - each timestep has more work to do;
 - smaller pixels need shorter timesteps, so a simulated day takes more timesteps.
 
-The timestep limit is roughly 2 seconds per km of the smallest distance between pixel centres. `run_zonal.py` picks a safe timestep automatically. With `main.py`, change `DT` in `claude_constants.py` by hand. `build_atmosphere` prints the recommended maximum every time it builds a grid.
+The timestep limit is roughly 2.5 seconds per km of the smallest distance between pixel centres (tested: 150 pixels stable at 4,080 s and unstable at 4,590 s; 1,200 pixels unstable at 1,500 s). The model picks a safe timestep for each grid automatically (2 s per km, up to 17 minutes), and prints it when it builds the grid.
 
 ## Timings
 
@@ -44,10 +44,12 @@ The model starts from a uniform, motionless atmosphere and has to "spin up" befo
 | Day/night heating cycle | Immediate (from day 1) |
 | Basic pattern: warm tropics, cold poles, trade winds, Hadley circulation | 20–40 days |
 | Lower atmosphere (where weather happens) close to a steady climate | 60–100 days |
-| Mid-latitude weather systems first appear (needs ≤650 km pixels, see below) | Day 25–55, depending on resolution |
+| Mid-latitude weather systems first appear | About day 40 at 1,200–2,400 pixels; later, and weaker, at lower resolution (see below) |
 | Upper atmosphere (above ~12 km) at equilibrium | Many months: still cooling at day 80 |
 
 So a run of 100–120 days is a good default for looking at the lower atmosphere.
+
+**Spin-up saves most of this wait.** Running the first 60 days on a 150-pixel grid, then switching to the full grid (the `[spin_up]` settings), gives the same climate by day 100–120 as running at full resolution from the start, in about half the time: 28 instead of 49 minutes at 1,200 pixels, 64 instead of 100 minutes at 2,400 pixels (measured with several runs sharing the computer; on their own both are faster). Weather systems form 10–12 days after the switch.
 
 ## What you will and won't see
 
@@ -57,42 +59,42 @@ So a run of 100–120 days is a good default for looking at the lower atmosphere
 - warm equator and cold poles, with temperature falling with height, and a tropopause at about 12 km;
 - the day/night cycle;
 - the Hadley circulation: rising air at the equator and sinking air in the subtropics;
-- easterly "trade winds" near the surface in the tropics;
-- broad westerly jet streams at mid-latitudes, but weak (about 12 m/s, against 30–50 m/s on Earth);
+- broad westerly winds aloft, about 15 m/s in the zonal mean (Earth's jets: 30–50 m/s);
 - the model's overall energy balance.
 
-**Not visible:** mid-latitude weather systems. These are the rotating high and low pressure systems, about 1,000–3,000 km across, that carry heat towards the poles and drive the strong jet streams. Pixels this size are too coarse for them to form at all, so the atmosphere here is unrealistically calm and smooth.
+**Only weakly:** mid-latitude weather systems. These are the rotating high and low pressure systems, about 1,000–3,000 km across, that carry heat towards the poles. At these resolutions they appear late and stay weak: around day 60–70 at 600 pixels, day 110 at 300, and day 200 at 150 (with the less diffusive advection; before it, they never formed below ~650 km pixels).
 
-**Good for:** quick experiments, testing code changes, teaching the basic structure of the atmosphere, and changing planetary parameters to see the broad effect. A 100-day run at 150 pixels takes 2 minutes.
+**Good for:** quick experiments, testing code changes, teaching the basic structure of the atmosphere, changing planetary parameters to see the broad effect, and spinning up the climate before switching to a finer grid. A 100-day run at 150 pixels takes 2 minutes.
 
-### 1,200–1,600 pixels (570–650 km): weather systems appear
+### 1,200–1,600 pixels (570–650 km): weather systems
 
-**Visible:** everything above, plus mid-latitude weather systems, which develop after about 55 days at 1,200 pixels.
-- Once they form, the energy in the swirling motion rises about tenfold.
+**Visible:** everything above, plus vigorous mid-latitude weather systems, from about day 40 at 1,200 pixels.
+- Once they form, the energy in the swirling motion rises about a hundredfold, to about 15 (m/s)² per unit mass.
 - They carry much more heat towards the poles.
-- The jet streams strengthen to 25–30 m/s, closer to Earth's.
-- In the live plot this shows as the jets intensifying and the zonal-mean picture becoming noisier from frame to frame.
+- Local winds reach 30–40 m/s; the zonal-mean jets stay around 15–17 m/s.
+- In the live plot this shows as the zonal-mean picture becoming noisier from frame to frame; the "map" plot shows the systems themselves.
 
-**Only approximately:** the systems are just barely resolved, a few pixels across, so they are fewer, weaker and smoother than real ones.
+**Only approximately:** the systems are just barely resolved, a few pixels across, so they are smoother than real ones.
 
-**Good for:** the smallest setup that shows realistic mid-latitude dynamics. A 120-day run takes about 25 minutes with 20 layers.
+**Good for:** the smallest setup that shows realistic mid-latitude dynamics. A 120-day run takes about 25 minutes with 20 layers, or about 15 with a 60-day spin-up at 150 pixels.
 
 ### 2,400–4,800 pixels (330–460 km): better-resolved weather
 
 **Visible:**
-- weather systems form sooner (about day 45 at 2,400 pixels, and about day 28 at 320 km spacing in tests with a refined region);
-- they are better defined;
-- the jets are steadier: the 2,400-pixel test held 26–29 m/s through day 80.
+- weather systems form at about the same time (day 35–40 at 2,400 pixels) but are more energetic (about 20 (m/s)²);
+- they are better defined.
 
-**Caveat:** 4,800 pixels has been benchmarked, but not stress-tested over a long run.
+**Tested:** 2,400 pixels for 120 days (from rest and after a spin-up); 4,800 pixels for 20 days only.
 
-**Good for:** detailed studies, but runs take hours, so start from a spun-up lower-resolution state once that is possible (see NEXT_STEPS.md).
+**Good for:** detailed studies; use a spin-up (`examples/spin_up_2400.toml`).
 
 ### Mixing pixel sizes
 
 `build_atmosphere(n, extra_points=[...])` adds extra pixels in one region. Tests with up to 1,500 extra points packed into a 20° cap were stable, but:
-- the whole run must use the timestep for the *smallest* pixels;
-- the smoothing over-damps the wind slightly in the ring where small and large pixels meet.
+- the whole run must use the timestep for the *smallest* pixels (chosen automatically);
+- the smoothing damps the wind up to about 2× harder in the ring where small and large pixels meet (it was 8–14× before this was fixed).
+
+Refined regions are not yet available from settings files (only from Python: `build_atmosphere(n, extra_points=...)`).
 
 ### More layers
 
@@ -107,8 +109,9 @@ The physics for these isn't in the model, so no amount of resolution will produc
 | Clouds, rain and humidity, and the storms they power (hurricanes, thunderstorms) | No water vapour yet. Hurricanes would also need pixels of about 50 km or less. |
 | Land/sea contrasts, monsoons, mountains | No surface map or terrain yet; the planet is a uniform, flat surface |
 | Seasons | The sun stays over the equator; there's no axial tilt |
-| Ocean | The ground stores heat only briefly: its heat capacity is deliberately low for now |
+| Ocean | The ground has the heat capacity of land everywhere: it warms and cools each day, but stores no heat between seasons |
 | Realistic stratosphere | It takes many months to settle, and is deliberately damped above ~12 km |
+| Realistic surface winds | Surface winds are easterly at almost every latitude (Earth has westerlies at 35–60°), because of a numerical source of angular momentum and the damping above 12 km that balances it; see NEXT_STEPS.md, 1.4 |
 
 ## Known performance limits
 

@@ -1,0 +1,88 @@
+'''Saving and loading the state of the model, so that a run can be stopped
+and carried on later, shared, or used to start a run at a different
+resolution (see regrid.py).
+
+A saved state is a single compressed numpy file (.npz) holding:
+  - how the grid was made (number of points, extra points, number of
+    layers, gradient method), so that exactly the same grid can be rebuilt;
+  - every variable of every pixel and boundary (atmosphere.pixel_fields and
+    atmosphere.boundary_fields);
+  - the model time, the position of the sun and the timestep;
+  - the planet's main constants, as a check when loading.
+
+    saving.save_state('day_100.npz', atmosphere, time, sun_lon)
+    atmosphere, time, sun_lon = saving.load_state('day_100.npz')
+
+The file can be opened without the model, e.g. np.load('day_100.npz'),
+whose keys are e.g. 'pixel/air_temp' (one row per pixel, one column per
+layer) and 'boundary/wind_u'.'''
+import numpy as np
+
+import claude_constants
+from grid import BOUNDARY_FIELDS, PIXEL_FIELDS, build_atmosphere
+
+# change this if what is saved changes, so old files can be recognised
+FORMAT_VERSION = 1
+
+# constants saved with the state; loading warns if the model's values differ
+PLANET_CONSTANTS = ['PLANETARY_RADIUS', 'DAY', 'GRAVITY', 'LUMINOSITY', 'SPEC_GAS_CONST', 'SPEC_HC_DRY_AIR']
+
+
+def save_state(path, atmosphere, time, sun_lon):
+    recipe = atmosphere.recipe
+    data = {
+        'format_version': FORMAT_VERSION,
+        'time': time,
+        'sun_lon': sun_lon,
+        'dt': atmosphere.dt,
+        'grid/n_points': recipe['n_points'],
+        'grid/n_levels': recipe['n_levels'],
+        'grid/gradient_method': recipe['gradient_method'],
+        'grid/extra_points': np.array(recipe['extra_points'], dtype=float).reshape(-1, 2),
+        'grid/pixel_colatitude': atmosphere.pixel_colatitude,
+        'grid/pixel_longitude': atmosphere.pixel_longitude,
+    }
+    for name in PIXEL_FIELDS:
+        data['pixel/' + name] = getattr(atmosphere.pixel_fields, name)
+    for name in BOUNDARY_FIELDS:
+        data['boundary/' + name] = getattr(atmosphere.boundary_fields, name)
+    for name in PLANET_CONSTANTS:
+        data['constant/' + name] = getattr(claude_constants, name)
+    np.savez_compressed(path, **data)
+
+
+def load_state(path):
+    '''rebuild the grid of a saved state and fill it with the saved values.
+    Returns (atmosphere, time, sun_lon)'''
+    with np.load(path) as file:
+        data = {name: file[name] for name in file.files}
+    version = int(data['format_version'])
+    if version != FORMAT_VERSION:
+        raise ValueError(f'{path} was saved in format version {version}; this model reads version {FORMAT_VERSION}')
+
+    for name in PLANET_CONSTANTS:
+        saved, current = float(data['constant/' + name]), float(getattr(claude_constants, name))
+        if not np.isclose(saved, current):
+            print(f'WARNING: {path} was saved with {name} = {saved:g}, but the model now has {current:g}')
+
+    extra_points = [tuple(point) for point in data['grid/extra_points']]
+    atmosphere = build_atmosphere(int(data['grid/n_points']), gradient_method=str(data['grid/gradient_method']),
+                                  n_levels=int(data['grid/n_levels']), extra_points=extra_points or None,
+                                  dt=float(data['dt']))
+
+    # the rebuilt grid must be exactly the same as the saved one
+    if (len(atmosphere.pixels) != len(data['grid/pixel_colatitude'])
+            or not np.allclose(atmosphere.pixel_colatitude, data['grid/pixel_colatitude'], rtol=0, atol=1e-9)
+            or not np.allclose(atmosphere.pixel_longitude, data['grid/pixel_longitude'], rtol=0, atol=1e-9)):
+        raise ValueError(f'the grid rebuilt from {path} does not match the saved one '
+                         '(has the way grids are made changed since it was saved?)')
+
+    for prefix, fields, specification in (('pixel/', atmosphere.pixel_fields, PIXEL_FIELDS),
+                                          ('boundary/', atmosphere.boundary_fields, BOUNDARY_FIELDS)):
+        for name in specification:
+            if prefix + name in data:
+                getattr(fields, name)[:] = data[prefix + name]
+            else:
+                print(f'NOTE: {path} has no saved values of {name}; using the default')
+
+    return atmosphere, float(data['time']), float(data['sun_lon'])

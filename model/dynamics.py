@@ -132,7 +132,7 @@ def update_surface_pressure(atmosphere):
     if np.any(surface_pressure <= 0):
         raise RuntimeError(
             f'Surface pressure in pixel {int(np.argmin(surface_pressure))} became negative: '
-            'the simulation has become unstable. This usually means the timestep '
+            'the simulation has become unstable. This usually means the '
             f'timestep ({atmosphere.dt:.0f} s) is too long for the pixel spacing (fast pressure '
             'waves cross more than about one pixel per timestep) - try a smaller one.')
     fields.surface_pressure[:] = np.log(surface_pressure)

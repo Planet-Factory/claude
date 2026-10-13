@@ -7,7 +7,8 @@ GRAVITY = 9.81						# acceleration due to gravity (m s^-2)
 
 ###
 
-DAY = 60*60*24						# length of day on planet (seconds)
+DAY = 60*60*24						# length of day on planet, sunrise to sunrise (seconds)
+EARTH_DAY = 60*60*24				# for timescales below, which don't change with the planet
 YEAR = DAY*365.25					# length of year on planet (seconds)
 ANGULAR_SPEED = 2*np.pi/DAY			# angular speed of planet (inverse seconds)
 
@@ -27,7 +28,7 @@ PLANETARY_RADIUS = 6.4E6 			# radius of planet (metres)
 # surface friction (Held and Suarez, 1994): winds are damped below sigma =
 # FRICTION_TOP, increasing linearly to a timescale of FRICTION_TIMESCALE at
 # the ground, with no friction above
-FRICTION_TIMESCALE = DAY			# damping timescale at the ground (seconds)
+FRICTION_TIMESCALE = EARTH_DAY		# damping timescale at the ground (seconds)
 FRICTION_TOP = 0.7					# top of the frictional boundary layer (sigma)
 
 # sensible heat flux from the ground into the lowest layer of air, from the
@@ -47,7 +48,7 @@ GROUND_HEAT_CAPACITY = 1E6			# (J m^-2 K^-1)
 # sponge layer: winds are also damped above sigma = SPONGE_BOTTOM, increasing
 # linearly to a timescale of SPONGE_TIMESCALE at the model lid. Without it,
 # spurious winds build up just below the (rigid) lid
-SPONGE_TIMESCALE = DAY				# damping timescale at the lid (seconds)
+SPONGE_TIMESCALE = EARTH_DAY		# damping timescale at the lid (seconds)
 SPONGE_BOTTOM = 0.2					# bottom of the sponge layer (sigma)
 
 # hyperviscosity: damps grid-scale noise in the winds (del^4 diffusion). The
@@ -58,7 +59,7 @@ SPONGE_BOTTOM = 0.2					# bottom of the sponge layer (sigma)
 # spacing. Larger scales are damped much more slowly (time ~ wavelength^4).
 # 0.1 days at ~1850 km (150 pixels) keeps the model stable for winds up to
 # ~60 m/s (weaker values blew up within 40 days)
-HYPERVISCOSITY_TIMESCALE = 0.1*DAY	# (seconds)
+HYPERVISCOSITY_TIMESCALE = 0.1*EARTH_DAY	# (seconds)
 HYPERVISCOSITY_REFERENCE_SPACING = 1.85E6	# (metres)
 
 ###
