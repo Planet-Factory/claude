@@ -22,6 +22,8 @@ Install Python 3.11 or later from [python.org](https://www.python.org/downloads/
 
 It checks your Python version and the packages CLAuDE needs (numpy, scipy, matplotlib, and tkinter for the window), offers to install anything missing, and opens CLAuDE's window. (`python model/start_claude.py --check` just checks.)
 
+If there are older copies of CLAuDE in the same folder (for example earlier downloads in your Downloads folder, as folders or zips), it lists them with their dates and sizes and offers to move each one to the Recycle Bin (or Trash). Only the ones you say yes to are removed, and ones you keep aren't asked about again. It never touches the copy you are running, or copies that are git repositories. (`--no-cleanup` skips this.)
+
 ### From a terminal
 
 Needs Python 3.11 or later.

@@ -1,7 +1,8 @@
 @echo off
 rem Start CLAuDE: double-click this file (Windows).
 rem It checks that Python 3.11+ and the packages CLAuDE needs are installed,
-rem offers to install anything missing, then opens CLAuDE (see model\start_claude.py).
+rem offers to install anything missing, offers to remove older copies of
+rem CLAuDE from the folder this one is in (asking about each), then opens CLAuDE (see model\start_claude.py).
 cd /d "%~dp0model"
 where py >nul 2>nul
 if %errorlevel%==0 (
