@@ -450,13 +450,16 @@ def set_radiation(atmosphere):
     planet's constants. The optical depth from the top of the atmosphere
     down to sigma is tau0 (fl sigma + (1 - fl) sigma^4), with tau0 varying
     from OPTICAL_DEPTH_EQUATOR to OPTICAL_DEPTH_POLE as sin^2(latitude)
-    (Frierson, Held and Zurita-Gotor 2006). The sigma^4 part puts most of
+    (Frierson, Held and Zurita-Gotor 2006), scaled for the planet's surface
+    pressure (see claude_constants.GREENHOUSE_PRESSURE_EXPONENT). The sigma^4 part puts most of
     the absorption low down, where water vapour would be; the small linear
     part fl (OPTICAL_DEPTH_LINEAR_FRACTION) gives the stratosphere enough to
     reach equilibrium in months rather than decades.'''
     atmosphere.pixel_fields.albedo[:] = constants.ALBEDO
     sin2 = np.cos(atmosphere.pixel_colatitude)**2
     tau0 = constants.OPTICAL_DEPTH_EQUATOR + (constants.OPTICAL_DEPTH_POLE - constants.OPTICAL_DEPTH_EQUATOR)*sin2
+    # (for the planet's surface pressure: see GREENHOUSE_PRESSURE_EXPONENT)
+    tau0 = tau0*(constants.SURFACE_PRESSURE/constants.GREENHOUSE_REFERENCE_PRESSURE)**constants.GREENHOUSE_PRESSURE_EXPONENT
     fl = constants.OPTICAL_DEPTH_LINEAR_FRACTION
     sigma = atmosphere.interfaces[None, :]
     atmosphere.optical_depth = tau0[:, None] * (fl*sigma + (1 - fl)*sigma**4)
@@ -619,6 +622,8 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # the grid is now complete: gather every pixel's and boundary's variables
     # into shared arrays, so the physics can be calculated for all at once
     atmosphere.link_fields()
+    # the planet's surface pressure, everywhere to begin with
+    atmosphere.pixel_fields.surface_pressure[:] = math.log(constants.SURFACE_PRESSURE)
     set_radiation(atmosphere)
     update_geopotential(atmosphere)
     update_density(atmosphere)         # (the column mass depends on the planet's gravity)

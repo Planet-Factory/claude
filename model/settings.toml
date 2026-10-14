@@ -100,6 +100,15 @@ albedo = 0.3              # fraction of the sunlight reflected straight back to 
 # more water vapour; a dry world (e.g. a desert planet) would have smaller,
 # more even values
 # (Earth: 6 and 1.5, which give a global-mean surface air temperature of
-# 288 K. Adding 1 to both warms the surface by roughly 7 K)
+# 288 K. Adding 1 to both warms the surface by roughly 7 K.) These are for an
+# atmosphere as thick as Earth's (1013 hPa at the surface): for a thicker or
+# thinner one they are scaled by (surface_pressure / 1013)^2, as a thicker
+# atmosphere holds more of the gases that absorb, and each absorbs more
 greenhouse_equator = 6
 greenhouse_poles = 1.5
+# mean pressure at the surface, hPa: how much air the planet has (Earth: 1013;
+# Mars ~6; Titan ~1470; Venus ~92000). With the planet's gravity this sets
+# how thick the atmosphere is: its 'scale height' is R T / g, ~7.5 km on
+# Earth (the model's layers are fractions of the surface pressure, so they
+# follow it automatically)
+surface_pressure = 1013

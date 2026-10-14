@@ -30,6 +30,17 @@ ALBEDO = 0.3                        # fraction of sunlight reflected (each pixel
 OPTICAL_DEPTH_EQUATOR = 6.0
 OPTICAL_DEPTH_POLE = 1.5
 
+# the mean surface pressure of the planet's atmosphere (Pa): the amount of
+# air (per square metre, ps / g). Every pixel starts with it.
+SURFACE_PRESSURE = 101300.0
+# The optical depths above are for an atmosphere with this surface pressure
+# (Earth's). A thicker atmosphere absorbs more: the amount of absorbing gas
+# grows with the surface pressure, and so does the absorption by each
+# molecule (pressure broadening), so the optical depth is scaled by
+# (SURFACE_PRESSURE / GREENHOUSE_REFERENCE_PRESSURE)^GREENHOUSE_PRESSURE_EXPONENT
+GREENHOUSE_REFERENCE_PRESSURE = 101300.0
+GREENHOUSE_PRESSURE_EXPONENT = 2.0
+
 # fraction of the longwave optical depth that varies linearly with sigma
 # (the rest varies as sigma^4), as in Frierson, Held and Zurita-Gotor (2006).
 # The linear part gives the stratosphere enough optical depth to reach

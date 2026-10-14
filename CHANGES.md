@@ -183,6 +183,7 @@ Changes made after this folder was first shared, in the same three groups. `NEXT
 - **The sponge** at the top now damps only waves by default, keeping the jets' angular momentum.
 - **Radiation calibrated:** sunlight, albedo and the greenhouse effect are now planet settings; with Earth's values (1361 W/m^2, 0.3, and optical depths 6 at the equator and 1.5 at the poles) the global-mean surface air temperature is 288 K, as on Earth (it was ~20 K too cold). `thermodynamics.energy_budget()` reports a planet's energy budget.
 - **Default resolution 1200 pixels** (150 was too coarse for a realistic circulation), with a 90-day spin-up on 300 pixels.
+- **Surface pressure** is a planet setting (how much air the planet has), and the greenhouse effect scales with it, as (surface pressure / 1013 hPa)^2. The plots show pressure as well as sigma.
 - **Energy conservation** (with the new wind scheme): heat is carried in flux form with exactly the continuity equation's flow of air, the compression heating is calculated from the same terms as the pressure force's work, and the kinetic energy removed by friction and smoothing heats the air. Total energy is now conserved to ~0.01 W/m^2 (it lost ~1.5 W/m^2 before), and the same transport will carry water vapour.
 - **Found while testing:** the model's own radiation gives a cold (~222 K mean), very stable atmosphere with weak weather systems; this is the next step (`NEXT_STEPS.md`, 1.5). And 150 pixels is too coarse for a realistic circulation (1.6).
 

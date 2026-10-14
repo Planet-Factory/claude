@@ -64,6 +64,7 @@ PLANET_FORM = [
     ('albedo', 'Albedo (0-1)', 'fraction of sunlight reflected back to space. Earth: 0.3'),
     ('greenhouse_equator', 'Greenhouse effect at the equator', 'how opaque the air is to heat radiation. Earth: 6'),
     ('greenhouse_poles', 'Greenhouse effect at the poles', 'Earth: 1.5'),
+    ('surface_pressure', 'Surface pressure (hPa)', 'how much air the planet has. Earth: 1013'),
 ]
 
 

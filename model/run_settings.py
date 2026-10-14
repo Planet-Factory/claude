@@ -27,7 +27,7 @@ DEFAULTS = {
                 'convective_adjustment': True, 'momentum_scheme': 'trisk', 'sponge': 'waves'},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3,
-               'greenhouse_equator': 6.0, 'greenhouse_poles': 1.5},
+               'greenhouse_equator': 6.0, 'greenhouse_poles': 1.5, 'surface_pressure': 1013.0},
 }
 
 PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
@@ -87,6 +87,8 @@ def check(settings, path='settings'):
         fail('planet.star_brightness cannot be negative')
     if not 0 <= planet['albedo'] <= 1:
         fail('planet.albedo must be between 0 and 1')
+    if not planet['surface_pressure'] > 0:
+        fail('planet.surface_pressure must be more than 0')
     if planet['greenhouse_equator'] < 0 or planet['greenhouse_poles'] < 0:
         fail('planet.greenhouse_equator and greenhouse_poles cannot be negative')
     if not 0 <= settings['planet']['axial_tilt'] <= 90:
@@ -132,6 +134,7 @@ def apply_planet(settings):
     claude_constants.ALBEDO = float(planet['albedo'])
     claude_constants.OPTICAL_DEPTH_EQUATOR = float(planet['greenhouse_equator'])
     claude_constants.OPTICAL_DEPTH_POLE = float(planet['greenhouse_poles'])
+    claude_constants.SURFACE_PRESSURE = float(planet['surface_pressure'])*100
 
 
 def apply_physics(settings):

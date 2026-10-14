@@ -73,10 +73,18 @@ def map_values(atmosphere, variable, layer):
     raise ValueError('unknown map variable: ' + variable)
 
 
+def mean_surface_pressure(atmosphere):
+    '''the mean surface pressure over the planet (hPa)'''
+    pressure = np.exp(atmosphere.pixel_fields.surface_pressure)
+    return np.sum(pressure*atmosphere.pixel_area)/np.sum(atmosphere.pixel_area)/100
+
+
 def layer_description(atmosphere, layer):
-    '''e.g. 'layer 10 (sigma 0.47, ~5.5 km)', counting from 1 at the ground'''
+    '''e.g. 'layer 10 (sigma 0.47, ~477 hPa, ~5.5 km)', counting from 1 at the
+    ground; the pressure for the mean surface pressure'''
     height = np.mean(atmosphere.pixel_fields.geopotential[:, layer]) / constants.GRAVITY / 1000
-    return f'layer {layer + 1} (sigma {atmosphere.levels[layer]:.2f}, ~{height:.1f} km)'
+    pressure = atmosphere.levels[layer]*mean_surface_pressure(atmosphere)
+    return f'layer {layer + 1} (sigma {atmosphere.levels[layer]:.2f}, ~{pressure:.3g} hPa, ~{height:.1f} km)'
 
 
 def plotting(fig, atmosphere, time, plot_index, variable='geopotential height'):
@@ -422,7 +430,7 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
     plt.ylabel("Sigma")
 
     contour = plt.contourf(transposed[0], transposed[1], transposed[2], levels=20)
-    cbar = plt.colorbar()
+    cbar = plt.colorbar(pad=0.12)        # (room for the pressure axis)
     cbar.set_label('Temperature (K)', rotation=270, labelpad=15)
 
     # zonal mean wind: solid lines westerly (u > 0), dashed easterly, every
@@ -437,6 +445,11 @@ def zonal_visualisation(fig, atmosphere: Atmosphere, time):
 
     plt.xlim(left=-90, right=90)
     plt.ylim(bottom=max(atmosphere.levels), top=min(atmosphere.levels))
+    # pressure on the right-hand side (for the mean surface pressure)
+    surface = mean_surface_pressure(atmosphere)
+    pressure_axis = plt.gca().secondary_yaxis('right', functions=(lambda sigma: sigma*surface,
+                                                                  lambda pressure: pressure/surface))
+    pressure_axis.set_ylabel('Pressure (hPa)')
 
     # arrows: the overturning circulation (Hadley, Ferrel and polar cells),
     # i.e. the zonal-mean flow along lines of constant mass streamfunction
