@@ -7,9 +7,9 @@ its own copy of Python, numpy, scipy and matplotlib).
 
 The program is written to dist/CLAuDE_model/: CLAuDE_model.exe (not CLAuDE.exe,
 which would have the same name as Claude Code's claude.exe as far as Windows
-is concerned), with settings.toml and the
-examples folder next to it (edit settings.toml to change the defaults shown
-when it starts), and a folder of supporting files (_internal), which must stay
+is concerned), with settings.toml, the
+examples folder and the maps folder (the bundled Earth maps) next to it (edit
+settings.toml to change the defaults shown when it starts), and a folder of supporting files (_internal), which must stay
 with it. Zip the whole CLAuDE_model folder to share it. Output from runs is saved in
 that folder too.'''
 import os
@@ -26,6 +26,7 @@ PyInstaller.__main__.run([
     '--windowed',            # no console window
     '--icon', 'claude_icon.ico',                 # the program's icon (a globe)
     '--add-data', 'claude_icon.ico;.',           # ...and the windows' icon
+    '--add-data', 'maps;maps',                   # the bundled Earth maps (also found here)
     '--onedir',              # a folder, not a single file: starts much faster
     '--noconfirm',
     '--distpath', 'dist',
@@ -42,4 +43,5 @@ if os.path.exists('CLAuDE_model.spec'):
 app = os.path.join('dist', 'CLAuDE_model')
 shutil.copy('settings.toml', app)
 shutil.copytree('examples', os.path.join(app, 'examples'), dirs_exist_ok=True)
+shutil.copytree('maps', os.path.join(app, 'maps'), dirs_exist_ok=True)
 print(f'Built {os.path.abspath(app)}: double-click CLAuDE_model.exe to start')

@@ -49,6 +49,20 @@ def self_test(folder):
             GlobeView(figure).update(atmosphere, time, 'temperature', atmosphere.n_levels // 2)
         lines.append(f'OK: built a grid, ran 20 timesteps, changed resolution, saved, loaded and plotted '
                      f'(air temperatures {atmosphere.pixel_fields.air_temp.min():.0f}-{atmosphere.pixel_fields.air_temp.max():.0f} K)')
+        # terrain from the bundled Earth maps (as examples/earth.toml), with
+        # extra pixels for it, and the GUI's Terrain tab
+        import run_settings, terrain_gui  # noqa: F401
+        earth = dict(run_settings.DEFAULTS['terrain'], height_map='maps/earth_height.png', height_of_black=0.0,
+                     height_of_white=6890.0, seas='land map', land_map='maps/earth_land.png')
+        with contextlib.redirect_stdout(io.StringIO()):
+            atmosphere = grid.build_atmosphere(150, terrain=earth, terrain_points=20, settings_folder=folder)
+            sun_lon, time = 0.0, 0.0
+            for _ in range(10):
+                sun_lon, time, _ = simulation.run(sun_lon, time, atmosphere, None)
+        fields = atmosphere.pixel_fields
+        lines.append(f'OK: terrain from the Earth maps on {len(atmosphere.pixels)} pixels: highest pixel '
+                     f'{fields.surface_height.max():.0f} m, land {(fields.land_fraction*atmosphere.pixel_area).sum()/atmosphere.pixel_area.sum():.0%}; '
+                     f'ran 10 timesteps')
     except Exception:
         lines.append('FAILED:\n' + traceback.format_exc())
     with open(os.path.join(folder, 'self_test.txt'), 'w') as file:
