@@ -31,8 +31,9 @@ Each step also lists what it depends on.
  5b. Default resolution 1200                 DONE (1.6)
  5c. Energy conservation                     DONE (1.7)
  6. Seasons                                  DONE
- 7. Land/sea and terrain maps                (M-L) ─► mountains need 8
- 8. Terrain in the dynamics                  (M)
+ 7. Land/sea and terrain maps                DONE (3.1)
+ 8. Terrain in the dynamics                  DONE (3.2)
+ 8a. Uneven layers: a resolved stratosphere (M)   ─► next dynamics task (1.8)
  9. Water vapour and rain                    (L)   ─► after 7; review the old wind scheme first
 10. Clouds and separate greenhouse gases     (L)   ─► needs 9
 11. Faster timestepping                      (M-L)  independent; makes everything at high resolution cheaper
@@ -109,6 +110,19 @@ And in a normal run, a fifth item, larger than any of these: **the kinetic energ
 3. **Energy-consistent compression heating (M-L).** Calculate kappa T omega/p from the same discrete pieces as the pressure force: its horizontal part from the flow across each boundary times the same difference in ln(ps) and the same boundary temperature, shared between the two pixels; its vertical part as in Simmons and Burridge (1981), whose vertical scheme the model already uses for hydrostatic balance. Then the kinetic energy gained by the pressure force is exactly the heat lost.
 4. **Coriolis and kinetic energy consistency (S).** Weight the kinetic energy at each boundary by the same surface pressure the flow of air uses (or vice versa), so that the Coriolis term does no work at all.
 
+### 1.8 Uneven layers: a resolved stratosphere (M)
+**The problem.** The 20 layers are evenly spaced in sigma (each 5% of the surface pressure, ~50 hPa), and the lid is at zero pressure, so the top layer spans everything above ~50 hPa (~20 km up): the whole upper stratosphere is one layer, and the stratosphere two. Seen in the verification runs (October 2026, 2000 pixels), all in that top layer:
+- Earth's winter vortex over Antarctica, ~150-230 m/s;
+- on a cold Mars-like planet, a zonal-mean jet that ran away (200 m/s, then >1000 m/s in half a day) until the zonal mean was damped slowly too (`dynamics.SPONGE_MEAN_FRACTION`);
+- over Arrakis's 9.5 km mountains, top-layer winds swinging between ~110 and ~210 m/s, probably mountain waves reaching the lid.
+
+**To try:** layers evenly spaced in sigma through the troposphere (much as now), and thinner ones above, evenly spaced in ln(pressure), e.g. 6-8 between ~100 and ~1 hPa (26-28 layers in all; the run time grows with the number of layers, ~30-40% more; the timestep is set by the horizontal spacing, so wouldn't change).
+- `grid.vertical_grid` makes the layers; a setting would choose the spacing. The hydrostatic equation (Simmons and Burridge) and the energy-conserving terms work with any spacing, and `regrid.change_levels` already moves a run between sets of layers.
+- The sponge (`SPONGE_BOTTOM`, sigma 0.2) would then act over several thin layers, as intended, and mountain waves could spread out and break with height rather than piling up in one layer.
+- Test: the Held and Suarez benchmark (jets, surface winds), the checks, and one of the verification runs (Earth, or Arrakis), comparing the top-layer winds.
+
+**Limit:** in this dry, grey model the stratosphere has no ozone heating, so it won't warm with height as Earth's does: the gain is in the dynamics (vortex, waves, sponge), not a realistic stratospheric temperature. That would need shortwave absorption aloft (with 3.4).
+
 ---
 
 ## 2. Infrastructure: DONE
@@ -146,7 +160,18 @@ A run can also carry on from a saved state at a different resolution (set `run.s
 
 ## 3. New physics and features
 
-### 3.1 Land/sea map uploaded by users (M, plus L for a full ocean)
+### 3.1 / 3.2: DONE (October 2026)
+Terrain and seas from pictures (`terrain.py`, settings `[terrain]`, the GUI's Terrain tab; see the model README, Terrain). Land and sea differ in heat capacity and surface friction, not albedo (the planet's albedo also stands for its clouds, so it waits for 3.4). Still to do from the plan below: the ground-air heat-exchange coefficient per surface type (one value for now), and ocean heat transport. Sea ice is in, crudely (`land_sea_processes.py`: frozen at or below 271 K, open above, at once; no heat of freezing). Snow cover on land would go in the same file, in the same way.
+
+**Over steep slopes**, the reference-atmosphere correction (`dynamics.reference_pressure_force`) cuts the spurious winds over a test mountain ~15-fold, but some remain where the temperature departs from the planet's mean at each pressure (in the hardest test, with no radiation to damp them, ~2 m/s after 10 days over a 5 km mountain two pixels wide).
+
+**Open problem: Antarctic winter winds.** In Earth runs at 1200 pixels the winds over the edge of the Antarctic ice sheet reach 70-100 m/s near the ground by midwinter (~20-25 m/s on the same planet without terrain; 20-30 m/s observed), and ~180 m/s near the model top. Tried, with little effect on this: a reference made from each pair of neighbouring pixels (rather than the planet's mean), and the pressure force on surfaces of equal pressure (interpolating each column's geopotential); stronger terrain smoothing (0.3) lowered it ~25%. The likely cause is the surface friction: the downslope push on the cold air (~0.004 m/s^2) is balanced by Held and Suarez's 1-day damping only at hundreds of m/s, where Earth's katabatic winds are held to 20-30 m/s by strong drag in a shallow layer. **Done:** a bulk surface drag (~ |v| v; `dynamics.quadratic_drag_rate`), over land only by default with terrain ('mixed'): the Antarctic near-ground winds fell to a mean of 16 m/s (largest 66) in 50-day averages, while the ocean's westerlies were kept (the bulk formula over the sea too damped them, from ~10 to ~3 m/s). Next: a drag coefficient that depends on the stability of the air, and mixing of momentum within the boundary layer; both are also needed for evaporation (3.3).
+
+**Open problem: southern surface winds.** With terrain, Earth's southern mid-latitude surface winds come out easterly (40-50 S, ~-7 m/s) and its southern trade winds westerly, with the upper jet at ~75 S on the edge of Antarctica; without mountains they were Earth-like. Expected to improve with moisture (3.3), which should cool the seas and move the strongest temperature contrast off the ice sheet's edge: check it again then. If it remains: test the land drag, and the ice sheet's edge itself (e.g. Earth with terrain but Antarctica flattened).
+
+**Extra pixels for the terrain** pay off less than they might, because the smallest pixels set the timestep everywhere; with local timestepping (step 11) they would be much cheaper.
+
+### 3.1 Land/sea map uploaded by users (M, plus L for a full ocean) (the original plan)
 **Already in place:** surface albedo (reflectivity) and ground heat capacity are stored separately for every pixel, so they can differ between land and sea.
 
 **To add:**
@@ -180,7 +205,7 @@ This is the largest and most valuable addition, and needs several pieces:
    - The advection code already handles any quantity (`advection.calculate_advection(atmosphere, "tracer")`).
    - The vertical scheme already conserves totals exactly.
    - Horizontal transport of water must also conserve the total exactly: no model should create or destroy water. That means switching it to a "flux form", which counts what crosses each boundary in mass-weighted amounts, reusing the boundary values from the less diffusive scheme in 1.2.
-2. **Evaporation** from the surface, using the same kind of formula as the existing ground–air heat exchange; mainly from the sea, so it pairs with 3.1.
+2. **Evaporation** from the surface, using the same kind of formula as the existing ground–air heat exchange; mainly from the sea, so it pairs with 3.1. This will also fix the seas' temperature: with no evaporation they are far too warm (310-328 K in the tropics and subtropics after a year's spin-up, ~20-35 K above Earth's), since evaporation is how Earth's oceans lose most of their heat (~100 W/m^2).
 3. **Condensation and rain.** When air is saturated, remove the excess water as rain and release the stored latent heat into the air. This is a big energy source in the real atmosphere.
 4. **Moist convection.** The existing dry convection scheme stays for dry air. Moist air needs its own scheme, because rising moist air releases heat as it condenses. The natural choice is the "simplified Betts–Miller" scheme from the same paper the radiation is based on (Frierson et al., 2006), or the simpler "moist convective adjustment" (Manabe, 1965).
 5. **Radiation: couple the greenhouse effect to the water vapour.** Water vapour is the main greenhouse gas. At present its effect is imitated by a fixed latitude profile of optical depth (`greenhouse_equator` 6, `greenhouse_poles` 1.5; see 1.5). This doesn't happen automatically when water vapour is added: Frierson et al.'s own moist model kept the fixed profile, which leaves out water-vapour feedback. Proposal (as in later grey-radiation work, e.g. Byrne and O'Gorman 2013):
