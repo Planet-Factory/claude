@@ -101,7 +101,16 @@ PIXEL_FIELDS = {
     'density': ('scalar', 101300/constants.GRAVITY),          # mass of the air column per unit area (kg m^-2)
     'ground_heat_capacity': ('scalar', GROUND_HEAT_CAPACITY),   # heat capacity of the ground (J m^-2 K^-1)
     'albedo': ('scalar', 0.3),                   # how reflective the ground is (0-1)
+    'surface_height': ('scalar', 0.0),           # height of the ground above sea level (m)
+    'land_fraction': ('scalar', 1.0),            # fraction of the pixel that is land, not sea (0-1)
+    'sea_ice': ('scalar', 0.0),                  # fraction of the pixel that is sea covered by ice (0-1)
 }
+
+# the temperature the air starts at (K), everywhere
+INITIAL_TEMP = 273.0
+# the temperature the surface of the sea starts at (K): above freezing, so
+# that the sea starts open and freezes only where the climate makes it
+INITIAL_SEA_TEMP = 285.0
 
 
 class Boundary:
@@ -167,6 +176,9 @@ class Pixel:
     density = _linked('density', 'mass of the air column per unit area (kg m^-2)')
     ground_heat_capacity = _linked('ground_heat_capacity', 'heat capacity of the ground (J m^-2 K^-1)')
     albedo = _linked('albedo', 'how reflective the ground in this pixel is (0-1)')
+    surface_height = _linked('surface_height', 'height of the ground above sea level (m)')
+    land_fraction = _linked('land_fraction', 'fraction of the pixel that is land, not sea (0-1)')
+    sea_ice = _linked('sea_ice', 'fraction of the pixel that is sea covered by ice (0-1)')
 
     def __init__(self, lat: float, lon: float, init_temps: NDArray):
         # latitude of pixel centre (radians)
@@ -444,29 +456,66 @@ def smooth_points(points_list, passes, neighbour_passes=40):
     return list(zip(longitude, colatitude))
 
 
+def reference_surface_pressure(surface_height):
+    '''the surface pressure (Pa) of ground at surface_height (m), in an
+    atmosphere at rest at INITIAL_TEMP: the planet's sea-level pressure,
+    falling with height by the hydrostatic equation'''
+    return constants.SURFACE_PRESSURE*np.exp(-constants.GRAVITY*surface_height
+                                             / (constants.SPEC_GAS_CONST*INITIAL_TEMP))
+
+
+def set_terrain(atmosphere, surface_height, land_fraction):
+    '''give the planet terrain: the height of the ground (m) and the
+    fraction of land (the rest is sea) in each pixel (see terrain.py). The
+    ground's heat capacity and albedo (land_sea_processes.surface_properties)
+    and the surface friction (dynamics.damping_rates) are in proportion to
+    the land fraction, between land and sea values. The sea starts at
+    INITIAL_SEA_TEMP (so it doesn't all start frozen), the land at the
+    ground's usual starting temperature. The air starts at rest, at
+    INITIAL_TEMP, in hydrostatic balance: lower surface pressure over high
+    ground'''
+    import land_sea_processes
+    fields = atmosphere.pixel_fields
+    fields.surface_height[:] = surface_height
+    fields.land_fraction[:] = land_fraction
+    fields.ground_temp[:] = (fields.land_fraction*PIXEL_FIELDS['ground_temp'][1]
+                             + (1 - fields.land_fraction)*INITIAL_SEA_TEMP)
+    land_sea_processes.update_sea_ice(atmosphere)
+    land_sea_processes.surface_properties(atmosphere)
+    fields.surface_pressure[:] = np.log(reference_surface_pressure(fields.surface_height))
+    set_radiation(atmosphere)
+    update_geopotential(atmosphere)
+    update_density(atmosphere)
+
+
 def set_radiation(atmosphere):
     '''the planet's albedo (for every pixel) and the longwave optical depth
     on the interfaces of every pixel (shape: pixels x interfaces), from the
     planet's constants. The optical depth from the top of the atmosphere
     down to sigma is tau0 (fl sigma + (1 - fl) sigma^4), with tau0 varying
     from OPTICAL_DEPTH_EQUATOR to OPTICAL_DEPTH_POLE as sin^2(latitude)
-    (Frierson, Held and Zurita-Gotor 2006), scaled for the planet's surface
-    pressure (see claude_constants.GREENHOUSE_PRESSURE_EXPONENT). The sigma^4 part puts most of
+    (Frierson, Held and Zurita-Gotor 2006), scaled for the surface pressure
+    of each pixel (see claude_constants.GREENHOUSE_PRESSURE_EXPONENT): the
+    planet's sea-level pressure, less over high ground (as in
+    reference_surface_pressure, so it doesn't change as the weather moves
+    the pressure about). The sigma^4 part puts most of
     the absorption low down, where water vapour would be; the small linear
     part fl (OPTICAL_DEPTH_LINEAR_FRACTION) gives the stratosphere enough to
     reach equilibrium in months rather than decades.'''
     atmosphere.pixel_fields.albedo[:] = constants.ALBEDO
     sin2 = np.cos(atmosphere.pixel_colatitude)**2
     tau0 = constants.OPTICAL_DEPTH_EQUATOR + (constants.OPTICAL_DEPTH_POLE - constants.OPTICAL_DEPTH_EQUATOR)*sin2
-    # (for the planet's surface pressure: see GREENHOUSE_PRESSURE_EXPONENT)
-    tau0 = tau0*(constants.SURFACE_PRESSURE/constants.GREENHOUSE_REFERENCE_PRESSURE)**constants.GREENHOUSE_PRESSURE_EXPONENT
+    # (for each pixel's surface pressure: see GREENHOUSE_PRESSURE_EXPONENT)
+    pressure = reference_surface_pressure(atmosphere.pixel_fields.surface_height*constants.GREENHOUSE_LOCAL_PRESSURE)
+    tau0 = tau0*(pressure/constants.GREENHOUSE_REFERENCE_PRESSURE)**constants.GREENHOUSE_PRESSURE_EXPONENT
     fl = constants.OPTICAL_DEPTH_LINEAR_FRACTION
     sigma = atmosphere.interfaces[None, :]
     atmosphere.optical_depth = tau0[:, None] * (fl*sigma + (1 - fl)*sigma**4)
 
 
 def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
-                     n_levels: int = 20, extra_points=None, dt=None, smoothing=None) -> Atmosphere:
+                     n_levels: int = 20, extra_points=None, dt=None, smoothing=None,
+                     terrain=None, terrain_points=0, points=None, settings_folder=None) -> Atmosphere:
     # gradient_method: how horizontal gradients are calculated, one of
     # 'rbffd' (default), 'global_cubic' or 'global_linear' (the original
     # scheme) - see gradient_operators.py
@@ -480,24 +529,39 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # dt: the timestep in seconds. By default, DT (in claude_constants.py),
     # or a whole number of minutes short enough to be stable on this grid if
     # DT is too long (see below); stored as atmosphere.dt
+    # terrain: the [terrain] settings (see terrain.py and settings.toml), for
+    # a planet with terrain made from a height map; None for a flat one.
+    # terrain_points: extra pixels placed where the terrain needs them (see
+    # terrain.place_pixels), as well as the n_points evenly spaced ones.
+    # settings_folder: where the terrain's pictures are looked for, if their
+    # paths are not absolute
+    # points: the pixel centres, (longitude, colatitude), exactly as given
+    # (e.g. rebuilding a saved grid), instead of making them
 
     atmosphere = Atmosphere(n_levels)
 
-    # atmosphere is initialised to be isothermal
-    initial_temp = 273
+    # atmosphere is initialised to be isothermal (at INITIAL_TEMP)
 
     # construct fibonacci sphere of points (longitude, colatitude)
-    points_list = fibonacci(n_points)
-    if extra_points is not None:
-        points_list = add_extra_points(points_list, extra_points)
-    if smoothing is None:
-        smoothing = SMOOTHING_PASSES if extra_points else 0
-    if smoothing:
-        points_list = smooth_points(points_list, smoothing)
+    if points is not None:
+        points_list, smoothing = [tuple(point) for point in np.asarray(points, dtype=float)], 0
+    elif terrain is not None and terrain_points > 0:
+        import terrain as terrain_module
+        points_list = [tuple(point) for point in terrain_module.place_pixels(
+            terrain, n_points, int(terrain_points), settings_folder=settings_folder)]
+        smoothing = 0
+    else:
+        points_list = fibonacci(n_points)
+        if extra_points is not None:
+            points_list = add_extra_points(points_list, extra_points)
+        if smoothing is None:
+            smoothing = SMOOTHING_PASSES if extra_points else 0
+        if smoothing:
+            points_list = smooth_points(points_list, smoothing)
 
     # add each point to the atmosphere object as a pixel
     for i, point in enumerate(points_list):
-        atmosphere.add_pixel(Pixel(point[1], point[0], np.ones(atmosphere.n_levels)*initial_temp), i)
+        atmosphere.add_pixel(Pixel(point[1], point[0], np.ones(atmosphere.n_levels)*INITIAL_TEMP), i)
 
     # create voronoi pattern around pixel points to calculate boundaries
     sv = SphericalVoronoi(
@@ -631,6 +695,15 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # the grid is now fixed, so precompute the gradient operators
     atmosphere.ops = build_operators(atmosphere, method=gradient_method)
 
+    # the terrain, sampled from the height map (and land map) onto the pixels
+    if terrain is not None:
+        import terrain as terrain_module
+        height, land_fraction, notes = terrain_module.sample_terrain(
+            terrain, list(zip(atmosphere.pixel_longitude, atmosphere.pixel_colatitude)), settings_folder)
+        set_terrain(atmosphere, height, land_fraction)
+        print('Terrain from ' + '; '.join(notes) + f': highest pixel {height.max():.0f} m, '
+              f'land {np.sum(land_fraction*atmosphere.pixel_area)/np.sum(atmosphere.pixel_area):.0%} of the surface')
+
     # the longest stable timestep is set by the closest pair of pixel centres:
     # stress tests found the model stable up to ~2.2 seconds per km of this
     # distance (fast pressure waves must cross less than ~1 pixel per step)
@@ -642,9 +715,13 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     atmosphere.dt = float(dt)
 
     # how the grid was made, so that it can be made again (see saving.py)
+    # (a grid of given points, or with pixels placed for the terrain, is
+    # rebuilt from its saved pixel centres: 'explicit_points')
     atmosphere.recipe = {'n_points': n_points, 'n_levels': n_levels, 'gradient_method': gradient_method,
                          'smoothing': int(smoothing),
-                         'extra_points': [] if extra_points is None else [tuple(map(float, p)) for p in extra_points]}
+                         'extra_points': [] if extra_points is None else [tuple(map(float, p)) for p in extra_points],
+                         'terrain_points': int(terrain_points) if terrain is not None else 0,
+                         'explicit_points': points is not None or (terrain is not None and terrain_points > 0)}
 
     print('Atmosphere constructed, ' + str(len(atmosphere.pixels))+' points, '
           + str(len(atmosphere.boundaries)) + ' boundaries')

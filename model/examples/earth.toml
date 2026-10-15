@@ -1,0 +1,23 @@
+# Earth, with its mountains and seas: a year's spin-up on 300 pixels, then 2
+# years on 1200 pixels (~650 km apart). The seas hold far more heat than land:
+# they settle during the spin-up (when they are only 5 m deep), then take a
+# few months to settle at their full depth. ~3.5 hours on a typical desktop.
+#     python main.py examples/earth.toml
+# (Settings not given here take their defaults: see settings.toml)
+
+[run]
+days = 1095
+
+[spin_up]
+days = 365
+
+[output]
+folder = "output_earth"
+save_every_days = 30
+
+[terrain]
+height_map = "maps/earth_height.png"     # NASA Blue Marble topography (SRTM), 4096 x 2048
+height_of_black = 0                      # (sea level; 27 m per grey level)
+height_of_white = 6890
+seas = "land map"
+land_map = "maps/earth_land.png"

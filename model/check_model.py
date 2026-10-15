@@ -8,7 +8,9 @@ import numpy as np
 import math
 import os, tempfile
 import grid, simulation, thermodynamics, dynamics, convection, advection, saving, regrid, run_settings, trisk
-from claude_constants import GRAVITY, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB
+from claude_constants import GRAVITY, SPEC_GAS_CONST as Rd, SPEC_HC_DRY_AIR as cp, STEFAN_BOLTZMANN as SB, SURFACE_PRESSURE
+# check 15: the largest spurious wind allowed over a mountain (m/s)
+TERRAIN_REST_TOLERANCE = 0.2
 kappa = Rd/cp
 failures = []
 # (the scheme to check: the default, or e.g. MOMENTUM_SCHEME=rbf python check_model.py)
@@ -180,12 +182,14 @@ else:
     atm.boundary_fields.wind_u[:] = U*np.sin(atm.boundary_colatitude)[:, None]
     before = trisk.across(tk, atm.boundary_fields.wind_u, atm.boundary_fields.wind_v)
     friction, sponge, smoothing_step = dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE, trisk.hyperviscosity_step
-    dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30
+    drag = dynamics.SURFACE_DRAG
+    dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30; dynamics.SURFACE_DRAG = 'linear'
     trisk.hyperviscosity_step = lambda ops, dt, values: values
     try:
         dynamics.update_winds(atm)
     finally:
         dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE, trisk.hyperviscosity_step = friction, sponge, smoothing_step
+        dynamics.SURFACE_DRAG = drag
     change = (trisk.across(tk, atm.boundary_fields.wind_u, atm.boundary_fields.wind_v) - before)/atm.dt
     wind_error = np.sqrt(np.mean(change[tk.active]**2))/(2*ANGULAR_SPEED*U)
     vorticity_error = np.sqrt(np.mean((tk.curl @ change)**2))/(ANGULAR_SPEED*U/R)
@@ -254,8 +258,8 @@ def measured_trisk_step(operators, dt, values):
     smoothing[0] += relative_angular_momentum(*trisk.full_wind(operators, result - values))
     return result
 ops.hyperviscosity_step, trisk.hyperviscosity_step = measured_rbf_step, measured_trisk_step
-friction, sponge = dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE
-dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30
+friction, sponge, drag = dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE, dynamics.SURFACE_DRAG
+dynamics.FRICTION_TIMESCALE = dynamics.SPONGE_TIMESCALE = 1e30; dynamics.SURFACE_DRAG = 'linear'
 try:
     before = angular_momentum(); s = (start_sun, start_time)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -263,7 +267,7 @@ try:
             s = simulation.run(s[0], s[1], atm, None)[:2]
     created = angular_momentum() - before - smoothing[0]
 finally:
-    dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE = friction, sponge
+    dynamics.FRICTION_TIMESCALE, dynamics.SPONGE_TIMESCALE, dynamics.SURFACE_DRAG = friction, sponge, drag
     ops.hyperviscosity_step, trisk.hyperviscosity_step = rbf_step, trisk_step
 acceleration = created/(np.sum(masses())*np.mean(arm))/((s[1] - start_time)/DAY)
 passed = abs(acceleration) < ANGULAR_MOMENTUM_TOLERANCE
@@ -321,6 +325,142 @@ if dynamics.MOMENTUM_SCHEME == 'trisk':
         f.surface_pressure[:] = log_ps
     print(f"14. conservative transport: uniform tracer changes by {errors[0][0]:.1e}; total of a varying one by {errors[1][1]:.1e}  "
           f"{ok(errors[0][0] < 1e-10 and errors[1][1] < 1e-12)}")
+
+# 15. terrain at rest ('trisk' scheme): air at rest over a 4 km mountain
+# (radius ~1600 km, 600 pixels), with the radiation off, must stay at rest.
+# (a) at one temperature everywhere the pressure force is exactly zero on
+# the sloping layers; (b) with temperature falling with height (6.5 K/km,
+# depending only on pressure), the force is the difference of two large
+# terms, and its error is removed by the reference atmosphere
+# (dynamics.reference_pressure_force): without it, ~1 m/s after 2 days here,
+# and ~30 m/s after 10 days over a mountain two pixels wide
+def mountain(atm, height, radius=0.25):
+    centre = np.array([np.cos(np.radians(40)), 0, np.sin(np.radians(40))])
+    return height*np.exp(-(np.arccos(np.clip(np.array(atm.cartesian_coords) @ centre, -1, 1))/radius)**2)
+def run_days(atm, days, start=(0.0, 0.0)):
+    s = start
+    with contextlib.redirect_stdout(io.StringIO()):
+        while s[1] < start[1] + days*DAY:
+            s = simulation.run(s[0], s[1], atm, None)[:2]
+    return s
+if dynamics.MOMENTUM_SCHEME == 'trisk':
+    _update_temp = thermodynamics.update_temp
+    thermodynamics.update_temp = lambda *args, **kwargs: None
+    try:
+        winds = []
+        for stratified in (False, True):
+            atm = build(600)
+            h = mountain(atm, 4000.0)
+            grid.set_terrain(atm, h, np.ones(len(h)))
+            if stratified:
+                f = atm.pixel_fields
+                ps = SURFACE_PRESSURE*(1 - 0.0065*h/288.0)**(GRAVITY/(Rd*0.0065))
+                f.surface_pressure[:] = np.log(ps)
+                f.air_temp[:] = np.maximum(216.65, 288.0*(atm.levels[None, :]*ps[:, None]/SURFACE_PRESSURE)**(Rd*0.0065/GRAVITY))
+                dynamics.update_geopotential(atm); dynamics.update_density(atm)
+            run_days(atm, 2)
+            winds.append(np.hypot(atm.boundary_fields.wind_u, atm.boundary_fields.wind_v).max())
+    finally:
+        thermodynamics.update_temp = _update_temp
+    print(f"15. air at rest over a 4 km mountain, 2 days: largest wind {winds[0]:.1e} m/s (one temperature), "
+          f"{winds[1]:.3f} m/s (temperature falling with height)  {ok(winds[0] < 1e-8 and winds[1] < TERRAIN_REST_TOLERANCE)}")
+
+# 16. energy with terrain ('trisk' scheme): as 13, from the balanced climate
+# with a 1 km mountain added (the surface pressure lowered over it to keep
+# the balance), counting the potential energy of the air over the ground,
+# Phi_s ps / g. (Without the correction in dynamics.conversion_heating for the
+# ground's geopotential: +0.5 W/m^2; with a 4 km mountain, +8 W/m^2.)
+if dynamics.MOMENTUM_SCHEME == 'trisk':
+    with contextlib.redirect_stdout(io.StringIO()):
+        atm, start_time, start_sun = saving.load_state(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                    'check_balanced_150.npz'))
+    f = atm.pixel_fields; tk = atm.ops.trisk
+    h = mountain(atm, 1000.0)
+    f.surface_pressure[:] -= GRAVITY*h/(Rd*f.air_temp[:, 0])
+    f.surface_height[:] = h
+    grid.set_radiation(atm); dynamics.update_geopotential(atm); dynamics.update_density(atm)
+    def total_energy():
+        ps = np.exp(f.surface_pressure)
+        mass = ps[:, None]*atm.layer_thickness[None, :]*atm.pixel_area[:, None]/GRAVITY
+        u = trisk.across(tk, atm.boundary_fields.wind_u, atm.boundary_fields.wind_v)
+        return np.sum(mass*(cp*f.air_temp + tk.kinetic_energy @ u**2)) + np.sum(f.surface_height*ps*atm.pixel_area)
+    _update_temp = thermodynamics.update_temp
+    thermodynamics.update_temp = lambda *args, **kwargs: None
+    try:
+        before = total_energy()
+        s = run_days(atm, 2, (start_sun, start_time))
+        change = (total_energy() - before)/((s[1] - start_time)*np.sum(atm.pixel_area))
+    finally:
+        thermodynamics.update_temp = _update_temp
+    print(f"16. energy with a 1 km mountain (heat + kinetic + over the ground), 2 days: changes by {change:+.4f} W/m^2  "
+          f"{ok(abs(change) < 0.02)}")
+
+# 17. terrain from a height map: a made-up planet (one round continent with a
+# mountain on it, drawn as pictures) on 150 pixels + 12 extra placed for its
+# terrain. Its seas cover the right area; saved, loaded and carried on it is
+# identical to an uninterrupted run; moved onto a finer grid its mass is kept
+import terrain
+folder = tempfile.mkdtemp()
+from PIL import Image
+lat, lon = np.meshgrid(np.linspace(89.5, -89.5, 180), np.linspace(-179.5, 179.5, 360), indexing='ij')
+distance = np.degrees(np.arccos(np.clip(np.cos(np.radians(lat))*np.cos(np.radians(lon)), -1, 1)))  # from (0, 0)
+Image.fromarray(np.uint8(np.clip(255*np.exp(-(distance/15)**2), 0, 255))).save(os.path.join(folder, 'height.png'))
+Image.fromarray(np.uint8(255*(distance < 40))).save(os.path.join(folder, 'land.png'))
+settings_terrain = dict(run_settings.DEFAULTS['terrain'], height_map='height.png', height_of_white=3000.0,
+                        seas='land map', land_map='land.png', extra_points=12)
+with contextlib.redirect_stdout(io.StringIO()):
+    atm = grid.build_atmosphere(150, terrain=settings_terrain, terrain_points=12, settings_folder=folder)
+f = atm.pixel_fields
+land_area = np.sum(f.land_fraction*atm.pixel_area)/np.sum(atm.pixel_area)
+expected = (1 - np.cos(np.radians(40)))/2          # (a cap of 40 degrees)
+s = run_days(atm, 0.5)
+with contextlib.redirect_stdout(io.StringIO()):
+    path = os.path.join(folder, 'state.npz')
+    saving.save_state(path, atm, s[1], s[0])
+    loaded, time, sun_lon = saving.load_state(path)
+    s2 = (sun_lon, time)
+    for _ in range(20):
+        s = simulation.run(s[0], s[1], atm, None)[:2]; s2 = simulation.run(s2[0], s2[1], loaded, None)[:2]
+    finer = regrid.change_resolution(atm, 300, terrain=settings_terrain, terrain_points=12, settings_folder=folder, seed_noise=0)
+same = s == s2 and all(np.array_equal(getattr(atm.pixel_fields, n), getattr(loaded.pixel_fields, n)) for n in grid.PIXEL_FIELDS) \
+    and all(np.array_equal(getattr(atm.boundary_fields, n), getattr(loaded.boundary_fields, n)) for n in grid.BOUNDARY_FIELDS)
+column_mass = lambda a: np.sum(np.exp(a.pixel_fields.surface_pressure)*a.pixel_area)
+mass_change = abs(column_mass(finer)/column_mass(atm) - 1)
+print(f"17. terrain from pictures, {len(atm.pixels)} pixels: land {land_area:.3f} of the surface (should be {expected:.3f}), "
+      f"highest pixel {f.surface_height.max():.0f} m; save, load and carry on identical: {same}; "
+      f"onto 312 pixels, mass changes by {mass_change:.1e}  "
+      f"{ok(abs(land_area - expected) < 0.005 and same and mass_change < 1e-12 and len(finer.pixels) == 312)}")
+
+# 18. sea ice (land_sea_processes): pixels a quarter land, three quarters
+# sea. Below freezing, the sea freezes: its ice covers three quarters of
+# each pixel, raising the albedo and taking the 50 m sea's heat capacity
+# away, in proportion; warmed above freezing, it thaws again. A planet that
+# is all land has none. Saved and loaded, the ice is kept
+import land_sea_processes as lsp
+from claude_constants import ALBEDO, GROUND_HEAT_CAPACITY, SEA_HEAT_CAPACITY
+atm = build(150)
+f = atm.pixel_fields
+grid.set_terrain(atm, np.zeros(len(atm.pixels)), np.full(len(atm.pixels), 0.25))
+results = []
+for temperature in (lsp.FREEZING_TEMPERATURE + 5, lsp.FREEZING_TEMPERATURE - 1, lsp.FREEZING_TEMPERATURE + 0.5):
+    f.ground_temp[:] = temperature
+    lsp.update(atm)
+    results.append((f.sea_ice.mean(), f.albedo.mean(), f.ground_heat_capacity.mean()))
+(open_ice, open_albedo, open_capacity), (frozen_ice, frozen_albedo, frozen_capacity), (thawed_ice, _, _) = results
+expected = (open_ice == 0 and np.isclose(open_albedo, ALBEDO)
+            and np.isclose(open_capacity, 0.25*GROUND_HEAT_CAPACITY + 0.75*SEA_HEAT_CAPACITY)
+            and np.isclose(frozen_ice, 0.75) and np.isclose(frozen_albedo, 0.25*ALBEDO + 0.75*lsp.SEA_ICE_ALBEDO)
+            and np.isclose(frozen_capacity, 0.25*GROUND_HEAT_CAPACITY + 0.75*lsp.SEA_ICE_HEAT_CAPACITY) and thawed_ice == 0)
+f.ground_temp[:] = lsp.FREEZING_TEMPERATURE - 1; lsp.update(atm)
+with contextlib.redirect_stdout(io.StringIO()):
+    path = os.path.join(tempfile.mkdtemp(), 'ice.npz'); saving.save_state(path, atm, 0.0, 0.0)
+    loaded = saving.load_state(path)[0]
+kept = np.array_equal(loaded.pixel_fields.sea_ice, f.sea_ice) and np.array_equal(loaded.pixel_fields.albedo, f.albedo)
+land_only = build(150); land_only.pixel_fields.ground_temp[:] = 200.0; lsp.update(land_only)
+print(f"18. sea ice: below freezing covers {frozen_ice:.2f} of each pixel (its sea), albedo {open_albedo:.3f} -> {frozen_albedo:.3f}, "
+      f"heat capacity {open_capacity:.2e} -> {frozen_capacity:.2e}; thaws above freezing: {thawed_ice == 0}; kept when saved: {kept}; "
+      f"none on an all-land planet: {land_only.pixel_fields.sea_ice.max() == 0}  "
+      f"{ok(expected and kept and land_only.pixel_fields.sea_ice.max() == 0)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

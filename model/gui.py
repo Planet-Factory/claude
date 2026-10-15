@@ -12,6 +12,8 @@ from tkinter import filedialog, messagebox, ttk
 
 import warnings
 
+import numpy as np
+
 import matplotlib
 # the plots are shown inside the GUI's own window (FigureCanvasTkAgg below),
 # so pyplot draws off-screen; otherwise each plot would also open a window
@@ -25,9 +27,12 @@ import run_settings
 from grid import BOUNDARY_FIELDS, PIXEL_FIELDS
 import simulation
 import claude_constants as constants
-from claude_plotting import MAP_VARIABLES, layer_description, plot_voxel, plotting_init, zonal_visualisation, plotting
+from claude_plotting import MAP_VARIABLES, SURFACE_VARIABLES, layer_description, plotting_init, zonal_visualisation, plotting
 from globe_plot import GlobeView
 from model_run import ModelRun
+from terrain_gui import TerrainTab
+
+
 
 # the settings shown in the settings window: (section, name, label, kind)
 # where kind is 'int', 'float', 'text', 'file', 'bool' or a list of choices
@@ -51,6 +56,7 @@ FORM = [
     ('physics', 'convective_adjustment', 'Convective adjustment', 'bool'),
     ('physics', 'momentum_scheme', 'Wind scheme', list(run_settings.MOMENTUM_SCHEMES)),
     ('physics', 'sponge', 'Sponge near the lid damps', list(run_settings.SPONGE_TYPES)),
+    ('physics', 'surface_drag', 'Friction of the ground on the wind', list(run_settings.DRAG_TYPES)),
 ]
 
 # the planet's settings, in the second tab: (name, label, explanation)
@@ -64,12 +70,18 @@ PLANET_FORM = [
     ('albedo', 'Albedo (0-1)', 'fraction of sunlight reflected back to space. Earth: 0.3'),
     ('greenhouse_equator', 'Greenhouse effect at the equator', 'how opaque the air is to heat radiation. Earth: 6'),
     ('greenhouse_poles', 'Greenhouse effect at the poles', 'Earth: 1.5'),
-    ('surface_pressure', 'Surface pressure (hPa)', 'how much air the planet has. Earth: 1013'),
+    ('surface_pressure', 'Sea-level pressure (hPa)', 'how much air the planet has (less over mountains). Earth: 1013'),
 ]
 
 
 # the window icon (a globe), next to this file (and bundled with the stand-alone program)
 ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'claude_icon.ico')
+
+
+def capitalised(text):
+    '''text with its first letter a capital (e.g. 'sea-level pressure' ->
+    'Sea-level pressure'), for lists shown to the user'''
+    return text[:1].upper() + text[1:]
 
 
 def set_icon(window):
@@ -94,16 +106,19 @@ class SettingsWindow(tk.Frame):
         self.master = master
         self.settings = copy.deepcopy(settings)
         self.settings_path = settings_path
+        # (pictures for the terrain are looked for next to the settings file)
+        self.settings_folder = os.path.dirname(os.path.abspath(settings_path))
         self.master.title('CLAuDE: run settings')
-        center_window(self.master, 680, 680)
+        center_window(self.master, 760, min(900, int(0.9*self.master.winfo_screenheight())))
 
         tk.Label(self, text=f'Settings from {os.path.basename(settings_path)}', font=('', 11, 'bold')).pack(pady=(10, 5))
         # two tabs: the run, and the planet
         tabs = ttk.Notebook(self)
         tabs.pack(fill=tk.BOTH, expand=1, padx=10)
-        run_tab, planet_tab = tk.Frame(tabs), tk.Frame(tabs)
+        run_tab, planet_tab, terrain_tab = tk.Frame(tabs), tk.Frame(tabs), tk.Frame(tabs)
         tabs.add(run_tab, text='  Run  ')
         tabs.add(planet_tab, text='  Planet  ')
+        tabs.add(terrain_tab, text='  Terrain  ')
 
         self.variables = {}
         for row, (section, name, label, kind) in enumerate(FORM):
@@ -134,6 +149,10 @@ class SettingsWindow(tk.Frame):
         tk.Button(planet_tab, text='Reset to Earth', command=self.reset_planet).grid(
             row=len(PLANET_FORM) + 1, column=0, sticky='w', padx=10, pady=12)
 
+        # the terrain: height map, seas, and how it is fitted to the pixels (see terrain_gui.py)
+        self.terrain_tab = TerrainTab(terrain_tab, self.settings, self.settings_folder, self.read_form)
+        self.variables.update(self.terrain_tab.variables)
+
         buttons = tk.Frame(self)
         buttons.pack(pady=10)
         tk.Button(buttons, text='Start run', command=self.start).pack(side=tk.LEFT, padx=10)
@@ -162,7 +181,7 @@ class SettingsWindow(tk.Frame):
                 elif name == 'timestep' and value.strip() != 'auto':
                     value = float(value)
                 settings[section][name] = value
-            run_settings.check(settings, 'settings')
+            run_settings.check(settings, 'settings', self.settings_folder)
         except ValueError as error:
             messagebox.showerror('CLAuDE', f'Please check the settings:\n{error}')
             return None
@@ -180,11 +199,44 @@ class SettingsWindow(tk.Frame):
         settings = self.read_form()
         if settings is None:
             return
+        if not self.extra_points_fit(settings):
+            return
         # the planet's constants are read by the model whenever it uses them,
         # so a different planet takes effect straight away
         run_settings.apply_planet(settings)
         self.destroy()
-        SimulationWindow(self.master, settings, self.settings_path)
+        try:
+            SimulationWindow(self.master, settings, self.settings_path)
+        except Exception as error:
+            # (e.g. a saved state that can't be carried on): say why, and go
+            # back to the settings, rather than leave an empty window
+            for widget in self.master.winfo_children():
+                if not isinstance(widget, tk.Menu):
+                    widget.destroy()
+            messagebox.showerror('CLAuDE', f'The run could not be started:\n{error}')
+            SettingsWindow(self.master, settings, self.settings_path)
+
+    def extra_points_fit(self, settings):
+        '''whether there is room for the extra pixels asked for the terrain
+        (the smallest pixel allowed limits them); if not, say how many fit'''
+        terrain = run_settings.terrain_or_none(settings)
+        if terrain is None or int(terrain['extra_points']) <= 0:
+            return True
+        import terrain as terrain_module
+        n_base = int(settings['grid']['points'])
+        self.master.config(cursor='watch')
+        self.master.update()
+        try:
+            most = terrain_module.most_extra_points(terrain, n_base, settings_folder=self.settings_folder)
+        finally:
+            self.master.config(cursor='')
+        if int(terrain['extra_points']) <= most:
+            return True
+        messagebox.showerror('CLAuDE', f'There is room for at most about {most} extra pixels for the terrain on '
+                                       f'{n_base} pixels, with the smallest pixel allowed '
+                                       f'{float(terrain["smallest_pixel"]):g} of the others\' size (Terrain tab). '
+                                       'Use fewer extra pixels, or allow smaller ones.')
+        return False
 
 
 class SimulationWindow(tk.Frame):
@@ -202,11 +254,10 @@ class SimulationWindow(tk.Frame):
         self.running = False
         self.previous = None
 
-        self.run = ModelRun(settings, log=self.log)
+        self.run = ModelRun(settings, log=self.log,
+                            settings_folder=os.path.dirname(os.path.abspath(settings_path)))
 
         self.setup_control_frame()
-        # (the pixel row goes at the bottom, before the plot takes the rest of the window)
-        self.setup_pixel_info_frame()
         self.draw_figure_on_canvas()
         self.pack()
         self.show_status()
@@ -236,25 +287,9 @@ class SimulationWindow(tk.Frame):
         self.timings = tk.StringVar(value='Calculation timings will appear here...')
         tk.Label(controls, textvariable=self.timings, justify='left').grid(row=3, column=0, columnspan=6)
 
-    def setup_pixel_info_frame(self):
-        frame = tk.Frame(self.master)
-        frame.pack(side=tk.BOTTOM, fill=tk.X)
-        tk.Label(frame, text='Select pixel:').grid(row=0, column=0, padx=10, pady=5)
-        self.pixel_selection = tk.StringVar(value='0')
-        self.pixel_selector = ttk.Combobox(frame, textvariable=self.pixel_selection, width=8)
-        self.pixel_selector.grid(row=0, column=1, padx=10, pady=5)
-        tk.Button(frame, text='Inspect pixel', command=lambda: PixelInfoWindow(
-            self.master, self.atmosphere, self.pixel_selection)).grid(row=0, column=2, padx=10, pady=5)
-        self.update_pixel_list()
-
-    def update_pixel_list(self):
-        self.pixel_selector['values'] = [pixel.name for pixel in self.atmosphere.pixels]
-        # (the layers too: the number of layers can change after a spin-up)
-        if hasattr(self, 'layer_selector'):
-            self.update_layer_list()
-
     def update_layer_list(self):
-        self.layer_names = [layer_description(self.atmosphere, k) for k in range(self.atmosphere.n_levels)]
+        # (capitalised for the list: 'Layer 10 (sigma 0.52, ...)')
+        self.layer_names = [capitalised(layer_description(self.atmosphere, k)) for k in range(self.atmosphere.n_levels)]
         self.layer_selector['values'] = self.layer_names
         if self.layer_selection.get() not in self.layer_names:
             self.layer_selection.set(self.layer_names[self.atmosphere.n_levels // 2])
@@ -267,17 +302,20 @@ class SimulationWindow(tk.Frame):
         selector.pack()
         # what to plot: 'none' is fastest (nothing is drawn while running);
         # for the map and the globe, which variable and which layer
-        self.plot_types = ['none', 'zonal', 'map', 'globe']
-        self.plot_selection = tk.StringVar(value=self.settings['output']['plot'])
-        self.variable_selection = tk.StringVar(value='geopotential height')
+        # (the kinds of plot, capitalised for the list: see selected_plot)
+        self.plot_types = {capitalised(kind): kind for kind in ('none', 'zonal', 'map', 'globe')}
+        self.plot_selection = tk.StringVar(value=capitalised(self.settings['output']['plot']))
+        # (the map variables, capitalised for the list: see selected_variable)
+        self.variable_names = {capitalised(name): name for name in MAP_VARIABLES}
+        self.variable_selection = tk.StringVar(value=capitalised('geopotential height'))
         self.layer_selection = tk.StringVar()
         tk.Label(selector, text='Plot:').pack(side=tk.LEFT)
-        plot_selector = ttk.Combobox(selector, textvariable=self.plot_selection, values=self.plot_types,
+        plot_selector = ttk.Combobox(selector, textvariable=self.plot_selection, values=list(self.plot_types),
                                      state='readonly', width=8)
         plot_selector.pack(side=tk.LEFT, padx=(5, 15))
         tk.Label(selector, text='Map of:').pack(side=tk.LEFT)
         self.variable_selector = ttk.Combobox(selector, textvariable=self.variable_selection,
-                                              values=list(MAP_VARIABLES), state='readonly', width=20)
+                                              values=list(self.variable_names), state='readonly', width=20)
         self.variable_selector.pack(side=tk.LEFT, padx=(5, 15))
         tk.Label(selector, text='in').pack(side=tk.LEFT)
         self.layer_selector = ttk.Combobox(selector, textvariable=self.layer_selection, state='readonly', width=32)
@@ -286,6 +324,20 @@ class SimulationWindow(tk.Frame):
         self.last_plot = 0.0         # when the plot was last drawn (time.perf_counter())
         self.layout = None           # (what was drawn, its axes' positions): see plot()
         self.globe = None            # the GlobeView, while the globe is shown
+        # the outline of the terrain (coastlines, or contours of the ground) on the map and globe
+        has_outline = bool(self.run.outline())
+        self.show_outline = tk.BooleanVar(value=has_outline)
+        tk.Checkbutton(selector, text='Coastlines', variable=self.show_outline, command=self.plot,
+                       state='normal' if has_outline else 'disabled').pack(side=tk.LEFT, padx=(15, 0))
+        # the pixel centres, as red dots on the map and globe
+        self.show_pixels = tk.BooleanVar(value=False)
+        tk.Checkbutton(selector, text='Pixel centres', variable=self.show_pixels,
+                       command=self.plot).pack(side=tk.LEFT, padx=(5, 0))
+        # turn the globe to look straight down on either pole
+        self.pole_buttons = [tk.Button(selector, text=text, command=lambda latitude=latitude: self.view_pole(latitude))
+                             for text, latitude in (('North pole', 90.0), ('South pole', -90.0))]
+        for button in self.pole_buttons:
+            button.pack(side=tk.LEFT, padx=(10, 0))
         tk.Button(selector, text='Redraw', command=self.plot).pack(side=tk.LEFT, padx=15)
         for combobox in (plot_selector, self.variable_selector, self.layer_selector):
             combobox.bind('<<ComboboxSelected>>', lambda event: self.plot())
@@ -296,19 +348,48 @@ class SimulationWindow(tk.Frame):
         self.canvas.get_tk_widget().pack(side=tk.TOP, fill=tk.BOTH, expand=1)
         self.plot()
 
+    def selected_variable(self):
+        '''the map variable chosen (its name in MAP_VARIABLES)'''
+        return self.variable_names[self.variable_selection.get()]
+
+    def selected_plot(self):
+        '''the kind of plot chosen ('none', 'zonal', 'map' or 'globe')'''
+        return self.plot_types[self.plot_selection.get()]
+
+    def pixel_centres(self):
+        '''the pixel centres, (longitude, latitude) in degrees, if they are switched on'''
+        if not self.show_pixels.get():
+            return None
+        return np.degrees(np.stack([self.atmosphere.pixel_longitude, np.pi/2 - self.atmosphere.pixel_colatitude], axis=1))
+
+    def view_pole(self, latitude):
+        '''look straight down on the north (latitude 90) or south (-90) pole:
+        longitude 0 at the bottom of the north pole's view, at the top of the south's'''
+        if self.globe is not None:
+            self.globe.set_view(0.0, latitude)
+            self.canvas.draw_idle()
+
+    def outline(self):
+        '''the outline of the terrain, if it is switched on'''
+        return self.run.outline() if self.show_outline.get() else None
+
     def plot(self):
-        kind = self.plot_selection.get()
+        kind = self.selected_plot()
+        for button in self.pole_buttons:
+            button.configure(state='normal' if kind == 'globe' else 'disabled')
         is_map = kind in ('map', 'globe')
         self.variable_selector.configure(state='readonly' if is_map else 'disabled')
-        self.layer_selector.configure(state='readonly' if is_map and self.variable_selection.get() != 'surface pressure'
+        self.layer_selector.configure(state='readonly' if is_map and self.selected_variable() not in SURFACE_VARIABLES
                                       else 'disabled')
-        variable = self.variable_selection.get()
+        variable = self.selected_variable()
         layer = self.layer_names.index(self.layer_selection.get())
         # the globe keeps its plot objects, and just gives them new values
         # (much quicker than drawing it again from scratch)
         if kind == 'globe' and self.globe is not None:
             if self.globe.dragging:     # (shown when the mouse is let go)
                 return
+            self.globe.set_outline(self.outline())
+            self.globe.set_points(self.pixel_centres())
             self.globe.update(self.atmosphere, self.run.time, variable, layer)
             self.canvas.draw_idle()
             self.last_plot = time.perf_counter()
@@ -321,12 +402,15 @@ class SimulationWindow(tk.Frame):
         self.fig.clf()
         if kind == 'globe':
             self.globe = GlobeView(self.fig)
+            self.globe.set_outline(self.outline())
+            self.globe.set_points(self.pixel_centres())
             self.globe.update(self.atmosphere, self.run.time, variable, layer)
         elif kind == 'zonal':
             self.atmosphere.fetch_temps()
             zonal_visualisation(self.fig, self.atmosphere, self.run.time)
         elif is_map:
-            plotting(self.fig, self.atmosphere, self.run.time, variable=variable, plot_index=layer)
+            plotting(self.fig, self.atmosphere, self.run.time, variable=variable, plot_index=layer,
+                     outline=self.outline(), points=self.pixel_centres())
         else:
             self.fig.text(0.5, 0.5, 'Plotting is switched off (fastest).\nChoose "zonal", "map" or "globe" above to see the model.',
                           ha='center', va='center', fontsize=12, color='grey')
@@ -339,7 +423,7 @@ class SimulationWindow(tk.Frame):
         '''arrange the plot to fill the figure. Working this out (tight_layout)
         is slow, so it is done once, and the same positions reused while the
         same kind of plot is redrawn at the same size'''
-        what = (kind, self.variable_selection.get() if kind != 'zonal' else None,
+        what = (kind, self.selected_variable() if kind != 'zonal' else None,
                 tuple(self.fig.get_size_inches()))
         axes = self.fig.get_axes()
         if self.layout is not None and self.layout[0] == what and len(self.layout[1]) == len(axes):
@@ -362,7 +446,8 @@ class SimulationWindow(tk.Frame):
         n_pixels = len(self.atmosphere.pixels)
         timings = self.run.step()
         if len(self.atmosphere.pixels) != n_pixels:      # the grid has just changed
-            self.update_pixel_list()
+            # (the number of layers can change after a spin-up)
+            self.update_layer_list()
         self.show_status()
         self.show_timings(timings)
 
@@ -384,7 +469,7 @@ class SimulationWindow(tk.Frame):
         self.one_step()
         # redraw by real time, not every so many steps: drawing takes ~0.2 s,
         # which on a small grid is as long as ~10 steps
-        if self.plot_selection.get() != 'none' and \
+        if self.selected_plot() != 'none' and \
                 time.perf_counter() - self.last_plot >= self.settings['output']['plot_every_seconds']:
             self.plot()
         self.master.after(1, self.keep_running)
@@ -413,7 +498,7 @@ class SimulationWindow(tk.Frame):
         self.run.atmosphere = atmosphere
         self.run.time, self.run.sun_lon, self.run.switch_time, self.run.next_save, self.run.steps = rest
         self.previous = None
-        self.update_pixel_list()
+        self.update_layer_list()
         self.show_status()
         self.plot()
 
@@ -449,37 +534,27 @@ class SimulationWindow(tk.Frame):
             f'density {timings[simulation.TIMING_PIXEL_DENSITY_UPDATES]:.3g} s)')
 
 
-class PixelInfoWindow(tk.Frame):
-    def __init__(self, master, atmosphere, pixel_var):
-        super().__init__()
-        self.master = tk.Toplevel(master)
-        set_icon(self.master)
-        self.atmosphere = atmosphere
-        self.pixel_name = pixel_var.get()
-        self.master.title(f'CLAuDE: Pixel Inspection for pixel {self.pixel_name}')
-        center_window(self.master, 1000, 1000)
-        self.fig = plotting_init('pixel_info')
-        frame = tk.Frame(self.master)
-        frame.pack(fill=tk.BOTH, expand=1)
-        canvas = FigureCanvasTkAgg(self.fig, master=frame)
-        canvas.get_tk_widget().pack()
-        canvas.draw()
-        NavigationToolbar2Tk(canvas, frame).update()
-        plot_voxel(self.fig, self.atmosphere, int(self.pixel_name))
-        canvas.draw()
-
-
 def gui(settings=None, settings_path='settings.toml'):
     global root
     if settings is None:
         settings = run_settings.load()
     root = tk.Tk()
     set_icon(root)
+    # any error in the window is shown in a message (the stand-alone program
+    # has no console to print it to), rather than going unseen
+    root.report_callback_exception = show_error_message
     menu = tk.Menu(root)
     menu.add_command(label='Exit', command=kill_all)
     root.config(menu=menu)
     SettingsWindow(root, settings, settings_path)
     root.mainloop()
+
+
+def show_error_message(kind, error, trace):
+    import traceback
+    details = ''.join(traceback.format_exception(kind, error, trace)[-3:])
+    print(details)
+    messagebox.showerror('CLAuDE', f'Something went wrong:\n{error}\n\n(details: {details[-600:]})')
 
 
 def kill_all():

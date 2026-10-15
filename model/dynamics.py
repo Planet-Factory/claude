@@ -7,6 +7,8 @@ from advection import boundary_pressure, upwind_pressure, vertical_advection
 from claude_constants import SPEC_HC_DRY_AIR
 from claude_constants import (SPEC_GAS_CONST,
                               FRICTION_TIMESCALE,
+                              FRICTION_TIMESCALE_SEA,
+                              SURFACE_MIN_WIND_SPEED,
                               FRICTION_TOP,
                               SPONGE_TIMESCALE,
                               SPONGE_BOTTOM)
@@ -31,18 +33,83 @@ CORIOLIS_ITERATIONS = 3
 # easterly almost everywhere. Damping only the waves keeps the angular
 # momentum, as Held and Suarez (1994) intended (they have no sponge at all).
 SPONGE_WAVES_ONLY = True
+# ...and the zonal mean only slowly: at this fraction of the sponge's rate
+# (~10 days at the lid). Not damped at all, the zonal-mean wind in the top
+# layer could grow without limit where the air there cools strongly: on a
+# cold Mars-like planet it reached 200 m/s, then ran away (to >1000 m/s in
+# half a day) and the model blew up; on Earth the winter vortex over
+# Antarctica reached ~150-230 m/s there. Damped at this rate, the Mars run
+# carried on (strongest winds ~80 m/s)
+SPONGE_MEAN_FRACTION = 0.1
+# surface friction: 'linear', Held and Suarez's (1994) damping at a fixed rate
+# (FRICTION_TIMESCALE; as in their benchmark); 'quadratic', the bulk formula
+# (a drag ~ |v| v; see claude_constants.DRAG_COEFFICIENT_LAND) everywhere; or
+# 'mixed', the bulk formula over land and the fixed rate over the sea (set by
+# run_settings.apply_physics: 'mixed' for a planet with terrain, 'linear' for
+# a flat one). In Earth runs with terrain (averages over 50 days of southern
+# winter, 1200 pixels), near-ground winds over Antarctica (mean / largest):
+# linear 32 / 101 m/s, mixed 16 / 66, quadratic 17 / 44 (observed ~10-15 /
+# 20-30); but the bulk formula over the sea, which grows with the gusts of
+# passing weather systems, also damps them, and the mid-latitude surface
+# westerlies fell from ~10 to ~3 m/s (observed ~7), where 'mixed' kept 7-10
+SURFACE_DRAG = 'linear'
+# over terrain, remove the error the pressure force has on the sloping layers
+# for a reference atmosphere (see reference_pressure_force)
+PRESSURE_FORCE_CORRECTION = True
 
 
-def damping_rates(levels):
+def damping_rates(levels, land_fraction=None, atmosphere=None):
     '''the damping rates (1/s) of the wind in each layer:
     - surface friction (Held and Suarez, 1994): 1/FRICTION_TIMESCALE at the
-      ground, falling linearly to zero at sigma = FRICTION_TOP;
+      ground over land, 1/FRICTION_TIMESCALE_SEA over the sea (and in
+      proportion between, for land_fraction, one value per boundary; if it
+      is not given, all land), falling linearly to zero at sigma = FRICTION_TOP;
+      or, with SURFACE_DRAG 'quadratic' (given the atmosphere), the same
+      shape at the rate set by the bulk formula (see quadratic_drag_rate);
     - a sponge layer near the lid: 1/SPONGE_TIMESCALE at sigma = 0, falling
       linearly to zero at sigma = SPONGE_BOTTOM.
     Both are applied implicitly, u_new = u / (1 + k dt), which is stable for any k'''
-    friction = np.maximum(0.0, (levels - FRICTION_TOP)/(1 - FRICTION_TOP)) / FRICTION_TIMESCALE
+    profile = np.maximum(0.0, (levels - FRICTION_TOP)/(1 - FRICTION_TOP))
+    if SURFACE_DRAG == 'quadratic' and atmosphere is not None:
+        friction = profile[None, :]*quadratic_drag_rate(atmosphere, profile, land_fraction)[:, None]
+    elif SURFACE_DRAG == 'mixed' and atmosphere is not None:
+        # quadratic over land, linear (FRICTION_TIMESCALE_SEA) over the sea
+        land = np.ones(len(atmosphere.boundaries)) if land_fraction is None else land_fraction
+        rate = land*quadratic_drag_rate(atmosphere, profile, np.ones_like(land)) + (1 - land)/FRICTION_TIMESCALE_SEA
+        friction = profile[None, :]*rate[:, None]
+    elif land_fraction is None:
+        friction = profile / FRICTION_TIMESCALE
+    else:
+        rate = land_fraction/FRICTION_TIMESCALE + (1 - land_fraction)/FRICTION_TIMESCALE_SEA
+        friction = profile[None, :]*rate[:, None]
     sponge = np.maximum(0.0, (SPONGE_BOTTOM - levels)/SPONGE_BOTTOM) / SPONGE_TIMESCALE
     return friction, sponge
+
+
+def quadratic_drag_rate(atmosphere, profile, land_fraction):
+    '''the damping rate (1/s) at the ground, at each boundary, that takes
+    momentum from the air below FRICTION_TOP (damped at rate x profile) as
+    fast as the bulk formula's surface stress, rho C_D |v| v (rho the air's
+    density at the ground, v the wind in the lowest layer): with the air's
+    mass ps dsigma / g in each layer, rate = g C_D |v| / (R T sum(profile
+    dsigma)), with T the temperature of the lowest layer. |v| is at least
+    SURFACE_MIN_WIND_SPEED (gusts), as for the surface heat flux'''
+    winds = atmosphere.boundary_fields
+    speed = np.sqrt(winds.wind_u[:, 0]**2 + winds.wind_v[:, 0]**2 + SURFACE_MIN_WIND_SPEED**2)
+    if land_fraction is None:
+        land_fraction = np.ones(len(speed))
+    coefficient = (land_fraction*constants.DRAG_COEFFICIENT_LAND
+                   + (1 - land_fraction)*constants.DRAG_COEFFICIENT_SEA)
+    temp = atmosphere.pixel_fields.air_temp[:, 0]
+    temp = 0.5*(temp[atmosphere.boundary_pixels[:, 0]] + temp[atmosphere.boundary_pixels[:, 1]])
+    depth = np.sum(profile*atmosphere.layer_thickness)
+    return constants.GRAVITY*coefficient*speed/(SPEC_GAS_CONST*temp*depth)
+
+
+def boundary_land_fraction(atmosphere):
+    '''the land fraction at each boundary: the mean of its two pixels'''
+    land = atmosphere.pixel_fields.land_fraction
+    return 0.5*(land[atmosphere.boundary_pixels[:, 0]] + land[atmosphere.boundary_pixels[:, 1]])
 
 
 def zonal_mean_at_boundaries(atmosphere, values):
@@ -60,11 +127,13 @@ def zonal_mean_at_boundaries(atmosphere, values):
 
 def update_geopotential(atmosphere):
     '''hydrostatic balance on the Lorenz grid (Simmons and Burridge, 1981):
-    integrate up through the interfaces, from zero at the ground, then
-    each layer's value is a fraction alpha of the way through the layer'''
+    integrate up through the interfaces, from the ground's geopotential
+    (g x its height) at the bottom, then each layer's value is a fraction
+    alpha of the way through the layer'''
     air_temp = atmosphere.pixel_fields.air_temp
     geopotential_interfaces = np.zeros((len(atmosphere.pixels), atmosphere.n_levels))
-    geopotential_interfaces[:, 1:] = np.cumsum(
+    geopotential_interfaces[:, 0] = constants.GRAVITY*atmosphere.pixel_fields.surface_height
+    geopotential_interfaces[:, 1:] = geopotential_interfaces[:, :1] + np.cumsum(
         SPEC_GAS_CONST * air_temp[:, :-1] * atmosphere.log_ratio, axis=1)
     atmosphere.pixel_fields.geopotential[:] = geopotential_interfaces + \
         atmosphere.alpha * SPEC_GAS_CONST * air_temp
@@ -259,7 +328,13 @@ def update_winds_trisk(atmosphere):
     air_temp_boundary = 0.5*(fields.air_temp[first] + fields.air_temp[second])
     pressure_force = (- tk.gradient @ fields.geopotential
                       - SPEC_GAS_CONST*air_temp_boundary*(tk.gradient @ fields.surface_pressure)[:, None])
+    # (over terrain: less its error for the reference atmosphere)
+    correction = None
+    if PRESSURE_FORCE_CORRECTION and np.any(fields.surface_height):
+        correction = -reference_pressure_force(atmosphere, pressure)
     tendency = pressure_force - tk.gradient @ kinetic_energy
+    if correction is not None:
+        tendency += correction
 
     # vertical advection, with the vertical flow of air (from the previous
     # timestep) at the boundaries, as sigma_dot = (ps sigma_dot) / ps there.
@@ -314,13 +389,13 @@ def update_winds_trisk(atmosphere):
 
     # surface friction and the sponge (see damping_rates)
     before_damping = u_new
-    friction, sponge = damping_rates(atmosphere.levels)
+    friction, sponge = damping_rates(atmosphere.levels, boundary_land_fraction(atmosphere), atmosphere)
     u_new = u_new/(1 + friction*dt)
     if SPONGE_WAVES_ONLY:
         east, south = trisk.full_wind(tk, u_new)
         mean = (zonal_mean_at_boundaries(atmosphere, east)*tk.normal_east[:, None]
                 + zonal_mean_at_boundaries(atmosphere, south)*tk.normal_south[:, None])*tk.active[:, None]
-        u_new = mean + (u_new - mean)/(1 + sponge*dt)
+        u_new = mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt) + (u_new - mean)/(1 + sponge*dt)
     else:
         u_new = u_new/(1 + sponge*dt)
 
@@ -336,6 +411,9 @@ def update_winds_trisk(atmosphere):
     # model top grew without limit within days. With the new wind, energy is
     # conserved to within the timestep error: ~0.01 W/m^2.)
     heating = conversion_heating(atmosphere, u_new, pressure, pressure_boundary, pressure_force)
+    # the work of the correction to the force, too
+    if correction is not None:
+        heating -= (2*tk.kinetic_energy @ (pressure_boundary*u_new*correction)) / (SPEC_HC_DRY_AIR*pressure[:, None])
     # the kinetic energy removed by friction, the sponge and hyperviscosity
     # heats the air where it was lost (as friction does): per unit mass, the
     # loss of each pixel's kinetic energy, dT = -dK / cp
@@ -347,6 +425,67 @@ def update_winds_trisk(atmosphere):
 
     # the full wind: across each boundary, and along it (rebuilt)
     atmosphere.boundary_fields.wind_u[:], atmosphere.boundary_fields.wind_v[:] = trisk.full_wind(tk, u_new)
+
+
+def reference_pressure_force(atmosphere, pressure):
+    '''the pressure force (as in update_winds_trisk) of a reference
+    atmosphere at rest: the planet's mean temperature at each pressure
+    (T_ref(p): each layer's mean temperature at its mean pressure), with
+    the surface pressure that air at those temperatures has over each
+    pixel's ground (the sea-level pressure, falling with height by the
+    hydrostatic equation). In such air the true force is zero. On the
+    model's layers, which follow the ground, the force is the difference of
+    two large terms (-dPhi/dn and -R T d(ln ps)/dn), and over steep slopes
+    what is left of it is not zero but an error, which drives spurious
+    winds (in a test with a 5 km mountain two pixels wide, ~30 m/s within
+    10 days). The model's force has this reference's subtracted, so that
+    for air at the reference temperatures the error is removed, and in the
+    real atmosphere only departures from them give any. (The 'reference
+    atmosphere' method, e.g. Gary 1973, Mon. Wea. Rev. 101, 893.)
+
+    The reference has its own surface pressure, fixed by the ground, not the
+    model's: built on the model's own surface pressure, the subtraction would
+    cancel the force that pushes air back into a pixel that has lost air,
+    and the model blew up within days over a 5 km mountain.'''
+    tk = atmosphere.ops.trisk
+    fields = atmosphere.pixel_fields
+    levels = atmosphere.levels
+    area = atmosphere.pixel_area
+    # the reference temperatures: each layer's mean, at the layer's mean pressure
+    mean_pressure = np.sum(pressure*area)/np.sum(area)
+    profile_temp = np.sum(fields.air_temp*area[:, None], axis=0)/np.sum(area)
+    profile_log_p = np.log(levels*mean_pressure)                    # (falling with height)
+    lapse = (profile_temp[1] - profile_temp[0])/(profile_log_p[1] - profile_log_p[0])
+
+    def reference_temp(log_p):
+        # (at the same rate of change below the lowest layer, and the same
+        # temperature above the top one)
+        temp = np.interp(log_p, profile_log_p[::-1], profile_temp[::-1])
+        below = log_p > profile_log_p[0]
+        return np.where(below, profile_temp[0] + lapse*(log_p - profile_log_p[0]), temp)
+
+    # its surface pressure over each pixel's ground: the geopotential of
+    # each pressure, from 0 at sea level, by the hydrostatic equation
+    # (d Phi = -R T d ln p), on a fine table of pressures
+    ground = constants.GRAVITY*fields.surface_height
+    sea_level = np.log(constants.SURFACE_PRESSURE)
+    top = sea_level - ground.max()/(SPEC_GAS_CONST*150.0) - 0.1
+    bottom = sea_level - min(ground.min(), 0.0)/(SPEC_GAS_CONST*150.0) + 0.1
+    table_log_p = np.linspace(bottom, top, 400)
+    table_temp = reference_temp(table_log_p)
+    table_phi = np.concatenate([[0.0], np.cumsum(0.5*(table_temp[1:] + table_temp[:-1])*np.diff(-table_log_p))])*SPEC_GAS_CONST
+    table_phi -= np.interp(sea_level, table_log_p[::-1], table_phi[::-1])
+    log_ps = np.interp(ground, table_phi, table_log_p)
+    # its temperatures, geopotential (as update_geopotential) and pressure force
+    temp = reference_temp(np.log(levels)[None, :] + log_ps[:, None])
+    interfaces = np.zeros_like(temp)
+    interfaces[:, 0] = ground
+    interfaces[:, 1:] = interfaces[:, :1] + np.cumsum(SPEC_GAS_CONST*temp[:, :-1]*atmosphere.log_ratio, axis=1)
+    geopotential = interfaces + atmosphere.alpha*SPEC_GAS_CONST*temp
+    first, second = atmosphere.boundary_pixels[:, 0], atmosphere.boundary_pixels[:, 1]
+    temp_boundary = 0.5*(temp[first] + temp[second])
+    return (- tk.gradient @ geopotential
+            - SPEC_GAS_CONST*temp_boundary*(tk.gradient @ log_ps)[:, None])
 
 
 def centred_vertical_advection(u, vertical_flow, pressure, thickness):
@@ -380,7 +519,15 @@ def conversion_heating(atmosphere, u, pressure, pressure_boundary, pressure_forc
     Simmons and Burridge 1981), it equals the heating of each layer k by
         - R T_k / (cp ps dsigma_k) [ ln(sigma_k / sigma_(k+1)) sum over layers j
                                      above k of D_j dsigma_j + alpha_k D_k dsigma_k ]
-    where D_j = div(ps v) in layer j: the vertical part of kappa T omega / p.'''
+    where D_j = div(ps v) in layer j: the vertical part of kappa T omega / p.
+
+    The ground's own geopotential, Phi_s, is part of Phi: its force on the
+    wind is balanced not by heat but by the potential energy Phi_s ps / g of
+    the air as it moves over higher or lower ground (moved by the continuity
+    equation). They balance exactly if the same flow of air is used for both;
+    the continuity equation carries the upwind surface pressure, and the
+    force's work here the mean, so the (small) difference is taken from, or
+    given to, the heat of the air, as for the Coriolis term.'''
     ops = atmosphere.ops
     tk = ops.trisk
     fields = atmosphere.pixel_fields
@@ -399,6 +546,12 @@ def conversion_heating(atmosphere, u, pressure, pressure_boundary, pressure_forc
     log_ratio = np.append(atmosphere.log_ratio, 0.0)               # (none above the top layer)
     heating -= SPEC_GAS_CONST*fields.air_temp*(log_ratio[None, :]*above + atmosphere.alpha[None, :]*divergence) \
         / (cp*pressure[:, None]*thickness[None, :])
+    # the ground's geopotential: the work done with the mean flow, less the
+    # potential energy gained with the upwind flow of the continuity equation
+    if np.any(fields.surface_height):
+        ground_force = -(tk.gradient @ (constants.GRAVITY*fields.surface_height))[:, None]
+        difference = flow - upwind_pressure(atmosphere, pressure, u)*u
+        heating -= (2*tk.kinetic_energy @ (difference*ground_force)) / (cp*pressure[:, None])
     return heating
 
 
@@ -470,13 +623,13 @@ def update_winds_rbf(atmosphere):
     v = b + c*u
 
     # surface friction and the sponge (see damping_rates)
-    friction, sponge = damping_rates(atmosphere.levels)
+    friction, sponge = damping_rates(atmosphere.levels, boundary_land_fraction(atmosphere), atmosphere)
     u /= 1 + friction*dt
     v /= 1 + friction*dt
     if SPONGE_WAVES_ONLY:
         u_mean, v_mean = zonal_mean_at_boundaries(atmosphere, u), zonal_mean_at_boundaries(atmosphere, v)
-        u = u_mean + (u - u_mean)/(1 + sponge*dt)
-        v = v_mean + (v - v_mean)/(1 + sponge*dt)
+        u = u_mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt) + (u - u_mean)/(1 + sponge*dt)
+        v = v_mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt) + (v - v_mean)/(1 + sponge*dt)
     else:
         u /= 1 + sponge*dt
         v /= 1 + sponge*dt

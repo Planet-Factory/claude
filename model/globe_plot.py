@@ -21,7 +21,8 @@ from matplotlib.colors import Normalize
 from matplotlib.patches import Circle
 
 import claude_constants as constants
-from claude_plotting import MAP_VARIABLES, layer_description, map_values, triangle_interpolation, unit_vectors_on
+from claude_plotting import (MAP_VARIABLES, SURFACE_VARIABLES, joined, layer_description, map_values,
+                             triangle_interpolation, unit_vectors_on)
 
 # width and height of the picture of the globe, in screen pixels, and
 # (coarser, to keep up with the mouse) while it is being dragged
@@ -77,6 +78,12 @@ class GlobeView:
         self.ax.add_patch(Circle((0, 0), 1, fill=False, linewidth=1, color='black'))
         n_lines = 360 // GRATICULE_SPACING + 180 // GRATICULE_SPACING - 1
         self.graticule = [self.ax.plot([], [], color='white', linewidth=0.5, alpha=0.6)[0] for _ in range(n_lines)]
+        # the outline of the terrain (see set_outline)
+        self.outline_line = self.ax.plot([], [], color='black', linewidth=0.6, alpha=0.8, zorder=2)[0]
+        self.outline_points = None
+        # points to mark (see set_points), e.g. the pixel centres
+        self.marks = self.ax.plot([], [], linestyle='none', marker='.', markersize=2, color='red', zorder=4)[0]
+        self.mark_points = None
         self.arrows = None
         self.values = None
 
@@ -132,6 +139,8 @@ class GlobeView:
         self.corner_weights = np.stack([(1 - wr)*(1 - wc), (1 - wr)*wc, wr*(1 - wc), wr*wc])
 
         self.draw_graticule()
+        self.draw_outline()
+        self.draw_marks()
         if self.values is not None:
             self.redraw()
 
@@ -146,12 +155,61 @@ class GlobeView:
             hidden = points @ self.toward < 0
             line.set_data(np.where(hidden, np.nan, points @ self.right), np.where(hidden, np.nan, points @ self.up))
 
+    def set_outline(self, outline):
+        '''show outline (terrain.outline: lines of (longitude, latitude),
+        degrees), or nothing if it is None'''
+        if outline:
+            line = np.radians(joined(outline))
+            self.outline_points = unit_vectors_on(line[:, 0], line[:, 1])
+        else:
+            self.outline_points = None
+        self.draw_outline()
+
+    def set_view(self, view_lon, view_lat):
+        '''turn the globe to look straight at (view_lon, view_lat), degrees. At
+        the north pole (90), longitude view_lon is at the bottom and east to
+        the right; at the south pole (-90), view_lon is at the top'''
+        self.view_lon, self.view_lat = float(view_lon), float(view_lat)
+        self.turn()
+
+    def set_points(self, points):
+        '''mark points ((longitude, latitude) in degrees, e.g. the pixel
+        centres) as red dots, or none if points is None'''
+        if points is None:
+            self.mark_points = None
+        else:
+            points = np.radians(np.asarray(points))
+            self.mark_points = unit_vectors_on(points[:, 0], points[:, 1])
+        self.draw_marks()
+
+    def draw_marks(self):
+        '''the marked points, on the visible side only'''
+        if getattr(self, 'marks', None) is None:
+            return
+        if self.mark_points is None:
+            self.marks.set_data([], [])
+            return
+        visible = self.mark_points @ self.toward > 0
+        self.marks.set_data((self.mark_points @ self.right)[visible], (self.mark_points @ self.up)[visible])
+
+    def draw_outline(self):
+        '''the outline, on the visible side only'''
+        if getattr(self, 'outline_line', None) is None:
+            return
+        if self.outline_points is None:
+            self.outline_line.set_data([], [])
+            return
+        points = self.outline_points
+        hidden = ~(points @ self.toward >= 0)            # (and the gaps between lines)
+        self.outline_line.set_data(np.where(hidden, np.nan, points @ self.right),
+                                   np.where(hidden, np.nan, points @ self.up))
+
     # ---- each redraw ----
 
     def update(self, atmosphere, time, variable, layer):
         '''show the atmosphere's current values of variable in layer (from 0 at
         the ground; surface pressure is shown with the winds in the lowest layer)'''
-        if variable == 'surface pressure':
+        if variable in SURFACE_VARIABLES:
             layer = 0
         to_texture, to_arrows, self.arrow_points, shape = grid_interpolation(atmosphere)
         self.values = (to_texture @ map_values(atmosphere, variable, layer)).reshape(shape)
@@ -163,7 +221,7 @@ class GlobeView:
         label, colours = MAP_VARIABLES[variable]
         self.image.set_cmap(colormaps[colours])
         self.colour_bar.set_label(label, rotation=270, labelpad=15)
-        where = 'winds in the lowest layer' if variable == 'surface pressure' else layer_description(atmosphere, layer)
+        where = 'winds in the lowest layer' if variable in SURFACE_VARIABLES else layer_description(atmosphere, layer)
         self.title = f'{variable.capitalize()}, {where}.  TIME: {time / constants.DAY:.2f} days'
         self.diverging = colours == 'RdBu_r'
         self.redraw()
@@ -220,7 +278,7 @@ class GlobeView:
         self.drag_from = (event.xdata, event.ydata, self.view_lon, self.view_lat)
         # (matplotlib would otherwise redraw the whole window after every change)
         self.stale_callback, self.fig.stale_callback = self.fig.stale_callback, None
-        self.moving = [self.image, self.arrows] + self.graticule
+        self.moving = [self.image, self.arrows, self.outline_line, self.marks] + self.graticule
         for artist in self.moving:
             artist.set_animated(True)       # left out of a normal draw
         canvas = self.fig.canvas

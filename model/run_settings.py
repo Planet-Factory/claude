@@ -13,6 +13,7 @@ it uses them, so they take effect straight away, even part-way through a
 session (e.g. a second run on a different planet in the GUI).'''
 import copy
 import math
+import os
 import tomllib
 
 import claude_constants
@@ -24,15 +25,20 @@ DEFAULTS = {
     'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
                'plot': 'zonal', 'plot_every_seconds': 2.0},
     'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
-                'convective_adjustment': True, 'momentum_scheme': 'trisk', 'sponge': 'waves'},
+                'convective_adjustment': True, 'momentum_scheme': 'trisk', 'sponge': 'waves',
+                'surface_drag': 'auto'},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3,
                'greenhouse_equator': 6.0, 'greenhouse_poles': 1.5, 'surface_pressure': 1013.0},
+    'terrain': {'height_map': '', 'height_of_black': 0.0, 'height_of_white': 5000.0, 'seas': 'none',
+                'land_map': '', 'extra_points': 0, 'smallest_pixel': 0.67, 'smoothing': 0.1},
 }
 
 PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
 MOMENTUM_SCHEMES = ('trisk', 'rbf')
+SEA_CHOICES = ('none', 'below sea level', 'land map')       # (as in terrain.py)
 SPONGE_TYPES = ('all', 'waves')
+DRAG_TYPES = ('auto', 'linear', 'mixed', 'quadratic')
 
 # settings that are no longer used: skipped (with no error) in older files
 RETIRED = {('output', 'plot_every_steps')}    # now plot_every_seconds
@@ -57,12 +63,13 @@ def load(path=None):
                 raise ValueError(f'{path}: unknown setting "{name}" in [{section}]; the settings there are '
                                  + ', '.join(DEFAULTS[section]))
             settings[section][name] = value
-    check(settings, path)
+    check(settings, path, os.path.dirname(os.path.abspath(path)))
     return settings
 
 
-def check(settings, path='settings'):
-    '''raise an error explaining any setting that can't be used'''
+def check(settings, path='settings', settings_folder=None):
+    '''raise an error explaining any setting that can't be used (pictures for
+    the terrain are looked for next to the settings file, settings_folder)'''
     def fail(message):
         raise ValueError(f'{path}: {message}')
     grid, spin_up, output = settings['grid'], settings['spin_up'], settings['output']
@@ -101,6 +108,41 @@ def check(settings, path='settings'):
         fail(f'physics.momentum_scheme must be one of {", ".join(MOMENTUM_SCHEMES)}')
     if settings['physics']['sponge'] not in SPONGE_TYPES:
         fail(f'physics.sponge must be one of {", ".join(SPONGE_TYPES)}')
+    if settings['physics']['surface_drag'] not in DRAG_TYPES:
+        fail(f'physics.surface_drag must be one of {", ".join(DRAG_TYPES)}')
+    check_terrain(settings, fail, settings_folder)
+
+
+def check_terrain(settings, fail, settings_folder=None):
+    terrain = settings['terrain']
+    if not terrain['height_map']:
+        return
+    import terrain as terrain_module
+    found = terrain_module.resolve(terrain['height_map'], settings_folder)
+    if not os.path.isfile(found):
+        fail(f'terrain.height_map: the picture "{terrain["height_map"]}" was not found')
+    if not float(terrain['height_of_white']) > float(terrain['height_of_black']):
+        fail('terrain.height_of_white must be more than terrain.height_of_black (white is the highest ground)')
+    if terrain['seas'] not in SEA_CHOICES:
+        fail('terrain.seas must be one of ' + ', '.join(f'"{choice}"' for choice in SEA_CHOICES))
+    if terrain['seas'] == 'land map':
+        if not terrain['land_map']:
+            fail('terrain.seas is "land map", so terrain.land_map must be a picture (white land, black sea)')
+        if not os.path.isfile(terrain_module.resolve(terrain['land_map'], settings_folder)):
+            fail(f'terrain.land_map: the picture "{terrain["land_map"]}" was not found')
+    if int(terrain['extra_points']) < 0:
+        fail('terrain.extra_points cannot be negative')
+    if not 0 < float(terrain['smallest_pixel']) <= 1:
+        fail('terrain.smallest_pixel must be more than 0 and at most 1 (a fraction of the size of the evenly spaced pixels)')
+    if float(terrain['smoothing']) < 0:
+        fail('terrain.smoothing cannot be negative')
+    if settings['physics']['momentum_scheme'] != 'trisk':
+        fail('terrain needs the "trisk" wind scheme (physics.momentum_scheme)')
+
+
+def terrain_or_none(settings):
+    '''the [terrain] settings, or None for a flat planet (no height map)'''
+    return settings['terrain'] if settings['terrain']['height_map'] else None
 
 
 def save(settings, path):
@@ -148,3 +190,8 @@ def apply_physics(settings):
     simulation.CONVECTIVE_ADJUSTMENT = bool(physics['convective_adjustment'])
     dynamics.MOMENTUM_SCHEME = physics['momentum_scheme']
     dynamics.SPONGE_WAVES_ONLY = physics['sponge'] == 'waves'
+    drag = physics['surface_drag']
+    if drag == 'auto':
+        # (the bulk formula over land with terrain: see dynamics.SURFACE_DRAG)
+        drag = 'mixed' if terrain_or_none(settings) is not None else 'linear'
+    dynamics.SURFACE_DRAG = drag

@@ -15,7 +15,7 @@ Normally started by double-clicking start_claude.bat (Windows),
 start_claude.command (Mac) or start_claude.sh (Linux), in the folder above.
 
 CLAuDE needs Python 3.11 or later, with the packages in requirements.txt
-(numpy, scipy and matplotlib), and tkinter for its window. This script only
+(numpy, scipy, matplotlib and pillow), and tkinter for its window. This script only
 uses Python's standard library, and is written so that even an older Python
 can run it far enough to explain what is needed.
 """
@@ -312,7 +312,7 @@ def main():
     # 3. the packages in requirements.txt
     problems = problems_with_packages()
     if not problems:
-        say('numpy, scipy and matplotlib: OK')
+        say('numpy, scipy, matplotlib and pillow: OK')
     else:
         say('\nSome packages CLAuDE needs are missing or too old:\n  ' + '\n  '.join(problems))
         if check_only:

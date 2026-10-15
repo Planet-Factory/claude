@@ -30,16 +30,22 @@ ALBEDO = 0.3                        # fraction of sunlight reflected (each pixel
 OPTICAL_DEPTH_EQUATOR = 6.0
 OPTICAL_DEPTH_POLE = 1.5
 
-# the mean surface pressure of the planet's atmosphere (Pa): the amount of
-# air (per square metre, ps / g). Every pixel starts with it.
+# the mean sea-level pressure of the planet's atmosphere (Pa): the surface
+# pressure where the ground is at sea level (height 0). Where the ground is
+# higher, the surface pressure starts lower, by the hydrostatic equation
+# (see grid.set_terrain); on a flat planet every pixel starts with it, and it
+# sets the amount of air (per square metre, ps / g).
 SURFACE_PRESSURE = 101300.0
 # The optical depths above are for an atmosphere with this surface pressure
 # (Earth's). A thicker atmosphere absorbs more: the amount of absorbing gas
 # grows with the surface pressure, and so does the absorption by each
 # molecule (pressure broadening), so the optical depth is scaled by
-# (SURFACE_PRESSURE / GREENHOUSE_REFERENCE_PRESSURE)^GREENHOUSE_PRESSURE_EXPONENT
+# (surface pressure / GREENHOUSE_REFERENCE_PRESSURE)^GREENHOUSE_PRESSURE_EXPONENT,
+# with the surface pressure of each pixel: thinner air over mountains has a
+# weaker greenhouse effect
 GREENHOUSE_REFERENCE_PRESSURE = 101300.0
 GREENHOUSE_PRESSURE_EXPONENT = 2.0
+GREENHOUSE_LOCAL_PRESSURE = True    # (testing: scale by each pixel's pressure, or only the planet's)
 
 # fraction of the longwave optical depth that varies linearly with sigma
 # (the rest varies as sigma^4), as in Frierson, Held and Zurita-Gotor (2006).
@@ -53,8 +59,23 @@ PLANETARY_RADIUS = 6.4E6 			# radius of planet (metres)
 # surface friction (Held and Suarez, 1994): winds are damped below sigma =
 # FRICTION_TOP, increasing linearly to a timescale of FRICTION_TIMESCALE at
 # the ground, with no friction above
-FRICTION_TIMESCALE = EARTH_DAY		# damping timescale at the ground (seconds)
+FRICTION_TIMESCALE = EARTH_DAY		# damping timescale at the ground (seconds), over land
+# over the sea, which is smoother (its drag coefficient is ~1/2 to 1/3 that
+# of land); where a pixel is partly sea, the damping rate is in proportion
+FRICTION_TIMESCALE_SEA = 2.5*EARTH_DAY
 FRICTION_TOP = 0.7					# top of the frictional boundary layer (sigma)
+# ...or (see dynamics.SURFACE_DRAG) the drag of the surface on the air from
+# the bulk formula: a stress rho C_D |v| v, with v the wind in the lowest
+# layer, taken from the air below FRICTION_TOP in the same shape (most at the
+# ground). So strong winds are slowed much more than weak ones: over land, a
+# 10 m/s wind ~3 times as fast as by the 1-day damping, an 80 m/s wind ~25
+# times. C_D, the drag coefficient, is larger over rough land (5E-3: hills,
+# forests, the slopes of ice sheets) than over the sea. It holds back the
+# cold air flowing down the slopes of the Antarctic ice sheet in winter:
+# with the 1-day damping it reached ~100 m/s near the ground (observed:
+# 20-30 m/s at most)
+DRAG_COEFFICIENT_LAND = 5E-3
+DRAG_COEFFICIENT_SEA = 1.2E-3
 
 # sensible heat flux from the ground into the lowest layer of air, from the
 # bulk formula H = air density * cp * C_H * |wind| * (T_ground - T_air)
@@ -66,9 +87,18 @@ SURFACE_MIN_WIND_SPEED = 1.0		# minimum (gustiness) wind speed in the formula (m
 # typical of land (about 0.5 m of soil), giving a daily swing in ground
 # temperature of ~10 K in the tropics. (1E5 gave swings of ~60 K and midday
 # temperatures of 350 K, which were useful for stress-testing the model.)
-# Each pixel has its own value (pixel.ground_heat_capacity), so this can be
-# overridden for e.g. sea, which would be ~2E8 for a 50 m ocean mixed layer.
+# Each pixel has its own value (pixel.ground_heat_capacity), set from how
+# much of it is land (see grid.set_terrain).
 GROUND_HEAT_CAPACITY = 1E6			# (J m^-2 K^-1)
+# the sea: a 50 m deep 'mixed layer' of water (4.2E6 J m^-3 K^-1 x 50 m), which
+# warms and cools much more slowly than land (taking ~1 year to settle).
+# Pixels that are partly sea have heat capacity in proportion
+SEA_HEAT_CAPACITY = 2E8			# (J m^-2 K^-1)
+# during the spin-up (on its cheaper grid), the sea is this much shallower,
+# so that it settles to the planet's climate within weeks rather than years
+# (it starts at the same temperature as the ground; the full depth takes
+# over on the full grid)
+SPIN_UP_SEA_FRACTION = 0.1
 
 # sponge layer: winds are also damped above sigma = SPONGE_BOTTOM, increasing
 # linearly to a timescale of SPONGE_TIMESCALE at the model lid. Without it,

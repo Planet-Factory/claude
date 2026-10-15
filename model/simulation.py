@@ -7,6 +7,7 @@ import thermodynamics
 import dynamics
 import advection
 import convection
+import land_sea_processes
 from claude_plotting import plotting, zonal_visualisation, advection_diagnostic_plotting, plot_voxel
 
 TIMING_ALL_PIXEL_UPDATES = 'timing_all_pixel_updates'
@@ -37,6 +38,8 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     # in flux form; see dynamics.update_winds_trisk)
     conservative = dynamics.MOMENTUM_SCHEME == 'trisk'
     thermodynamics.update_temp(atmosphere, sun_lon, time, compression=not conservative)
+    # what the surface is like, as the climate changes it (e.g. sea ice)
+    land_sea_processes.update(atmosphere)
     time_geopot_start = timelib.time()
     dynamics.update_geopotential(atmosphere)
     time_density_start = timelib.time()

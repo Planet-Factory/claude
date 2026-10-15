@@ -15,22 +15,37 @@ high-resolution grid and carry on from there:
 Each variable is interpolated from the old pixel (or boundary) positions to
 the new ones. A smooth low-resolution state has no weather systems in it;
 at high resolution they grow from small disturbances, so a little random
-noise is added to the temperature to start them off.'''
+noise is added to the temperature to start them off.
+
+On a planet with terrain, the new grid's terrain is sampled afresh from the
+height map (given as terrain, the [terrain] settings), as its pixels see more
+(or less) detail than the old ones; the surface pressure is moved across as
+the pressure at sea level, then brought up to the new ground, so the air
+stays in balance over it. Without terrain settings, the old grid's terrain is
+interpolated like everything else.'''
 import numpy as np
 from scipy.interpolate import RBFInterpolator
 
 from convection import convective_adjustment
 from dynamics import update_density, update_geopotential
-from grid import PIXEL_FIELDS, build_atmosphere
+import claude_constants as constants
+from grid import PIXEL_FIELDS, build_atmosphere, set_radiation
+
+# variables of the terrain, which come from the height map (if there is one)
+# rather than from the old grid
+TERRAIN_FIELDS = ('surface_height', 'land_fraction', 'ground_heat_capacity')
 
 # number of nearby points each interpolated value is calculated from
 INTERPOLATION_NEIGHBOURS = 30
 
 
-def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, seed_noise=0.1, random_seed=0):
+def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, seed_noise=0.1, random_seed=0,
+                      terrain=None, terrain_points=0, settings_folder=None):
     '''a new atmosphere with n_points pixels (plus any extra_points, as in
     build_atmosphere) and n_levels layers (by default, the same as now),
-    holding the state of the given atmosphere.
+    holding the state of the given atmosphere. With terrain (the [terrain]
+    settings), the new grid's terrain comes from the height map, with
+    terrain_points extra pixels placed for it (see grid.build_atmosphere).
 
     seed_noise: size (standard deviation, K) of the random noise added to
     the air temperature, to start weather systems off at the new resolution.
@@ -39,7 +54,8 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
     if n_levels is None:
         n_levels = atmosphere.n_levels
     new = build_atmosphere(n_points, gradient_method=atmosphere.recipe['gradient_method'],
-                           n_levels=n_levels, extra_points=extra_points)
+                           n_levels=n_levels, extra_points=extra_points, terrain=terrain,
+                           terrain_points=terrain_points, settings_folder=settings_folder)
 
     old_pixels, new_pixels = np.array(atmosphere.cartesian_coords), np.array(new.cartesian_coords)
     old_boundaries = np.array(atmosphere.cartesian_coords_boundaries)
@@ -48,7 +64,13 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
     # every pixel variable: across to the new pixels, then (for variables
     # that vary with height) onto the new layers
     for name, (shape, _) in PIXEL_FIELDS.items():
-        values = interpolate(old_pixels, new_pixels, getattr(atmosphere.pixel_fields, name))
+        if terrain is not None and name in TERRAIN_FIELDS:
+            continue
+        old_values = getattr(atmosphere.pixel_fields, name)
+        if name == 'surface_pressure':
+            # as the pressure at sea level (see sea_level_log_pressure)
+            old_values = sea_level_log_pressure(atmosphere.pixel_fields)
+        values = interpolate(old_pixels, new_pixels, old_values)
         if shape == 'layers':
             values = change_levels(values, atmosphere.levels, new.levels)
         elif shape == 'interfaces':
@@ -66,6 +88,10 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
     new.boundary_fields.wind_u[:] = (wind*new.ops.boundary_east[:, None, :]).sum(axis=2)
     new.boundary_fields.wind_v[:] = (wind*new.ops.boundary_south[:, None, :]).sum(axis=2)
 
+    # the surface pressure: from sea level up to the new grid's ground
+    fields = new.pixel_fields
+    fields.surface_pressure[:] -= constants.GRAVITY*fields.surface_height / (constants.SPEC_GAS_CONST*fields.air_temp[:, 0])
+
     # the total mass of the atmosphere (sum of surface pressure x area) must
     # not change
     old_mass = np.sum(np.exp(atmosphere.pixel_fields.surface_pressure) * atmosphere.pixel_area)
@@ -78,9 +104,17 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
 
     # interpolation (or the noise) can leave a few slightly unstable layers
     convective_adjustment(new)
+    set_radiation(new)
     update_geopotential(new)
     update_density(new)
     return new
+
+
+def sea_level_log_pressure(fields):
+    '''ln of the pressure the air would have at sea level, below each pixel's
+    ground: the surface pressure, brought down by the hydrostatic equation
+    with the temperature of the lowest layer'''
+    return fields.surface_pressure + constants.GRAVITY*fields.surface_height / (constants.SPEC_GAS_CONST*fields.air_temp[:, 0])
 
 
 def interpolate(old_points, new_points, values):

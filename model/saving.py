@@ -4,7 +4,12 @@ resolution (see regrid.py).
 
 A saved state is a single compressed numpy file (.npz) holding:
   - how the grid was made (number of points, extra points, number of
-    layers, gradient method), so that exactly the same grid can be rebuilt;
+    layers, gradient method), so that exactly the same grid can be rebuilt
+    (or, for a grid with pixels placed for the terrain, the pixel centres
+    themselves);
+  - the terrain (each pixel's surface_height and land_fraction, with the
+    other pixel variables), so a run with terrain carries on without its
+    height map;
   - every variable of every pixel and boundary (atmosphere.pixel_fields and
     atmosphere.boundary_fields);
   - the model time, the position of the sun and the timestep;
@@ -19,7 +24,7 @@ layer) and 'boundary/wind_u'.'''
 import numpy as np
 
 import claude_constants
-from grid import BOUNDARY_FIELDS, PIXEL_FIELDS, build_atmosphere
+from grid import BOUNDARY_FIELDS, PIXEL_FIELDS, build_atmosphere, set_radiation
 
 # change this if what is saved changes, so old files can be recognised
 FORMAT_VERSION = 1
@@ -41,8 +46,12 @@ def save_state(path, atmosphere, time, sun_lon):
         'grid/gradient_method': recipe['gradient_method'],
         'grid/smoothing': recipe.get('smoothing', 0),
         'grid/extra_points': np.array(recipe['extra_points'], dtype=float).reshape(-1, 2),
+        'grid/terrain_points': recipe.get('terrain_points', 0),
+        'grid/explicit_points': recipe.get('explicit_points', False),
         'grid/pixel_colatitude': atmosphere.pixel_colatitude,
         'grid/pixel_longitude': atmosphere.pixel_longitude,
+        # (the sea is shallower during the spin-up: see land_sea_processes)
+        'surface/sea_depth_fraction': getattr(atmosphere, 'sea_depth_fraction', 1.0),
     }
     for name in PIXEL_FIELDS:
         data['pixel/' + name] = getattr(atmosphere.pixel_fields, name)
@@ -71,11 +80,16 @@ def load_state(path):
             print(f'WARNING: {path} was saved with {name} = {saved:g}, but the model now has {current:g}')
 
     extra_points = [tuple(point) for point in data['grid/extra_points']]
+    # (a grid with pixels placed for the terrain: from its saved pixel centres)
+    points = None
+    if bool(data.get('grid/explicit_points', False)):
+        points = np.stack([data['grid/pixel_longitude'], data['grid/pixel_colatitude']], axis=1)
     atmosphere = build_atmosphere(int(data['grid/n_points']), gradient_method=str(data['grid/gradient_method']),
                                   n_levels=int(data['grid/n_levels']), extra_points=extra_points or None,
                                   # (states saved before grids could be smoothed: not smoothed)
                                   smoothing=int(data.get('grid/smoothing', 0)),
-                                  dt=float(data['dt']))
+                                  dt=float(data['dt']), points=points)
+    atmosphere.recipe['terrain_points'] = int(data.get('grid/terrain_points', 0))
 
     # the rebuilt grid must be exactly the same as the saved one
     if (len(atmosphere.pixels) != len(data['grid/pixel_colatitude'])
@@ -91,5 +105,12 @@ def load_state(path):
                 getattr(fields, name)[:] = data[prefix + name]
             else:
                 print(f'NOTE: {path} has no saved values of {name}; using the default')
+    # (the greenhouse effect depends on the height of the ground)
+    set_radiation(atmosphere)
+    atmosphere.sea_depth_fraction = float(data.get('surface/sea_depth_fraction', 1.0))
+    # (the albedo, from the land, sea and ice; set_radiation set the planet's everywhere)
+    import land_sea_processes
+    if land_sea_processes.has_sea(atmosphere):
+        land_sea_processes.surface_properties(atmosphere)
 
     return atmosphere, float(data['time']), float(data['sun_lon'])

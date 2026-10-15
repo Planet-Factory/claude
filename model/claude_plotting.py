@@ -45,10 +45,19 @@ def triangle_interpolation(points, targets):
 # the variables plotting() can show: name -> (label for the colour bar, colour map)
 MAP_VARIABLES = {
     'temperature': ('Temperature (K)', 'viridis'),
+    'surface temperature': ('Temperature of the ground or sea surface (K)', 'viridis'),
     'geopotential height': ('Height of layer (m)', 'viridis'),
     'vertical wind': ('Vertical wind (cm/s, upward positive)', 'RdBu_r'),
     'surface pressure': ('Surface pressure (hPa)', 'viridis'),
+    'sea-level pressure': ('Pressure brought down to sea level (hPa)', 'viridis'),
+    'ground height': ('Height of the ground (m)', 'terrain'),
+    'land fraction': ('Fraction of land (0: sea, 1: land)', 'BrBG_r'),
+    'sea ice': ('Fraction covered by sea ice', 'Blues_r'),
 }
+
+
+# map variables that are the same in every layer: shown with the winds in the lowest layer
+SURFACE_VARIABLES = ('surface temperature', 'surface pressure', 'sea-level pressure', 'ground height', 'land fraction', 'sea ice')
 
 
 # size of the map's wind arrows, relative to matplotlib's automatic size
@@ -60,6 +69,8 @@ def map_values(atmosphere, variable, layer):
     fields = atmosphere.pixel_fields
     if variable == 'temperature':
         return fields.air_temp[:, layer]
+    if variable == 'surface temperature':
+        return fields.ground_temp.copy()
     if variable == 'geopotential height':
         return fields.geopotential[:, layer] / constants.GRAVITY
     if variable == 'vertical wind':
@@ -70,6 +81,16 @@ def map_values(atmosphere, variable, layer):
         return -100 * SPEC_GAS_CONST * fields.air_temp[:, layer] * sigma_dot / (constants.GRAVITY * atmosphere.levels[layer])
     if variable == 'surface pressure':
         return np.exp(fields.surface_pressure) / 100
+    if variable == 'sea-level pressure':
+        # (as on a weather map: without the drop in pressure over high ground)
+        from regrid import sea_level_log_pressure
+        return np.exp(sea_level_log_pressure(fields)) / 100
+    if variable == 'ground height':
+        return fields.surface_height.copy()
+    if variable == 'land fraction':
+        return fields.land_fraction.copy()
+    if variable == 'sea ice':
+        return fields.sea_ice.copy()
     raise ValueError('unknown map variable: ' + variable)
 
 
@@ -87,17 +108,47 @@ def layer_description(atmosphere, layer):
     return f'layer {layer + 1} (sigma {atmosphere.levels[layer]:.2f}, ~{pressure:.3g} hPa, ~{height:.1f} km)'
 
 
-def plotting(fig, atmosphere, time, plot_index, variable='geopotential height'):
+def outline_from_atmosphere(atmosphere):
+    '''an outline of the terrain from the model's own pixels (for a run
+    without its pictures, e.g. carried on from a saved state): where the land
+    fraction crosses one half, or (no seas) contours of the height of the
+    ground, interpolated onto a 1-degree map. As terrain.outline'''
+    from terrain import contour_lines
+    fields = atmosphere.pixel_fields
+    lon, lat = np.meshgrid(np.radians(np.arange(-179.5, 180, 1.0)), np.radians(np.arange(89.5, -90, -1.0)))
+    to_map = triangle_interpolation(np.array(atmosphere.cartesian_coords), unit_vectors_on(lon, lat).reshape(-1, 3))
+    if fields.land_fraction.min() < 0.5 < fields.land_fraction.max():
+        return contour_lines((to_map @ fields.land_fraction).reshape(lon.shape), 0.5)
+    height = (to_map @ fields.surface_height).reshape(lon.shape)
+    low, high = height.min(), height.max()
+    if high <= low:
+        return []
+    return [line for fraction in (0.25, 0.5, 0.75) for line in contour_lines(height, low + fraction*(high - low))]
+
+
+def joined(lines):
+    '''lines (arrays of points) joined into one array, separated by NaNs, to
+    draw as a single line (much quicker than one line each)'''
+    if not lines:
+        return np.empty((0, lines[0].shape[1] if lines else 2))
+    gap = np.full((1, lines[0].shape[1]), np.nan)
+    return np.concatenate([part for line in lines for part in (line, gap)])
+
+
+def plotting(fig, atmosphere, time, plot_index, variable='geopotential height', outline=None, points=None):
     '''a map of one variable (see MAP_VARIABLES) in one layer (plot_index,
     from 0 at the ground) as filled contours, with the wind in that layer
-    as arrows (surface pressure: with the wind in the lowest layer). Use this
+    as arrows (surface pressure: with the wind in the lowest layer), and
+    outline (terrain.outline: coastlines, or contours of the ground), and
+    points ((longitude, latitude) in degrees, e.g. the pixel centres, as red
+    dots), if given. Use this
     within the simulation run() loop. The middle layer (sigma ~0.5, ~5 km up)
     with geopotential height is the usual weather map, like one at 500 hPa:
     winds blow along the contours, anticlockwise round lows in the northern
     hemisphere.'''
     plt.figure(fig.number)
     fig.clf()
-    if variable == 'surface pressure':
+    if variable in SURFACE_VARIABLES:
         plot_index = 0
 
     # a regular latitude-longitude grid, every 2 degrees, for the contours,
@@ -140,12 +191,17 @@ def plotting(fig, atmosphere, time, plot_index, variable='geopotential height'):
     arrows._init()
     arrows.scale /= ARROW_SIZE
     arrows.width *= ARROW_SIZE
+    if outline:
+        line = joined(outline)
+        plt.plot(line[:, 0], line[:, 1], color='black', linewidth=0.6, alpha=0.8)
+    if points is not None:
+        plt.plot(points[:, 0], points[:, 1], linestyle='none', marker='.', markersize=2, color='red')
 
     plt.xlim(-180, 180)
     plt.ylim(-90, 90)
     plt.xlabel('Longitude (degrees)')
     plt.ylabel('Latitude (degrees)')
-    where = 'winds in the lowest layer' if variable == 'surface pressure' else layer_description(atmosphere, plot_index)
+    where = 'winds in the lowest layer' if variable in SURFACE_VARIABLES else layer_description(atmosphere, plot_index)
     plt.title(f'{variable.capitalize()}, {where}.  TIME: {time / constants.DAY:.2f} days')
     plt.pause(0.01)
 

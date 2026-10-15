@@ -32,7 +32,7 @@ else:
     from claude_plotting import plotting_init
     from model_run import ModelRun
 
-    run = ModelRun(settings)
+    run = ModelRun(settings, settings_folder=os.path.dirname(os.path.abspath(args.settings)))
     output = settings['output']
     figure = plotting_init('CLAuDE') if output['plot'] != 'none' else None
     if figure is not None:

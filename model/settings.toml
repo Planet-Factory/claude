@@ -75,10 +75,20 @@ convective_adjustment = true       # mix layers that are unstable (warm air unde
 # the Coriolis force matched to the movement of air: see dynamics.py) or "rbf"
 # (the earlier scheme: the full wind at each boundary, with RBF-FD gradients)
 momentum_scheme = "trisk"
-# the sponge near the model's lid damps "all" of the wind, or only the
-# "waves" (departures from the average round each line of latitude), which
-# keeps the jets' angular momentum (see dynamics.SPONGE_WAVES_ONLY)
+# the sponge near the model's lid damps "all" of the wind, or mostly the
+# "waves" (departures from the average round each line of latitude; the
+# average itself only a tenth as fast), which keeps most of the jets'
+# angular momentum (see dynamics.SPONGE_WAVES_ONLY and SPONGE_MEAN_FRACTION)
 sponge = "waves"
+# friction of the ground on the wind: "linear", the simple fixed-rate
+# damping of the Held and Suarez (1994) benchmark (1 day at the ground over
+# land, 2.5 days over sea); "quadratic", the bulk formula (a drag ~ wind
+# speed squared, stronger over rough land than over the sea), which holds
+# back strong winds much more than weak ones; "mixed", the bulk formula over
+# land and the fixed rate over the sea; or "auto": "mixed" for a planet with
+# terrain (it holds back the cold air flowing down ice sheets and mountains),
+# "linear" for a flat one
+surface_drag = "auto"
 
 [planet]
 # The planet. These take effect when the model starts.
@@ -106,9 +116,57 @@ albedo = 0.3              # fraction of the sunlight reflected straight back to 
 # atmosphere holds more of the gases that absorb, and each absorbs more
 greenhouse_equator = 6
 greenhouse_poles = 1.5
-# mean pressure at the surface, hPa: how much air the planet has (Earth: 1013;
-# Mars ~6; Titan ~1470; Venus ~92000). With the planet's gravity this sets
-# how thick the atmosphere is: its 'scale height' is R T / g, ~7.5 km on
-# Earth (the model's layers are fractions of the surface pressure, so they
-# follow it automatically)
+# mean pressure at sea level, hPa: how much air the planet has (Earth: 1013;
+# Mars ~6; Titan ~1470; Venus ~92000). Over high ground (see [terrain]) the
+# surface pressure is lower. With the planet's gravity this sets how thick
+# the atmosphere is: its 'scale height' is R T / g, ~7.5 km on Earth (the
+# model's layers are fractions of the surface pressure, so they follow it
+# automatically)
 surface_pressure = 1013
+
+[terrain]
+# The height of the ground, and the seas, from pictures (see model/terrain.py).
+# With no height map the planet is flat, and all land.
+#
+# height_map: a greyscale picture of the whole planet, brighter where the
+# ground is higher, in the usual latitude-longitude layout: twice as wide as
+# tall, the top edge the north pole, the left and right edges 180 degrees
+# west/east, longitude 0 down the middle. PNG, JPEG, TIFF, ...; colour is
+# turned to grey; 16-bit greyscale is used at full precision. A picture that
+# isn't twice as wide as tall is stretched to fit. A path relative to this
+# file's folder, or to the model's folder (e.g. "maps/earth_height.png").
+height_map = ""
+# the heights (metres above sea level) of black and of white in the height
+# map: grey is turned into height in proportion between them. (For the
+# bundled Earth map: 0 and 6890, with the highest peaks cut off at white.)
+# Black can be below sea level, e.g. for a map that includes the sea floor
+height_of_black = 0
+height_of_white = 5000
+# where the seas are: "none" (all land); "below sea level" (wherever the
+# ground is below height 0); or "land map": from land_map, a black and white
+# picture in the same layout as the height map, white for land and black
+# for sea. (For "below sea level", draw the sea at or below height 0;
+# compressed pictures (JPEG) can scatter specks of land over it, so a PNG,
+# or a land map, is safer.) The sea's surface is at height 0. Sea warms and
+# cools much more slowly than land (a 50 m deep layer of water), and its surface is smoother
+# (less friction on the wind). During the spin-up the sea is only 5 m deep,
+# so that it warms to the planet's climate within weeks rather than years.
+# Below 271 K the sea freezes: the ice reflects more sunlight, and its
+# surface warms and cools like land (see land_sea_processes.py)
+seas = "none"
+land_map = ""
+# Each pixel gets the average height of the map over the area it covers, and
+# its fraction of land (so coastlines are gradual); then features too small
+# for the pixels to show (about 2 pixels across) are smoothed away. smoothing
+# is how strongly (0: not at all; 0.1 lowers mountain ranges 2 pixels wide
+# by about 15%, and keeps broad plateaus)
+smoothing = 0.1
+# extra pixels, on top of the evenly spaced ones ([grid] points), placed
+# where the terrain is steepest, so that mountains are better represented
+# (only on the full grid, not the spin-up). Pixels there are smaller, down to
+# smallest_pixel times the size of the others; the timestep is set by the
+# smallest pixels, so the run is slower everywhere: e.g. 10000 + 2000 extra
+# pixels represent Earth's terrain about as well as 20000 evenly spaced ones,
+# at ~85% of the cost
+extra_points = 0
+smallest_pixel = 0.67
