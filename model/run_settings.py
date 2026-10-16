@@ -20,7 +20,7 @@ import claude_constants
 
 DEFAULTS = {
     'grid': {'points': 1200, 'levels': 20, 'timestep': 'auto'},
-    'run': {'days': 120.0, 'start_from': ''},
+    'run': {'days': 120.0, 'start_from': '', 'cores': 'auto'},
     'spin_up': {'days': 90.0, 'points': 300, 'levels': 20, 'seed_noise': 0.1},
     'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
                'plot': 'zonal', 'plot_every_seconds': 2.0},
@@ -82,6 +82,9 @@ def check(settings, path='settings', settings_folder=None):
         fail('run.days must be more than 0, and spin_up.days at least 0')
     if spin_up['days'] >= settings['run']['days']:
         fail(f'the spin-up ({spin_up["days"]} days) must be shorter than the whole run ({settings["run"]["days"]} days)')
+    cores = settings['run']['cores']
+    if cores != 'auto' and not (isinstance(cores, int) and cores >= 1):
+        fail('run.cores must be "auto" or a whole number, at least 1')
     if not output['plot_every_seconds'] >= 0:
         fail('output.plot_every_seconds cannot be negative')
     if output['plot'] not in PLOT_TYPES:
@@ -180,10 +183,13 @@ def apply_planet(settings):
 
 
 def apply_physics(settings):
-    '''set the physics switches in simulation.py and dynamics.py (these can
-    be changed at any time)'''
+    '''set the physics switches in simulation.py and dynamics.py, and the
+    number of processor cores to use (parallel.py) (these can be changed at
+    any time)'''
     import dynamics
+    import parallel
     import simulation
+    parallel.set_max_cores(settings['run']['cores'])
     physics = settings['physics']
     simulation.ADVECT_TEMPERATURE = bool(physics['advect_temperature'])
     simulation.HORIZONTAL_ADVECTION_ORDER = int(physics['horizontal_advection_order'])

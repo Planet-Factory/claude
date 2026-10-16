@@ -241,6 +241,8 @@ The timestep is limited by the fastest waves in the model, pressure waves that m
 
 ### 4.2 Code-level speed-ups (S–M)
 - **The remaining time** is dominated by sparse matrix multiplies and one sparse linear solve per step. These would transfer directly to a GPU (e.g. CuPy), or be accelerated with numba.
+- **Several cores: DONE** for the solve (`parallel.py`, `run.cores`; 1.3-1.9× faster per step on 6 cores, more on larger grids; see `PERFORMANCE.md`). The rest of a timestep is many quick numpy operations, which gain nothing from being split between threads; running independent parts of the timestep at the same time would, but at the cost of making the timestep much harder to follow.
+- **numpy 2.x** makes `np.add.at` (the sums of the flow through the boundaries) ~5× faster, a third of the time per step with numpy 1.24 at 1,200 pixels. Requiring numpy 2 (which needs Python 3.9 or later; the model already needs 3.11) would be the cheapest speed-up left.
 - **Grid construction** takes about 40 s at 4,800 pixels. It builds the gradient matrices one point at a time in Python, and could be parallelised or cached to disk, since the same grid is often reused.
 
 ---

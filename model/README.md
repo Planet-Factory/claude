@@ -54,6 +54,7 @@ Everything about a run - the grid, how long to run, a spin-up at lower resolutio
 - claude_icon.ico: the program's icon (the globe emoji, from Windows' Segoe UI Emoji font).
 - main.py: the program to run: reads a settings file and runs the model (see Running it, above).
 - model_run.py: ModelRun, a whole run as set up in a settings file: builds the grid (or loads a saved state), steps the model forward, switches from the spin-up grid to the full grid, and saves the state regularly. Used by main.py and gui.py.
+- parallel.py: sharing work between processor cores. by_layer(function, values) works out a function that treats each layer separately (the hyperviscosity's LU solve, the largest single cost of a timestep) for groups of layers at the same time, on up to run.cores cores (set in the settings; "auto": half the processors the computer reports). The layers are always grouped the same way, so the results are exactly the same whatever the number of cores.
 - regression_test.py, regression_baseline.npz: a 10-day run whose results are compared with a saved baseline, to catch any unintended change to the model's results.
 - regrid.py: moving a model state onto a different grid (more or fewer pixels and/or layers), e.g. after a spin-up at low resolution.
 - run_settings.py: reading (and writing) settings files, and the default settings. apply_planet() sets the planet's constants in claude_constants.py; the model reads them (as constants.GRAVITY etc.) whenever it uses them, so they can be changed between runs in the same session.

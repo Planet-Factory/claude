@@ -43,6 +43,7 @@ from scipy import sparse
 from scipy.spatial import SphericalVoronoi
 
 import claude_constants as constants
+import parallel
 
 
 def signed_area(a, b, c):
@@ -358,7 +359,8 @@ def hyperviscosity_step(ops, dt, values):
         ops._hyperviscosity_step = (dt, splu(step))
     _, lu = ops._hyperviscosity_step
     weight = ops.hyperviscosity_weight[:, None]
-    return lu.solve(values*weight)/weight
+    # (each layer separately: shared between the processor cores, see parallel.py)
+    return parallel.by_layer(lu.solve, values*weight)/weight
 
 
 def full_wind(ops, u):

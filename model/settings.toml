@@ -29,6 +29,14 @@ days = 120
 # carry on from a saved state (a .npz file written by an earlier run),
 # instead of starting from a still, uniform atmosphere. "" to start afresh
 start_from = ""
+# the most processor cores the run uses at once, or "auto": half the number
+# of processors the computer reports (usually one per physical core). The
+# results are exactly the same whatever the number. Only part of each
+# timestep is shared between cores, so more cores help most on large grids:
+# on a 6-core computer, 6 cores make a timestep ~1.3x faster than 1 at 1200
+# pixels and ~1.6x at 4800 (see PERFORMANCE.md). Use fewer to keep cores free
+# for other work, or for other runs at the same time
+cores = "auto"
 
 [spin_up]
 # A model started from rest takes months to settle into a steady climate

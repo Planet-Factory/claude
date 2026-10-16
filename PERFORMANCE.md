@@ -1,6 +1,6 @@
 # Performance: how long runs take, and what you'll see
 
-All timings were measured on one Windows 10 desktop, using Python 3.11 with 4 threads for numpy and scipy. A different machine will scale them roughly in proportion.
+All timings were measured on one Windows 10 desktop, using Python 3.11 with 4 threads for numpy and scipy. A different machine will scale them roughly in proportion. The tables below were measured before the model could use several processor cores; see "Using several cores" for how much faster that makes them.
 
 ## The two settings that matter
 
@@ -115,9 +115,30 @@ The physics for these isn't in the model, so no amount of resolution will produc
 | Realistic stratosphere | It takes many months to settle, and is deliberately damped above ~12 km |
 | Realistic surface winds | Surface winds are easterly at almost every latitude (Earth has westerlies at 35–60°), because of a numerical source of angular momentum and the damping above 12 km that balances it; see NEXT_STEPS.md, 1.4 |
 
+## Using several cores
+
+`run.cores` in the settings (or "Most processor cores to use" in the window) sets the most cores a run uses; "auto" (the default) uses half the processors the computer reports, which is usually one per physical core. The results are exactly the same whatever the number.
+
+Only part of each timestep is shared between cores: the hyperviscosity's direct solve, which treats each layer separately and is the largest single cost (about 40% of a timestep at 1,200 pixels, more on larger grids). It is solved in groups of 4 layers at the same time, so with 20 layers at most 5 cores are busy, and the rest of the timestep still runs on one. So more cores help most on large grids.
+
+Time per step on a 6-core desktop (AMD Ryzen 5 3600X, 12 threads), 20 layers, before and after (October 2026):
+
+| Pixels | Before | 1 core | 2 cores | 4 cores | 6 cores | Faster |
+|---|---|---|---|---|---|---|
+| 150 | 11 ms | 11 ms | 11 ms | 12 ms | 11 ms | - |
+| 300 | 23 ms | 24 ms | 22 ms | 23 ms | 22 ms | 1.04× |
+| 600 | 52 ms | 53 ms | 47 ms | 48 ms | 44 ms | 1.2× |
+| 1,200 | 121 ms | 122 ms | 103 ms | 97 ms | 92 ms | 1.3× |
+| 2,400 | 325 ms | 328 ms | 266 ms | 235 ms | 227 ms | 1.4× |
+| 4,800 | 755 ms | 777 ms | 607 ms | 520 ms | 462 ms | 1.6× |
+
+With 40 layers: 1.2× at 1,200 pixels and 1.5× at 2,400. More cores than this computer's 6 (its 12 threads) gained nothing more, and less at small sizes. The default run (90 days on 300 pixels, then 30 on 1,200, without plotting) took 7.2 minutes on 6 cores against 9.1 before.
+
+**numpy 2.x helps more.** These timings use numpy 1.24, in which adding up the flow through every boundary into its two pixels (`np.add.at`) is slow: about a third of each timestep at 1,200 pixels. numpy 2.x does it ~5× faster, which leaves the shared solve a bigger part of the time. With numpy 2.5 and scipy 1.18 (Python 3.14), 6 cores make a timestep 1.7× faster at 1,200 pixels (81 to 48 ms), 1.8× at 2,400 (245 to 138 ms) and 1.9× at 4,800 (590 to 310 ms); compared with numpy 1.24 on one core, the time per step at 1,200 pixels falls from 121 to 48 ms. The checks and the regression test pass with both.
+
 ## Known performance limits
 
 - **Most of the time** on large grids goes on one step: a sparse linear-system solve that smooths grid-scale noise in the winds. The rest is sparse matrix multiplies. Both grow in proportion to pixels × layers.
 - **The timestep limit** is the main reason high resolution is expensive. A "semi-implicit" treatment of the fastest waves, standard in weather models, would allow timesteps several times longer (see NEXT_STEPS.md).
-- **One process:** the code runs in one process, and numpy/scipy use a few threads. There is no GPU or multi-machine support.
+- **Cores:** the code runs in one process; only the hyperviscosity's solve is shared between cores (see "Using several cores"). Most of the rest is numpy arithmetic on whole arrays, each operation too quick to gain from being shared out. There is no GPU or multi-machine support.
 - **Memory** is modest: the grid's matrices are sparse, so memory grows roughly in proportion to the number of pixels.

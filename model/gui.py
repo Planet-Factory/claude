@@ -42,6 +42,7 @@ FORM = [
     ('grid', 'timestep', 'Timestep (seconds, or "auto")', 'text'),
     ('run', 'days', 'Length of run (days, including spin-up)', 'float'),
     ('run', 'start_from', 'Carry on from a saved state (blank: start afresh)', 'file'),
+    ('run', 'cores', 'Most processor cores to use (or "auto")', 'text'),
     ('spin_up', 'days', 'Spin-up: days on a cheaper grid first (0: none)', 'float'),
     ('spin_up', 'points', 'Spin-up: number of pixels', 'int'),
     ('spin_up', 'levels', 'Spin-up: number of layers', 'int'),
@@ -180,6 +181,8 @@ class SettingsWindow(tk.Frame):
                     value = float(value)
                 elif name == 'timestep' and value.strip() != 'auto':
                     value = float(value)
+                elif name == 'cores':
+                    value = 'auto' if value.strip() == 'auto' else int(value)
                 settings[section][name] = value
             run_settings.check(settings, 'settings', self.settings_folder)
         except ValueError as error:

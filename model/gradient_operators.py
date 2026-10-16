@@ -40,6 +40,7 @@ from scipy.spatial import cKDTree
 
 from claude_constants import (HYPERVISCOSITY_TIMESCALE, HYPERVISCOSITY_REFERENCE_SPACING)
 import claude_constants as constants
+import parallel
 
 
 def local_axes(colat, lon):
@@ -130,7 +131,8 @@ class Operators:
             self._hyperviscosity_step = (dt, step, lu)
         _, step, lu = self._hyperviscosity_step
         if lu is not None:
-            return lu.solve(values)
+            # (each column separately: shared between the processor cores, see parallel.py)
+            return parallel.by_layer(lu.solve, values)
         return conjugate_gradient(step, values)
 
     def __getstate__(self):
