@@ -19,29 +19,33 @@ import tomllib
 import claude_constants
 
 DEFAULTS = {
-    'grid': {'points': 1200, 'levels': 20, 'timestep': 'auto'},
+    'grid': {'points': 1200, 'levels': 20, 'level_spacing': 'even', 'timestep': 'auto'},
     'run': {'days': 120.0, 'start_from': '', 'cores': 'auto'},
     'spin_up': {'days': 90.0, 'points': 300, 'levels': 20, 'seed_noise': 0.1},
     'output': {'folder': 'output', 'save_every_days': 10.0, 'save_plots': True,
                'plot': 'zonal', 'plot_every_seconds': 2.0},
     'physics': {'advect_temperature': True, 'horizontal_advection_order': 2,
-                'convective_adjustment': True, 'momentum_scheme': 'trisk', 'sponge': 'waves',
-                'surface_drag': 'auto'},
+                'convective_adjustment': True, 'sponge': 'waves',
+                'surface_drag': 'auto', 'moisture': True, 'evaporation': True, 'condensation': True,
+                'moist_convection': True, 'clouds': True, 'vapour_absorbs_sunlight': True,
+                'boundary_layer': True, 'ocean_transport': False, 'sea_ice_thermodynamics': True},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
-               'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3,
-               'greenhouse_equator': 6.0, 'greenhouse_poles': 1.5, 'surface_pressure': 1013.0},
+               'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3, 'surface_albedo': 0.13,
+               'greenhouse': 'fixed', 'greenhouse_gases': 1.0,
+               'greenhouse_equator': 7.5, 'greenhouse_poles': 1.9, 'surface_pressure': 1013.0},
     'terrain': {'height_map': '', 'height_of_black': 0.0, 'height_of_white': 5000.0, 'seas': 'none',
                 'land_map': '', 'extra_points': 0, 'smallest_pixel': 0.67, 'smoothing': 0.1},
 }
 
 PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
-MOMENTUM_SCHEMES = ('trisk', 'rbf')
-SEA_CHOICES = ('none', 'below sea level', 'land map')       # (as in terrain.py)
+SEA_CHOICES = ('none', 'below sea level', 'land map', 'everywhere')       # (as in terrain.py)
 SPONGE_TYPES = ('all', 'waves')
+GREENHOUSE_TYPES = ('computed', 'fixed')
 DRAG_TYPES = ('auto', 'linear', 'mixed', 'quadratic')
 
 # settings that are no longer used: skipped (with no error) in older files
-RETIRED = {('output', 'plot_every_steps')}    # now plot_every_seconds
+RETIRED = {('output', 'plot_every_steps'),    # now plot_every_seconds
+           ('physics', 'momentum_scheme')}    # only 'trisk' now
 
 
 def load(path=None):
@@ -63,6 +67,11 @@ def load(path=None):
                 raise ValueError(f'{path}: unknown setting "{name}" in [{section}]; the settings there are '
                                  + ', '.join(DEFAULTS[section]))
             settings[section][name] = value
+    # (a file written before the greenhouse effect was computed from the gases
+    # in the air, which sets the old fixed greenhouse effect, keeps it)
+    planet = from_file.get('planet', {})
+    if 'greenhouse' not in planet and ('greenhouse_equator' in planet or 'greenhouse_poles' in planet):
+        settings['planet']['greenhouse'] = 'fixed'
     check(settings, path, os.path.dirname(os.path.abspath(path)))
     return settings
 
@@ -76,6 +85,13 @@ def check(settings, path='settings', settings_folder=None):
     for section in (grid, spin_up):
         if int(section['points']) < 12 or int(section['levels']) < 2:
             fail('a grid needs at least 12 points and 2 levels')
+    import grid as grid_module
+    try:
+        grid_module.check_spacing(grid['level_spacing'])
+    except ValueError as error:
+        fail(str(error))
+    if not isinstance(grid['level_spacing'], str) and len(grid['level_spacing']) != int(grid['levels']) - 1:
+        fail(f'grid.level_spacing, as a list, must have one value fewer than grid.levels ({int(grid["levels"]) - 1})')
     if grid['timestep'] != 'auto' and not (isinstance(grid['timestep'], (int, float)) and grid['timestep'] > 0):
         fail('grid.timestep must be "auto" or a number of seconds')
     if spin_up['days'] < 0 or settings['run']['days'] <= 0:
@@ -97,8 +113,14 @@ def check(settings, path='settings', settings_folder=None):
         fail('planet.star_brightness cannot be negative')
     if not 0 <= planet['albedo'] <= 1:
         fail('planet.albedo must be between 0 and 1')
+    if not 0 <= planet['surface_albedo'] <= 1:
+        fail('planet.surface_albedo must be between 0 and 1')
     if not planet['surface_pressure'] > 0:
         fail('planet.surface_pressure must be more than 0')
+    if planet['greenhouse'] not in GREENHOUSE_TYPES:
+        fail(f'planet.greenhouse must be one of {", ".join(GREENHOUSE_TYPES)}')
+    if not planet['greenhouse_gases'] >= 0:
+        fail('planet.greenhouse_gases cannot be negative')
     if planet['greenhouse_equator'] < 0 or planet['greenhouse_poles'] < 0:
         fail('planet.greenhouse_equator and greenhouse_poles cannot be negative')
     if not 0 <= settings['planet']['axial_tilt'] <= 90:
@@ -107,8 +129,6 @@ def check(settings, path='settings', settings_folder=None):
         fail('planet.year_length must be more than 0 days')
     if settings['physics']['horizontal_advection_order'] not in (1, 2):
         fail('physics.horizontal_advection_order must be 1 or 2')
-    if settings['physics']['momentum_scheme'] not in MOMENTUM_SCHEMES:
-        fail(f'physics.momentum_scheme must be one of {", ".join(MOMENTUM_SCHEMES)}')
     if settings['physics']['sponge'] not in SPONGE_TYPES:
         fail(f'physics.sponge must be one of {", ".join(SPONGE_TYPES)}')
     if settings['physics']['surface_drag'] not in DRAG_TYPES:
@@ -118,6 +138,8 @@ def check(settings, path='settings', settings_folder=None):
 
 def check_terrain(settings, fail, settings_folder=None):
     terrain = settings['terrain']
+    if terrain['seas'] not in SEA_CHOICES:
+        fail('terrain.seas must be one of ' + ', '.join(f'"{choice}"' for choice in SEA_CHOICES))
     if not terrain['height_map']:
         return
     import terrain as terrain_module
@@ -126,8 +148,6 @@ def check_terrain(settings, fail, settings_folder=None):
         fail(f'terrain.height_map: the picture "{terrain["height_map"]}" was not found')
     if not float(terrain['height_of_white']) > float(terrain['height_of_black']):
         fail('terrain.height_of_white must be more than terrain.height_of_black (white is the highest ground)')
-    if terrain['seas'] not in SEA_CHOICES:
-        fail('terrain.seas must be one of ' + ', '.join(f'"{choice}"' for choice in SEA_CHOICES))
     if terrain['seas'] == 'land map':
         if not terrain['land_map']:
             fail('terrain.seas is "land map", so terrain.land_map must be a picture (white land, black sea)')
@@ -139,13 +159,13 @@ def check_terrain(settings, fail, settings_folder=None):
         fail('terrain.smallest_pixel must be more than 0 and at most 1 (a fraction of the size of the evenly spaced pixels)')
     if float(terrain['smoothing']) < 0:
         fail('terrain.smoothing cannot be negative')
-    if settings['physics']['momentum_scheme'] != 'trisk':
-        fail('terrain needs the "trisk" wind scheme (physics.momentum_scheme)')
 
 
 def terrain_or_none(settings):
-    '''the [terrain] settings, or None for a flat planet (no height map)'''
-    return settings['terrain'] if settings['terrain']['height_map'] else None
+    '''the [terrain] settings, or None for a flat planet with no seas (no
+    height map, and seas not "everywhere")'''
+    terrain = settings['terrain']
+    return terrain if terrain['height_map'] or terrain['seas'] == 'everywhere' else None
 
 
 def save(settings, path):
@@ -177,16 +197,26 @@ def apply_planet(settings):
     claude_constants.GRAVITY = float(planet['gravity'])
     claude_constants.LUMINOSITY = float(planet['star_brightness'])
     claude_constants.ALBEDO = float(planet['albedo'])
+    claude_constants.SURFACE_ALBEDO = float(planet['surface_albedo'])
+    claude_constants.GREENHOUSE_SCHEME = planet['greenhouse']
+    claude_constants.GREENHOUSE_GASES = float(planet['greenhouse_gases'])
     claude_constants.OPTICAL_DEPTH_EQUATOR = float(planet['greenhouse_equator'])
     claude_constants.OPTICAL_DEPTH_POLE = float(planet['greenhouse_poles'])
     claude_constants.SURFACE_PRESSURE = float(planet['surface_pressure'])*100
 
 
+def apply_grid(settings):
+    '''set how the layers are spaced (grid.LEVEL_SPACING), for grids made from now on'''
+    import grid
+    grid.LEVEL_SPACING = settings['grid']['level_spacing']
+
+
 def apply_physics(settings):
-    '''set the physics switches in simulation.py and dynamics.py, and the
+    '''set the physics switches in simulation.py, dynamics.py and moisture.py, and the
     number of processor cores to use (parallel.py) (these can be changed at
     any time)'''
     import dynamics
+    import moisture
     import parallel
     import simulation
     parallel.set_max_cores(settings['run']['cores'])
@@ -194,8 +224,19 @@ def apply_physics(settings):
     simulation.ADVECT_TEMPERATURE = bool(physics['advect_temperature'])
     simulation.HORIZONTAL_ADVECTION_ORDER = int(physics['horizontal_advection_order'])
     simulation.CONVECTIVE_ADJUSTMENT = bool(physics['convective_adjustment'])
-    dynamics.MOMENTUM_SCHEME = physics['momentum_scheme']
     dynamics.SPONGE_WAVES_ONLY = physics['sponge'] == 'waves'
+    moisture.MOISTURE = bool(physics['moisture'])
+    moisture.EVAPORATION = bool(physics['evaporation'])
+    moisture.CONDENSATION = bool(physics['condensation'])
+    moisture.MOIST_CONVECTION = bool(physics['moist_convection'])
+    moisture.CLOUDS = bool(physics['clouds'])
+    moisture.VAPOUR_ABSORBS_SUNLIGHT = bool(physics['vapour_absorbs_sunlight'])
+    import boundary_layer
+    boundary_layer.BOUNDARY_LAYER = bool(physics['boundary_layer'])
+    import ocean
+    ocean.OCEAN_TRANSPORT = bool(physics['ocean_transport'])
+    import land_sea_processes
+    land_sea_processes.SEA_ICE_THERMODYNAMICS = bool(physics['sea_ice_thermodynamics'])
     drag = physics['surface_drag']
     if drag == 'auto':
         # (the bulk formula over land with terrain: see dynamics.SURFACE_DRAG)

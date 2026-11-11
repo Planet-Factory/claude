@@ -19,7 +19,8 @@ EARTH = {'height_map': 'maps/earth_height.png', 'height_of_black': 0.0, 'height_
 
 SEA_LABELS = {'none': 'No seas: all land',
               'below sea level': 'Sea wherever the height map is below sea level (0 m)',
-              'land map': 'Sea from a land map: a second picture, white for land, black for sea'}
+              'land map': 'Sea from a land map: a second picture, white for land, black for sea',
+              'everywhere': 'Sea everywhere: an ocean planet (no height map needed)'}
 
 WHAT_IS_NEEDED = (
     'A height map: a greyscale picture of the whole planet, brighter where the ground is higher, '
@@ -140,6 +141,9 @@ class TerrainTab:
     def preview(self):
         settings = self.read_settings()
         if settings is None:
+            return
+        if settings['terrain']['seas'] == 'everywhere':
+            messagebox.showinfo('CLAuDE', 'The planet is an ocean: sea everywhere, with no land.')
             return
         if not settings['terrain']['height_map']:
             messagebox.showinfo('CLAuDE', 'There is no height map: the planet is flat, with no seas.')

@@ -53,11 +53,31 @@ MAP_VARIABLES = {
     'ground height': ('Height of the ground (m)', 'terrain'),
     'land fraction': ('Fraction of land (0: sea, 1: land)', 'BrBG_r'),
     'sea ice': ('Fraction covered by sea ice', 'Blues_r'),
+    # water (see moisture.py)
+    'humidity': ('Water vapour (g per kg of air)', 'YlGnBu'),
+    'relative humidity': ('Relative humidity (%)', 'YlGnBu'),
+    'cloud': ('Fraction of the layer that is cloud', 'gray'),
+    'cloud cover': ('Fraction of the sky covered by cloud', 'gray'),
+    'precipitable water': ('Water vapour in the column: precipitable water (mm, i.e. kg/m2)', 'YlGnBu'),
+    'precipitation': ('Precipitation falling now (mm/day)', 'Blues'),
+    'evaporation': ('Evaporation (mm/day)', 'Blues'),
+    'soil water': ('Water in the ground (mm)', 'YlGnBu'),
 }
 
 
 # map variables that are the same in every layer: shown with the winds in the lowest layer
-SURFACE_VARIABLES = ('surface temperature', 'surface pressure', 'sea-level pressure', 'ground height', 'land fraction', 'sea ice')
+SURFACE_VARIABLES = ('surface temperature', 'surface pressure', 'sea-level pressure', 'ground height', 'land fraction', 'sea ice',
+                     'cloud cover', 'precipitable water', 'precipitation', 'evaporation', 'soil water')
+
+# drawn over any map or globe (see overlay_picture): the clouds, as white
+# veils as thick as the cloud cover, and where rain (or snow) is falling now,
+# in the colours of a weather radar (green, then yellow, then red as it gets heavier)
+OVERLAYS = ('clouds', 'rain')
+# rain lighter than this (mm/day) isn't shown; RAIN_HEAVY and more is red
+RAIN_LIGHTEST = 1.0
+RAIN_HEAVY = 50.0
+# the radar's colours, from the lightest rain shown to RAIN_HEAVY
+RAIN_COLOURS = np.array([[0.2, 0.8, 0.3], [0.1, 0.6, 0.1], [1.0, 0.85, 0.1], [1.0, 0.45, 0.0], [0.85, 0.0, 0.1]])
 
 
 # size of the map's wind arrows, relative to matplotlib's automatic size
@@ -91,7 +111,67 @@ def map_values(atmosphere, variable, layer):
         return fields.land_fraction.copy()
     if variable == 'sea ice':
         return fields.sea_ice.copy()
+    if variable == 'humidity':
+        return 1000*fields.humidity[:, layer]
+    if variable == 'relative humidity':
+        import moisture
+        return 100*moisture.relative_humidity(atmosphere)[:, layer]
+    if variable == 'cloud':
+        return fields.cloud_fraction[:, layer].copy()
+    if variable == 'cloud cover':
+        return fields.cloud_cover.copy()
+    if variable == 'precipitable water':
+        import moisture
+        return np.sum(fields.humidity*moisture.layer_mass(atmosphere), axis=1)
+    if variable == 'precipitation':
+        return 86400*fields.precipitation
+    if variable == 'evaporation':
+        return 86400*fields.evaporation
+    if variable == 'soil water':
+        return fields.soil_water.copy()
     raise ValueError('unknown map variable: ' + variable)
+
+
+def overlay_values(atmosphere, overlays):
+    '''the values the overlays shown are drawn from, at every pixel:
+    {'clouds': cloud cover (0-1), 'rain': precipitation now (mm/day)}'''
+    fields = atmosphere.pixel_fields
+    values = {}
+    if 'clouds' in overlays:
+        values['clouds'] = fields.cloud_cover.copy()
+    if 'rain' in overlays:
+        values['rain'] = 86400*fields.precipitation
+    return values
+
+
+def overlay_picture(values):
+    '''an RGBA picture (values' shape + (4,)) of the overlays, from
+    overlay_values interpolated onto a picture's points: white clouds, as
+    opaque as 0.8 x the cloud cover, and over them, where it is raining,
+    the colours of a weather radar (RAIN_COLOURS), heavier and more opaque
+    on a log scale from RAIN_LIGHTEST to RAIN_HEAVY mm/day. Transparent where
+    there is neither'''
+    shape = next(iter(values.values())).shape
+    picture = np.zeros(shape + (4,))
+    if 'clouds' in values:
+        alpha = 0.8*np.clip(values['clouds'], 0, 1)
+        picture[..., :3] = 1.0
+        picture[..., 3] = alpha
+    if 'rain' in values:
+        rain = np.nan_to_num(values['rain'])
+        strength = np.clip(np.log(np.maximum(rain, 1e-9)/RAIN_LIGHTEST)/np.log(RAIN_HEAVY/RAIN_LIGHTEST), 0, 1)
+        alpha = np.where(rain >= RAIN_LIGHTEST, 0.3 + 0.6*strength, 0.0)
+        position = strength*(len(RAIN_COLOURS) - 1)
+        below_colour = np.minimum(position.astype(int), len(RAIN_COLOURS) - 2)
+        part = (position - below_colour)[..., None]
+        colour = RAIN_COLOURS[below_colour]*(1 - part) + RAIN_COLOURS[below_colour + 1]*part
+        # (the rain 'over' the clouds)
+        below = picture[..., 3:]
+        total = alpha[..., None] + below*(1 - alpha[..., None])
+        picture[..., :3] = np.where(total > 0, (colour*alpha[..., None] + picture[..., :3]*below*(1 - alpha[..., None]))
+                                    / np.maximum(total, 1e-9), 0.0)
+        picture[..., 3] = total[..., 0]
+    return picture
 
 
 def mean_surface_pressure(atmosphere):
@@ -135,13 +215,14 @@ def joined(lines):
     return np.concatenate([part for line in lines for part in (line, gap)])
 
 
-def plotting(fig, atmosphere, time, plot_index, variable='geopotential height', outline=None, points=None):
+def plotting(fig, atmosphere, time, plot_index, variable='geopotential height', outline=None, points=None, overlays=()):
     '''a map of one variable (see MAP_VARIABLES) in one layer (plot_index,
     from 0 at the ground) as filled contours, with the wind in that layer
     as arrows (surface pressure: with the wind in the lowest layer), and
     outline (terrain.outline: coastlines, or contours of the ground), and
     points ((longitude, latitude) in degrees, e.g. the pixel centres, as red
-    dots), if given. Use this
+    dots), if given, and overlays (see OVERLAYS: 'clouds', 'rain') drawn over
+    the colours. Use this
     within the simulation run() loop. The middle layer (sigma ~0.5, ~5 km up)
     with geopotential height is the usual weather map, like one at 500 hPa:
     winds blow along the contours, anticlockwise round lows in the northern
@@ -177,6 +258,12 @@ def plotting(fig, atmosphere, time, plot_index, variable='geopotential height', 
     plt.contourf(np.degrees(longitudes), np.degrees(latitudes), values, levels=levels, cmap=colours)
     colour_bar = plt.colorbar()
     colour_bar.set_label(label, rotation=270, labelpad=15)
+    if overlays:
+        shown = {name: (to_map @ values_).reshape(len(latitudes), len(longitudes))
+                 for name, values_ in overlay_values(atmosphere, overlays).items()}
+        if shown:
+            plt.imshow(overlay_picture(shown), extent=(-181, 181, -91, 91), origin='lower', interpolation='bilinear',
+                       aspect='auto', zorder=1.5)
 
     # winds, interpolated as 3D vectors, then turned into east and north components
     ops = atmosphere.ops

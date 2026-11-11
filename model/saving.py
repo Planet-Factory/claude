@@ -31,7 +31,8 @@ FORMAT_VERSION = 1
 
 # constants saved with the state; loading warns if the model's values differ
 PLANET_CONSTANTS = ['PLANETARY_RADIUS', 'DAY', 'YEAR', 'AXIAL_TILT', 'GRAVITY', 'LUMINOSITY', 'SPEC_GAS_CONST', 'SPEC_HC_DRY_AIR',
-                    'ALBEDO', 'OPTICAL_DEPTH_EQUATOR', 'OPTICAL_DEPTH_POLE', 'SURFACE_PRESSURE']
+                    'ALBEDO', 'SURFACE_ALBEDO', 'OPTICAL_DEPTH_EQUATOR', 'OPTICAL_DEPTH_POLE', 'SURFACE_PRESSURE',
+                    'GREENHOUSE_GASES']
 
 
 def save_state(path, atmosphere, time, sun_lon):
@@ -43,6 +44,7 @@ def save_state(path, atmosphere, time, sun_lon):
         'dt': atmosphere.dt,
         'grid/n_points': recipe['n_points'],
         'grid/n_levels': recipe['n_levels'],
+        'grid/level_interfaces': atmosphere.interfaces,
         'grid/gradient_method': recipe['gradient_method'],
         'grid/smoothing': recipe.get('smoothing', 0),
         'grid/extra_points': np.array(recipe['extra_points'], dtype=float).reshape(-1, 2),
@@ -50,6 +52,12 @@ def save_state(path, atmosphere, time, sun_lon):
         'grid/explicit_points': recipe.get('explicit_points', False),
         'grid/pixel_colatitude': atmosphere.pixel_colatitude,
         'grid/pixel_longitude': atmosphere.pixel_longitude,
+        # (not needed to load the state, which rebuilds the grid; for reading it
+        # without the model, e.g. by the visualiser: where each boundary's
+        # winds are, and the sigma of the middle of each layer)
+        'grid/boundary_colatitude': atmosphere.boundary_colatitude,
+        'grid/boundary_longitude': np.array(atmosphere.boundary_longitudes),
+        'grid/levels': atmosphere.levels,
         # (the sea is shallower during the spin-up: see land_sea_processes)
         'surface/sea_depth_fraction': getattr(atmosphere, 'sea_depth_fraction', 1.0),
     }
@@ -88,7 +96,10 @@ def load_state(path):
                                   n_levels=int(data['grid/n_levels']), extra_points=extra_points or None,
                                   # (states saved before grids could be smoothed: not smoothed)
                                   smoothing=int(data.get('grid/smoothing', 0)),
-                                  dt=float(data['dt']), points=points)
+                                  dt=float(data['dt']), points=points,
+                                  # (states saved before the layers could be spaced unevenly: evenly)
+                                  level_spacing=list(data['grid/level_interfaces'][1:-1])
+                                  if 'grid/level_interfaces' in data else 'even')
     atmosphere.recipe['terrain_points'] = int(data.get('grid/terrain_points', 0))
 
     # the rebuilt grid must be exactly the same as the saved one

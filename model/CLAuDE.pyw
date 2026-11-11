@@ -62,7 +62,7 @@ def self_test(folder):
         fields = atmosphere.pixel_fields
         lines.append(f'OK: terrain from the Earth maps on {len(atmosphere.pixels)} pixels: highest pixel '
                      f'{fields.surface_height.max():.0f} m, land {(fields.land_fraction*atmosphere.pixel_area).sum()/atmosphere.pixel_area.sum():.0%}; '
-                     f'ran 10 timesteps')
+                     f'ran 10 timesteps, with water (vapour up to {1000*fields.humidity.max():.2f} g/kg)')
     except Exception:
         lines.append('FAILED:\n' + traceback.format_exc())
     with open(os.path.join(folder, 'self_test.txt'), 'w') as file:

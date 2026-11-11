@@ -18,6 +18,15 @@
 points = 1200
 # number of layers in the vertical (20 is enough for the current physics)
 levels = 20
+# how the layers are spaced: "even" (equal amounts of air in each; in height
+# this is already finer near the ground than aloft: with 20 layers the lowest
+# is ~400 m thick, the highest ~5 km), "stretched" (finer near the ground and
+# towards the top; see grid.level_interfaces), or a list of the sigma (the
+# fraction of the surface pressure) of the interfaces between the layers,
+# from the ground up, one fewer than levels, e.g. for 5 layers
+# [0.9, 0.7, 0.4, 0.15]. (The spin-up grid is spaced the same way, unless it
+# has a different number of layers from a list.)
+level_spacing = "even"
 # timestep in seconds, or "auto": the longest timestep that is stable for
 # the grid, up to 17 minutes (more pixels need shorter timesteps). A number
 # is used for the spin-up grid (below) too
@@ -79,10 +88,6 @@ plot_every_seconds = 2.0
 advect_temperature = true          # winds carry heat sideways
 horizontal_advection_order = 2     # 2: accurate; 1: the simple, more diffusive scheme
 convective_adjustment = true       # mix layers that are unstable (warm air under cold)
-# how the winds are calculated: "trisk" (the wind across each boundary, with
-# the Coriolis force matched to the movement of air: see dynamics.py) or "rbf"
-# (the earlier scheme: the full wind at each boundary, with RBF-FD gradients)
-momentum_scheme = "trisk"
 # the sponge near the model's lid damps "all" of the wind, or mostly the
 # "waves" (departures from the average round each line of latitude; the
 # average itself only a tenth as fast), which keeps most of the jets'
@@ -97,6 +102,32 @@ sponge = "waves"
 # terrain (it holds back the cold air flowing down ice sheets and mountains),
 # "linear" for a flat one
 surface_drag = "auto"
+# water (see moisture.py). With moisture = false there is no water at all: a
+# dry run, as the model was before it had water, and ~30% faster. Otherwise
+# each process can be switched off on its own. Water comes only from seas
+# (see [terrain] seas), so a planet with none stays dry
+moisture = true
+evaporation = true        # from the sea, sea ice and wet ground (the latent heat cools them)
+condensation = true       # saturated air condenses, releasing its latent heat, and rains
+moist_convection = true   # moist convection (thunderstorms): simplified Betts-Miller
+clouds = true             # clouds, from the humidity and convection; they reflect sunlight
+vapour_absorbs_sunlight = true   # water vapour absorbs some of the sunlight (~15% in the moist
+                                 # tropics), warming the air rather than the ground
+# the boundary layer (see boundary_layer.py): turbulent mixing of heat, water
+# and wind through the lowest kilometre or two, deeper by day, with the
+# ground's drag on the lowest layer only; false: the fixed friction through
+# the lowest ~3 km, and no mixing
+boundary_layer = true
+# the ocean carrying heat (see ocean.py): spreading through the sea's mixed
+# layer, and driven by the wind (Ekman transport), with cold water upwelling
+# where it diverges (along eastern coasts, and the equator); false: the sea's
+# surface layer stays where it is (an option: on Earth it moves the heat,
+# but the climates come out worse; SURFACE_PRESSURE_OPTIONS.md, section 4)
+ocean_transport = false
+# sea ice that forms and melts with its latent heat, the water under it kept
+# at freezing and its heat conducted up through the ice (see
+# land_sea_processes.py); false: the sea freezes over at once below freezing
+sea_ice_thermodynamics = true
 
 [planet]
 # The planet. These take effect when the model starts.
@@ -110,20 +141,50 @@ gravity = 9.81            # metres per second squared (Earth: 9.81)
 star_brightness = 1361    # sunlight arriving where the sun is overhead, W/m^2, before
                           # reflection (Earth: 1361, the 'solar constant'; Mars: 590)
 albedo = 0.3              # fraction of the sunlight reflected straight back to space,
-                          # by clouds, ice and the ground (0-1; Earth: 0.3)
-# the greenhouse effect: how opaque the whole atmosphere is to the heat
+                          # by clouds, ice and the ground (0-1; Earth: 0.3), when
+                          # the model has no clouds of its own ([physics] clouds)
+surface_albedo = 0.13     # with clouds: the albedo of the ground and sea under a clear
+                          # sky (the clouds reflect their own share). Earth: ~0.13
+# the greenhouse effect: how opaque the air is to heat (infrared) radiation.
+# "fixed": set by greenhouse_equator and greenhouse_poles below, whatever the
+# air holds. With Earth's values (6 and 1.5) this is the most accurate for
+# Earth found (its climates and biomes: RADIATION_ASSESSMENT.md), but for
+# another planet they must be chosen to suit it.
+# "computed": from the gases in the air, with nothing to calibrate for each
+# planet: the well-mixed greenhouse gases (carbon dioxide, methane, ...:
+# greenhouse_gases, below), the same everywhere, and water vapour, from the
+# water in the air of each latitude, averaged over a year (so it follows the
+# planet's climate, and changes if the climate does: a warmer, moister planet
+# has a stronger greenhouse effect; a dry one only the well-mixed gases').
+# For a planet unlike Earth. On Earth it gives about Earth's temperature,
+# with the temperatures at weather stations closer than "fixed", but the
+# biomes a little less accurately (a too moist, warm Arctic). It needs a long
+# run: its water vapour settles with the climate over a couple of years.
+# (A settings file written before "computed" existed, which sets
+# greenhouse_equator and greenhouse_poles but not this, keeps "fixed")
+greenhouse = "fixed"
+# with "computed": the planet's well-mixed greenhouse gases, as a multiple of
+# Earth's (1). 0: only water vapour's greenhouse effect (~70 W/m^2 less
+# heat held in, for Earth); ~1.07 holds in ~3.7 W/m^2 more, about what
+# doubling Earth's carbon dioxide does. (Scaled for the surface pressure, as
+# below)
+greenhouse_gases = 1
+# with "fixed": how opaque the whole atmosphere is to the heat
 # (infrared) radiation from the ground, at the equator and at the poles
 # (varying smoothly in between). 0: no greenhouse effect; larger values trap
 # more heat. On Earth it is larger at the equator, where the warm air holds
 # more water vapour; a dry world (e.g. a desert planet) would have smaller,
 # more even values
-# (Earth: 6 and 1.5, which give a global-mean surface air temperature of
-# 288 K. Adding 1 to both warms the surface by roughly 7 K.) These are for an
+# (Earth: 7.5 and 1.9 (the defaults), with its water, its clouds as
+# reflective as Earth's and its ozone, the best match to Earth's climates
+# and biomes found (DYNAMICS_ASSESSMENT.md). A dry planet (no clouds, no
+# ozone's sunlight) is Earth-like with 6 and 1.5. Adding 1 to both warms
+# the surface by roughly 7 K.) These are for an
 # atmosphere as thick as Earth's (1013 hPa at the surface): for a thicker or
 # thinner one they are scaled by (surface_pressure / 1013)^2, as a thicker
 # atmosphere holds more of the gases that absorb, and each absorbs more
-greenhouse_equator = 6
-greenhouse_poles = 1.5
+greenhouse_equator = 7.5
+greenhouse_poles = 1.9
 # mean pressure at sea level, hPa: how much air the planet has (Earth: 1013;
 # Mars ~6; Titan ~1470; Venus ~92000). Over high ground (see [terrain]) the
 # surface pressure is lower. With the planet's gravity this sets how thick
@@ -151,9 +212,10 @@ height_map = ""
 height_of_black = 0
 height_of_white = 5000
 # where the seas are: "none" (all land); "below sea level" (wherever the
-# ground is below height 0); or "land map": from land_map, a black and white
+# ground is below height 0); "land map": from land_map, a black and white
 # picture in the same layout as the height map, white for land and black
-# for sea. (For "below sea level", draw the sea at or below height 0;
+# for sea; or "everywhere": an ocean planet (an 'aquaplanet'), which needs
+# no height map. (For "below sea level", draw the sea at or below height 0;
 # compressed pictures (JPEG) can scatter specks of land over it, so a PNG,
 # or a land map, is safer.) The sea's surface is at height 0. Sea warms and
 # cools much more slowly than land (a 50 m deep layer of water), and its surface is smoother

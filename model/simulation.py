@@ -3,11 +3,14 @@ import time as timelib
 import numpy as np
 
 import claude_constants as constants
+import boundary_layer
+import ocean
 import thermodynamics
 import dynamics
 import advection
 import convection
 import land_sea_processes
+import moisture
 from claude_plotting import plotting, zonal_visualisation, advection_diagnostic_plotting, plot_voxel
 
 TIMING_ALL_PIXEL_UPDATES = 'timing_all_pixel_updates'
@@ -16,8 +19,7 @@ TIMING_PIXEL_GEOPOTENTIAL_UPDATES = 'timing_pixel_geopotential_updates'
 TIMING_PIXEL_DENSITY_UPDATES = 'timing_pixel_density_updates'
 
 # advect air temperature horizontally (set False to switch off). Vertical
-# advection (of potential temperature) is always applied, as it includes the
-# cooling of rising air and warming of sinking air
+# advection is always applied
 ADVECT_TEMPERATURE = True
 # horizontal advection scheme (see advection.calculate_advection): 2 is less
 # diffusive, 1 is the original first-order upwind scheme
@@ -33,11 +35,14 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     dynamics.update_surface_wind(atmosphere)
 
     time_start_pixel_updates = timelib.time()
-    # (with the 'trisk' scheme, the temperature equation conserves energy:
-    # compression heating is calculated with the winds, and heat is carried
-    # in flux form; see dynamics.update_winds_trisk)
-    conservative = dynamics.MOMENTUM_SCHEME == 'trisk'
-    thermodynamics.update_temp(atmosphere, sun_lon, time, compression=not conservative)
+    # (the temperature equation conserves energy: compression heating is
+    # calculated with the winds, and heat is carried in flux form; see
+    # dynamics.update_winds)
+    thermodynamics.update_temp(atmosphere, sun_lon, time)
+    # the ocean's transport of heat in the sea's mixed layer (if on)
+    ocean.update(atmosphere)
+    # the boundary layer's mixing of the heat and water the surface gave the lowest layer (if on)
+    boundary_layer.update(atmosphere)
     # what the surface is like, as the climate changes it (e.g. sea ice)
     land_sea_processes.update(atmosphere)
     time_geopot_start = timelib.time()
@@ -64,14 +69,25 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     dynamics.update_winds(atmosphere)
 
     advection.calculate_advection(atmosphere, "air_temp", advect=ADVECT_TEMPERATURE,
-                                  order=HORIZONTAL_ADVECTION_ORDER, conservative=conservative)   # 'tracer'
+                                  order=HORIZONTAL_ADVECTION_ORDER)   # 'tracer'
     dynamics.update_sigma_dot(atmosphere)
-    advection.calculate_vertical_advection(atmosphere, "air_temp", conservative=conservative)
+    advection.calculate_vertical_advection(atmosphere, "air_temp")
 
     advection.apply_advection(atmosphere, "air_temp")
+    # water: carried by the same flow of air (see moisture.py)
+    water = moisture.has_water(atmosphere)
+    if water:
+        moisture.advect(atmosphere, order=HORIZONTAL_ADVECTION_ORDER)
     if CONVECTIVE_ADJUSTMENT:
         convection.convective_adjustment(atmosphere)
     dynamics.update_surface_pressure(atmosphere)
+    # moist convection and condensation, the rain they make, and the clouds
+    # (with the new surface pressure, which the humidity carried by the winds
+    # is now for, so that the rain takes exactly the water lost from the air)
+    if water:
+        moisture.rain(atmosphere)
+        if moisture.clouds_on(atmosphere):
+            moisture.update_clouds(atmosphere)
     # diagnostic only (nothing above uses it): the zonal-mean overturning, and wind_w
     dynamics.update_overturning(atmosphere)
 
@@ -94,13 +110,17 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     return sun_lon, time, timings
 
 def iterate_time(sun_lon, time, dt):
-    sun_lon += dt * 2 * math.pi / constants.DAY
+    # the sun moves westward across the sky, as the planet turns eastward (the
+    # way its rotation, constants.ANGULAR_SPEED, turns the winds: as Earth's).
+    # (Before October 2026 it moved eastward, so each place's day ran
+    # backwards relative to the planet's rotation)
+    sun_lon -= dt * 2 * math.pi / constants.DAY
     time += dt
     
     return sun_lon, time
 
 def reverse_time_and_sun_lon(sun_lon, time, dt):
-    sun_lon -= 2* (dt * 2 * math.pi / constants.DAY)
+    sun_lon += 2* (dt * 2 * math.pi / constants.DAY)
     time -= 2 * dt
     
     return sun_lon, time 

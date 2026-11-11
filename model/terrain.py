@@ -13,7 +13,8 @@ What is needed:
     turned into height in proportion between them;
   - where the seas are, if any: none; everywhere below sea level (height 0);
     or from a second picture, the land map, white for land and black for sea
-    (same layout).
+    (same layout); or everywhere (an ocean planet, which needs no height map:
+    see grid.build_atmosphere).
 
 How it is used (see sample_terrain):
   1. each picture is resized to exactly twice as wide as tall (stretching
@@ -43,7 +44,7 @@ from scipy.spatial import SphericalVoronoi, cKDTree
 from fibonacci_spiral import fibonacci
 
 # how the seas are found ('[terrain] seas')
-SEA_CHOICES = ('none', 'below sea level', 'land map')
+SEA_CHOICES = ('none', 'below sea level', 'land map', 'everywhere')
 
 # the strength of the smoothing of the terrain on the model's grid (see
 # smooth): the strongest that kept Earth's broad plateaus (Tibet, Antarctica,
@@ -55,6 +56,14 @@ SMOOTHING = 0.1
 # or twice it for grids of more than 20,000 pixels: ~100 map pixels to each
 # model pixel or more
 MAP_WIDTH = 2048
+
+# each pixel all land or all sea (True: land if at least half of it is), or
+# (False) the fraction of it that is land. A pixel of part land, part sea
+# has one ground temperature, and its sea evaporates into the air above its
+# land: along Earth's desert coasts (the Atacama, Namibia, Sonora, Arabia),
+# whose seas are warm in the model, they rained 5-15 mm/day
+# (DYNAMICS_ASSESSMENT.md, section 15)
+WHOLE_PIXELS = False
 
 
 def resolve(path, settings_folder=None):
@@ -121,6 +130,8 @@ def read_terrain(terrain, width=MAP_WIDTH, settings_folder=None):
             from scipy.ndimage import median_filter
             half_grey = 0.5*(white - black)/255
             land = median_filter((height > half_grey).astype(float), size=3, mode='wrap')
+        elif terrain['seas'] == 'everywhere':
+            land = np.zeros_like(height)
         else:
             land = np.ones_like(height)
         # the sea's surface is at sea level
@@ -217,6 +228,9 @@ def sample_terrain(terrain, points, settings_folder=None, strength=None):
     owner = planet_map.owners(xyz)
     height, _ = planet_map.pixel_means(owner, len(xyz), planet_map.height)
     land_fraction, _ = planet_map.pixel_means(owner, len(xyz), planet_map.land)
+    if WHOLE_PIXELS:
+        # (see WHOLE_PIXELS)
+        land_fraction = (land_fraction >= 0.5).astype(float)
     strength = float(terrain['smoothing']) if strength is None else strength
     height = smooth(height, land_fraction, xyz, strength)
     return height, land_fraction, notes

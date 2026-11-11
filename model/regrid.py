@@ -30,6 +30,7 @@ from convection import convective_adjustment
 from dynamics import update_density, update_geopotential
 import claude_constants as constants
 from grid import PIXEL_FIELDS, build_atmosphere, set_radiation
+from moisture import BUCKET_CAPACITY
 
 # variables of the terrain, which come from the height map (if there is one)
 # rather than from the old grid
@@ -40,7 +41,7 @@ INTERPOLATION_NEIGHBOURS = 30
 
 
 def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, seed_noise=0.1, random_seed=0,
-                      terrain=None, terrain_points=0, settings_folder=None):
+                      terrain=None, terrain_points=0, settings_folder=None, level_spacing=None):
     '''a new atmosphere with n_points pixels (plus any extra_points, as in
     build_atmosphere) and n_levels layers (by default, the same as now),
     holding the state of the given atmosphere. With terrain (the [terrain]
@@ -51,11 +52,16 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
     the air temperature, to start weather systems off at the new resolution.
     0 for none.'''
 
+    # (the same layers as now, unless others are asked for: n_levels, spaced
+    # as level_spacing or grid.LEVEL_SPACING)
+    if n_levels is None and level_spacing is None:
+        level_spacing = list(atmosphere.interfaces[1:-1])
     if n_levels is None:
         n_levels = atmosphere.n_levels
     new = build_atmosphere(n_points, gradient_method=atmosphere.recipe['gradient_method'],
                            n_levels=n_levels, extra_points=extra_points, terrain=terrain,
-                           terrain_points=terrain_points, settings_folder=settings_folder)
+                           terrain_points=terrain_points, settings_folder=settings_folder,
+                           level_spacing=level_spacing)
 
     old_pixels, new_pixels = np.array(atmosphere.cartesian_coords), np.array(new.cartesian_coords)
     old_boundaries = np.array(atmosphere.cartesian_coords_boundaries)
@@ -76,6 +82,13 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
         elif shape == 'interfaces':
             values = change_levels(values, atmosphere.interfaces, new.interfaces, log_sigma=False)
         getattr(new.pixel_fields, name)[:] = values
+    # (interpolation can overshoot a little: water and cloud kept within bounds)
+    fields = new.pixel_fields
+    np.maximum(fields.humidity, 0.0, out=fields.humidity)
+    np.clip(fields.cloud_fraction, 0.0, 1.0, out=fields.cloud_fraction)
+    np.clip(fields.cloud_cover, 0.0, 1.0, out=fields.cloud_cover)
+    np.clip(fields.soil_water, 0.0, BUCKET_CAPACITY, out=fields.soil_water)
+    fields.soil_water[fields.land_fraction == 0] = 0.0
 
     # the wind, as a 3D vector (smooth everywhere, even across the poles),
     # then back into east and south components at each new boundary

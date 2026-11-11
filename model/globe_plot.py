@@ -22,7 +22,7 @@ from matplotlib.patches import Circle
 
 import claude_constants as constants
 from claude_plotting import (MAP_VARIABLES, SURFACE_VARIABLES, joined, layer_description, map_values,
-                             triangle_interpolation, unit_vectors_on)
+                             overlay_picture, overlay_values, triangle_interpolation, unit_vectors_on)
 
 # width and height of the picture of the globe, in screen pixels, and
 # (coarser, to keep up with the mouse) while it is being dragged
@@ -75,6 +75,10 @@ class GlobeView:
         self.image = self.ax.imshow(np.full((2, 2), np.nan), extent=(-1, 1, -1, 1),
                                     origin='lower', interpolation='nearest')
         self.colour_bar = fig.colorbar(self.image, cax=self.ax.inset_axes((1.04, 0.1, 0.03, 0.8)))
+        # the overlays (clouds, rain: see claude_plotting.overlay_picture), over the colours
+        self.overlay_image = self.ax.imshow(np.zeros((2, 2, 4)), extent=(-1, 1, -1, 1), origin='lower',
+                                            interpolation='nearest', zorder=1.5)
+        self.overlay_values = {}
         self.ax.add_patch(Circle((0, 0), 1, fill=False, linewidth=1, color='black'))
         n_lines = 360 // GRATICULE_SPACING + 180 // GRATICULE_SPACING - 1
         self.graticule = [self.ax.plot([], [], color='white', linewidth=0.5, alpha=0.6)[0] for _ in range(n_lines)]
@@ -206,13 +210,16 @@ class GlobeView:
 
     # ---- each redraw ----
 
-    def update(self, atmosphere, time, variable, layer):
+    def update(self, atmosphere, time, variable, layer, overlays=()):
         '''show the atmosphere's current values of variable in layer (from 0 at
-        the ground; surface pressure is shown with the winds in the lowest layer)'''
+        the ground; surface pressure is shown with the winds in the lowest
+        layer), with overlays (see claude_plotting.OVERLAYS) over them'''
         if variable in SURFACE_VARIABLES:
             layer = 0
         to_texture, to_arrows, self.arrow_points, shape = grid_interpolation(atmosphere)
         self.values = (to_texture @ map_values(atmosphere, variable, layer)).reshape(shape)
+        self.overlay_values = {name: (to_texture @ values).reshape(shape)
+                               for name, values in overlay_values(atmosphere, overlays).items()}
         ops = atmosphere.ops
         wind = (atmosphere.boundary_fields.wind_u[:, layer, None]*ops.boundary_east
                 + atmosphere.boundary_fields.wind_v[:, layer, None]*ops.boundary_south)
@@ -233,6 +240,15 @@ class GlobeView:
         self.picture[:] = np.nan
         self.picture[self.inside] = (v.ravel()[self.corners]*self.corner_weights).sum(axis=0)
         self.image.set_data(self.picture)
+        # the overlays, interpolated in the same way
+        if self.overlay_values:
+            seen = {name: (values.ravel()[self.corners]*self.corner_weights).sum(axis=0)
+                    for name, values in self.overlay_values.items()}
+            overlay = np.zeros(self.picture.shape + (4,))
+            overlay[self.inside] = overlay_picture(seen)
+            self.overlay_image.set_data(overlay)
+        else:
+            self.overlay_image.set_data(np.zeros((2, 2, 4)))
         # colours over the range of the whole planet, so they don't change as it turns
         if self.diverging:
             largest = max(np.abs(v).max(), 1e-6)
@@ -278,7 +294,7 @@ class GlobeView:
         self.drag_from = (event.xdata, event.ydata, self.view_lon, self.view_lat)
         # (matplotlib would otherwise redraw the whole window after every change)
         self.stale_callback, self.fig.stale_callback = self.fig.stale_callback, None
-        self.moving = [self.image, self.arrows, self.outline_line, self.marks] + self.graticule
+        self.moving = [self.image, self.overlay_image, self.arrows, self.outline_line, self.marks] + self.graticule
         for artist in self.moving:
             artist.set_animated(True)       # left out of a normal draw
         canvas = self.fig.canvas

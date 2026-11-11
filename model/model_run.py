@@ -12,6 +12,7 @@ import os
 import time as timer
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 import claude_constants as constants
 import grid
@@ -31,8 +32,10 @@ class ModelRun:
         # (the terrain's pictures are looked for here, if their paths are relative)
         self.settings_folder = settings_folder
         self.terrain = run_settings.terrain_or_none(settings)
-        self.terrain_points = int(settings['terrain']['extra_points']) if self.terrain is not None else 0
+        self.terrain_points = int(settings['terrain']['extra_points']) \
+            if self.terrain is not None and self.terrain['seas'] != 'everywhere' else 0
         run_settings.apply_physics(settings)
+        run_settings.apply_grid(settings)
         self.end_time = settings['run']['days'] * constants.DAY
         self.switch_time = settings['spin_up']['days'] * constants.DAY
         self.save_interval = settings['output']['save_every_days'] * constants.DAY
@@ -92,6 +95,8 @@ class ModelRun:
         recipe = self.atmosphere.recipe
         return recipe['n_points'] == int(self.settings['grid']['points']) and \
             recipe['n_levels'] == int(self.settings['grid']['levels']) and \
+            np.allclose(self.atmosphere.interfaces, grid.level_interfaces(int(self.settings['grid']['levels']),
+                                                                         grid.LEVEL_SPACING)) and \
             recipe.get('terrain_points', 0) == self.terrain_points
 
     def step(self):
@@ -138,7 +143,7 @@ class ModelRun:
         if not hasattr(self, '_outline'):
             self._outline = None
             fields = self.atmosphere.pixel_fields
-            if self.terrain is not None:
+            if self.terrain is not None and self.terrain['height_map'] and self.terrain['seas'] != 'everywhere':
                 import terrain
                 try:
                     self._outline = terrain.outline(self.terrain, self.settings_folder)

@@ -27,7 +27,7 @@ import run_settings
 from grid import BOUNDARY_FIELDS, PIXEL_FIELDS
 import simulation
 import claude_constants as constants
-from claude_plotting import MAP_VARIABLES, SURFACE_VARIABLES, layer_description, plotting_init, zonal_visualisation, plotting
+from claude_plotting import MAP_VARIABLES, OVERLAYS, SURFACE_VARIABLES, layer_description, plotting_init, zonal_visualisation, plotting
 from globe_plot import GlobeView
 from model_run import ModelRun
 from terrain_gui import TerrainTab
@@ -39,6 +39,7 @@ from terrain_gui import TerrainTab
 FORM = [
     ('grid', 'points', 'Number of pixels', 'int'),
     ('grid', 'levels', 'Number of layers', 'int'),
+    ('grid', 'level_spacing', 'Spacing of the layers ("even", "stretched" or a list)', 'spacing'),
     ('grid', 'timestep', 'Timestep (seconds, or "auto")', 'text'),
     ('run', 'days', 'Length of run (days, including spin-up)', 'float'),
     ('run', 'start_from', 'Carry on from a saved state (blank: start afresh)', 'file'),
@@ -55,10 +56,21 @@ FORM = [
     ('physics', 'advect_temperature', 'Winds carry heat sideways', 'bool'),
     ('physics', 'horizontal_advection_order', 'Advection scheme order (1 or 2)', [1, 2]),
     ('physics', 'convective_adjustment', 'Convective adjustment', 'bool'),
-    ('physics', 'momentum_scheme', 'Wind scheme', list(run_settings.MOMENTUM_SCHEMES)),
     ('physics', 'sponge', 'Sponge near the lid damps', list(run_settings.SPONGE_TYPES)),
     ('physics', 'surface_drag', 'Friction of the ground on the wind', list(run_settings.DRAG_TYPES)),
+    ('physics', 'moisture', 'Water (off: a dry run, faster)', 'bool'),
+    ('physics', 'evaporation', '    Evaporation (from the sea and wet ground)', 'bool'),
+    ('physics', 'condensation', '    Condensation and rain', 'bool'),
+    ('physics', 'moist_convection', '    Moist convection (thunderstorms)', 'bool'),
+    ('physics', 'clouds', '    Clouds (reflect sunlight)', 'bool'),
+    ('physics', 'vapour_absorbs_sunlight', '    Water vapour absorbs sunlight', 'bool'),
+    ('physics', 'boundary_layer', 'Boundary layer (mixing near the ground)', 'bool'),
+    ('physics', 'ocean_transport', 'Ocean heat transport (currents, upwelling)', 'bool'),
+    ('physics', 'sea_ice_thermodynamics', 'Sea ice with latent heat (forms and melts gradually)', 'bool'),
 ]
+
+# the water processes: only used with water on (greyed out without it)
+WATER_PROCESSES = ('evaporation', 'condensation', 'moist_convection', 'clouds', 'vapour_absorbs_sunlight')
 
 # the planet's settings, in the second tab: (name, label, explanation)
 PLANET_FORM = [
@@ -68,9 +80,13 @@ PLANET_FORM = [
     ('axial_tilt', 'Axial tilt (degrees)', 'gives the seasons; 0: none. Earth: 23.5'),
     ('gravity', 'Gravity (m/s2)', 'Earth: 9.81'),
     ('star_brightness', 'Sunlight (W/m2)', 'arriving where the sun is overhead, before reflection. Earth: 1361'),
-    ('albedo', 'Albedo (0-1)', 'fraction of sunlight reflected back to space. Earth: 0.3'),
-    ('greenhouse_equator', 'Greenhouse effect at the equator', 'how opaque the air is to heat radiation. Earth: 6'),
-    ('greenhouse_poles', 'Greenhouse effect at the poles', 'Earth: 1.5'),
+    ('albedo', 'Albedo, without clouds (0-1)', 'sunlight reflected to space, clouds included. Earth: 0.3'),
+    ('surface_albedo', 'Albedo of the ground, with clouds (0-1)', 'ground and sea, under a clear sky. Earth: 0.13'),
+    ('greenhouse', 'Greenhouse effect', 'computed: from the gases and water vapour in the air; fixed: set below',
+     list(run_settings.GREENHOUSE_TYPES)),
+    ('greenhouse_gases', 'Greenhouse gases (x Earth)', "computed: CO2, methane etc., as a multiple of Earth's. Earth: 1"),
+    ('greenhouse_equator', 'Fixed greenhouse, equator', 'fixed: opacity to heat radiation. Earth: 7.5 (a dry planet: 6)'),
+    ('greenhouse_poles', 'Fixed greenhouse, poles', 'fixed: Earth: 1.9 (a dry planet: 1.5)'),
     ('surface_pressure', 'Sea-level pressure (hPa)', 'how much air the planet has (less over mountains). Earth: 1013'),
 ]
 
@@ -122,31 +138,47 @@ class SettingsWindow(tk.Frame):
         tabs.add(terrain_tab, text='  Terrain  ')
 
         self.variables = {}
+        self.water_buttons = []
         for row, (section, name, label, kind) in enumerate(FORM):
             tk.Label(run_tab, text=label, anchor='w').grid(row=row, column=0, sticky='w', padx=10, pady=2)
             value = self.settings[section][name]
             if kind == 'bool':
                 variable = tk.BooleanVar(value=bool(value))
-                tk.Checkbutton(run_tab, variable=variable).grid(row=row, column=1, sticky='w')
+                button = tk.Checkbutton(run_tab, variable=variable)
+                button.grid(row=row, column=1, sticky='w')
+                if name in WATER_PROCESSES:
+                    self.water_buttons.append(button)
             elif isinstance(kind, list):
                 variable = tk.StringVar(value=str(value))
                 ttk.Combobox(run_tab, textvariable=variable, values=[str(v) for v in kind], width=12,
                              state='readonly').grid(row=row, column=1, sticky='w')
             else:
-                variable = tk.StringVar(value=str(value))
-                tk.Entry(run_tab, textvariable=variable, width=30 if kind == 'file' else 14).grid(row=row, column=1, sticky='w')
+                variable = tk.StringVar(value=str(value) if isinstance(value, str) else ', '.join(f'{v:g}' for v in value)
+                                        if kind == 'spacing' else str(value))
+                tk.Entry(run_tab, textvariable=variable, width=30 if kind in ('file', 'spacing') else 14).grid(
+                    row=row, column=1, sticky='w')
                 if kind == 'file':
                     tk.Button(run_tab, text='Browse...', command=lambda v=variable: self.browse(v)).grid(row=row, column=2)
             self.variables[(section, name)] = (variable, kind)
 
+        water = self.variables[('physics', 'moisture')][0]
+        water.trace_add('write', lambda *args: self.grey_water_processes())
+        self.grey_water_processes()
+
         tk.Label(planet_tab, text='The planet the model simulates (Earth is the default)', fg='grey30').grid(
             row=0, column=0, columnspan=3, sticky='w', padx=10, pady=(10, 6))
-        for row, (name, label, explanation) in enumerate(PLANET_FORM, start=1):
+        for row, (name, label, explanation, *choices) in enumerate(PLANET_FORM, start=1):
             tk.Label(planet_tab, text=label, anchor='w').grid(row=row, column=0, sticky='w', padx=10, pady=4)
-            variable = tk.StringVar(value=f"{self.settings['planet'][name]:g}")
-            tk.Entry(planet_tab, textvariable=variable, width=14).grid(row=row, column=1, sticky='w')
+            if choices:
+                variable = tk.StringVar(value=str(self.settings['planet'][name]))
+                ttk.Combobox(planet_tab, textvariable=variable, values=choices[0], width=12,
+                             state='readonly').grid(row=row, column=1, sticky='w')
+                self.variables[('planet', name)] = (variable, choices[0])
+            else:
+                variable = tk.StringVar(value=f"{self.settings['planet'][name]:g}")
+                tk.Entry(planet_tab, textvariable=variable, width=14).grid(row=row, column=1, sticky='w')
+                self.variables[('planet', name)] = (variable, 'float')
             tk.Label(planet_tab, text=explanation, fg='grey40', anchor='w').grid(row=row, column=2, sticky='w', padx=10)
-            self.variables[('planet', name)] = (variable, 'float')
         tk.Button(planet_tab, text='Reset to Earth', command=self.reset_planet).grid(
             row=len(PLANET_FORM) + 1, column=0, sticky='w', padx=10, pady=12)
 
@@ -160,9 +192,14 @@ class SettingsWindow(tk.Frame):
         tk.Button(buttons, text='Save these settings as...', command=self.save_as).pack(side=tk.LEFT, padx=10)
         self.pack(fill=tk.BOTH, expand=1)
 
+    def grey_water_processes(self):
+        state = 'normal' if self.variables[('physics', 'moisture')][0].get() else 'disabled'
+        for button in self.water_buttons:
+            button.configure(state=state)
+
     def reset_planet(self):
         for name, value in run_settings.DEFAULTS['planet'].items():
-            self.variables[('planet', name)][0].set(f'{value:g}')
+            self.variables[('planet', name)][0].set(value if isinstance(value, str) else f'{value:g}')
 
     def browse(self, variable):
         path = filedialog.askopenfilename(filetypes=[('Saved model states', '*.npz'), ('All files', '*.*')])
@@ -181,6 +218,10 @@ class SettingsWindow(tk.Frame):
                     value = float(value)
                 elif name == 'timestep' and value.strip() != 'auto':
                     value = float(value)
+                elif kind == 'spacing':
+                    # ("even", "stretched", or the sigma of the interfaces, separated by commas)
+                    text = value.strip().strip('[]')
+                    value = text if text in ('even', 'stretched') else [float(v) for v in text.split(',') if v.strip()]
                 elif name == 'cores':
                     value = 'auto' if value.strip() == 'auto' else int(value)
                 settings[section][name] = value
@@ -223,7 +264,7 @@ class SettingsWindow(tk.Frame):
         '''whether there is room for the extra pixels asked for the terrain
         (the smallest pixel allowed limits them); if not, say how many fit'''
         terrain = run_settings.terrain_or_none(settings)
-        if terrain is None or int(terrain['extra_points']) <= 0:
+        if terrain is None or int(terrain['extra_points']) <= 0 or terrain['seas'] == 'everywhere':
             return True
         import terrain as terrain_module
         n_base = int(settings['grid']['points'])
@@ -336,6 +377,10 @@ class SimulationWindow(tk.Frame):
         self.show_pixels = tk.BooleanVar(value=False)
         tk.Checkbutton(selector, text='Pixel centres', variable=self.show_pixels,
                        command=self.plot).pack(side=tk.LEFT, padx=(5, 0))
+        # clouds, and where rain is falling, over the map and globe (with water)
+        self.overlays = {name: tk.BooleanVar(value=False) for name in OVERLAYS}
+        for name, text in (('clouds', 'Clouds'), ('rain', 'Rain falling')):
+            tk.Checkbutton(selector, text=text, variable=self.overlays[name], command=self.plot).pack(side=tk.LEFT, padx=(5, 0))
         # turn the globe to look straight down on either pole
         self.pole_buttons = [tk.Button(selector, text=text, command=lambda latitude=latitude: self.view_pole(latitude))
                              for text, latitude in (('North pole', 90.0), ('South pole', -90.0))]
@@ -365,6 +410,10 @@ class SimulationWindow(tk.Frame):
             return None
         return np.degrees(np.stack([self.atmosphere.pixel_longitude, np.pi/2 - self.atmosphere.pixel_colatitude], axis=1))
 
+    def overlays_shown(self):
+        '''the overlays switched on (see claude_plotting.OVERLAYS)'''
+        return tuple(name for name, shown in self.overlays.items() if shown.get())
+
     def view_pole(self, latitude):
         '''look straight down on the north (latitude 90) or south (-90) pole:
         longitude 0 at the bottom of the north pole's view, at the top of the south's'''
@@ -393,7 +442,7 @@ class SimulationWindow(tk.Frame):
                 return
             self.globe.set_outline(self.outline())
             self.globe.set_points(self.pixel_centres())
-            self.globe.update(self.atmosphere, self.run.time, variable, layer)
+            self.globe.update(self.atmosphere, self.run.time, variable, layer, self.overlays_shown())
             self.canvas.draw_idle()
             self.last_plot = time.perf_counter()
             return
@@ -407,12 +456,13 @@ class SimulationWindow(tk.Frame):
             self.globe = GlobeView(self.fig)
             self.globe.set_outline(self.outline())
             self.globe.set_points(self.pixel_centres())
-            self.globe.update(self.atmosphere, self.run.time, variable, layer)
+            self.globe.update(self.atmosphere, self.run.time, variable, layer, self.overlays_shown())
         elif kind == 'zonal':
             self.atmosphere.fetch_temps()
             zonal_visualisation(self.fig, self.atmosphere, self.run.time)
         elif is_map:
             plotting(self.fig, self.atmosphere, self.run.time, variable=variable, plot_index=layer,
+                     overlays=self.overlays_shown(),
                      outline=self.outline(), points=self.pixel_centres())
         else:
             self.fig.text(0.5, 0.5, 'Plotting is switched off (fastest).\nChoose "zonal", "map" or "globe" above to see the model.',
