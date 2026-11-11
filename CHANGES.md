@@ -168,7 +168,7 @@ The remaining cost is dominated by that smoothing solve and by the sparse matrix
 
 ## 4. Second round (October 2026)
 
-Changes made after this folder was first shared, in the same three groups. `NEXT_STEPS.md` has more detail on each, and on what was found while testing them.
+Changes made after this folder was first shared, in the same three groups. `HISTORY.md` has them in order, with what was found while testing them.
 
 ### Physics
 - **Ground heat capacity** raised to a realistic value for land (1E6 J m⁻² K⁻¹, from a deliberately low stress-test value): the ground's daily temperature swing fell from about 60 K to about 10 K.
@@ -204,3 +204,201 @@ Changes made after this folder was first shared, in the same three groups. `NEXT
 - **Spin-up** roughly halves the time to a settled high-resolution climate (e.g. 2,400 pixels: 64 instead of 100 minutes for 120 days, with the same climate at the end).
 - The automatic timestep means high-resolution runs no longer need hand-tuning, or blow up because the timestep was left too long.
 - **Several processor cores** (`parallel.py`; setting `run.cores`, "auto" by default: half the processors the computer reports, usually one per physical core). The hyperviscosity's direct solve, the largest single cost of a timestep, treats each layer separately, so groups of 4 layers are solved at the same time on different cores (with threads: scipy's solve lets go of Python's lock while it works). The groups are the same whatever the number of cores, so the results are exactly the same with any number. On a 6-core computer, a timestep is 1.3× faster at 1,200 pixels, 1.4× at 2,400 and 1.6× at 4,800 (numpy 1.24); with numpy 2.x, which adds up the flow through the boundaries (`np.add.at`) ~5× faster, 1.7×, 1.8× and 1.9×. The default run takes 7.2 instead of 9.1 minutes. See `PERFORMANCE.md`.
+
+---
+
+## 5. Water (October 2026)
+
+### Physics
+- **Water vapour, evaporation, rain, moist convection and clouds** (`model/moisture.py`; see the README's Water section). Water vapour is carried by the winds with the same flux-form transport as heat, so water is conserved exactly (the water in the air changes by evaporation less rain, to ~1e-15). It evaporates from the sea, sea ice and wet ground (a 150 mm soil-water 'bucket' on land), taking its latent heat from the ground; it condenses where the air is saturated, and in moist convection (the simplified Betts-Miller scheme of Frierson 2007), releasing that heat into the air, and rains out. Clouds form from the relative humidity and from convection, and reflect sunlight (with clouds, the planet's albedo is replaced by the clear-sky ground's, `planet.surface_albedo`). Each process can be switched off in the settings and the settings window, and with water off (or a planet with no sea) the model is exactly the dry model.
+- **On Earth** (`MOISTURE_ASSESSMENT.md`): the dry model's worst fault, seas 20-35 K too warm, is gone (tropical sea surface 27 C, Earth 27-28 C), and the ground is closer to the air's temperature; the main climate type is right at 53% of 118 places (44% dry). New faults: with the greenhouse settings calibrated for the dry model the planet is ~4 K too cold, the rain ~60% too heavy, and the subtropics too wet (only the Sahara is clearly a desert). With the greenhouse settings raised to 7 and 2.5 (tested, not made the default), the global temperature is right, the temperature errors at the 118 places fall by a quarter, and western Europe is much less cold. The missing mid-latitude westerlies and the small daily cycle are unchanged.
+- **An ocean planet** (`[terrain] seas = "everywhere"`): sea everywhere, with no height map needed.
+
+### Structure
+- **The old 'rbf' wind scheme was removed** (with its operators, hyperviscosity, checks and setting; old settings files with `momentum_scheme` still load), leaving one wind scheme, TRiSK, which moisture was then added to. The temperature equation lost its non-conservative paths with it.
+- **Checks 19-25** (`check_model.py`): the saturation humidity, condensation, moist convection, clouds, evaporation and the energy budget with latent heat, the conservation of water, water off giving the dry model exactly, and saving, loading and changing resolution with water. `regression_test.py` now has a dry run and a moist one (an ocean planet).
+- The settings window has the water switches (greyed out when water is off), the albedo with and without clouds, and the map and globe show humidity, relative humidity, cloud, cloud cover, precipitation, evaporation and soil water.
+
+### Speed
+- Water adds ~6-35 ms per step: +100% at 150 pixels, +33% at 1,200, +25% at 2,400 (`PERFORMANCE.md`). The sums over each pixel's boundaries now use a sparse matrix instead of `np.add.at`, which saves ~8 ms per step at 1,200 pixels, dry or not.
+
+## 6. Radiation, layers and convection (October 2026)
+
+All judged by how well the model recreates Earth's biomes and climates (`RADIATION_ASSESSMENT.md`; `Diagnostic-tools/earth_score.py`).
+
+### Physics
+- **Sunlight absorbed by water vapour** (`[physics] vapour_absorbs_sunlight`, on by default): Lacis and Hansen's (1974) fraction for the water in the sun's path, warming the air rather than the ground (~55 W/m^2 on Earth). With the fixed greenhouse effect back at 6 and 1.5 (the defaults), Earth's biomes are matched on 42.6% of its land, from 39.6%, and the rain falls from 5.2 to 4.5 mm/day.
+- **The greenhouse effect from the gases in the air** (`[planet] greenhouse = "computed"`, and `greenhouse_gases`, the well-mixed gases as a multiple of Earth's): well-mixed gases plus water vapour from the water in the air (the zonal, yearly mean of each column's), with no calibrating for each planet. The default stays `"fixed"`, the more accurate for Earth's biomes; older settings files that set the fixed values keep them.
+- **Uneven layers** (`[grid] level_spacing`: `"even"`, `"stretched"` or a list of sigma values), saved with each state. 20 even layers stay the default; 15 stretched ones are nearly as accurate at three-quarters of the cost.
+- **Convection trigger options** (`moisture.CONVECTION_ENTRAINMENT`, `CONVECTION_SHALLOWER`; off): tested, not adopted.
+- **The sun moves westward** across the sky, as the planet's rotation needs (it moved eastward, so each place's day ran backwards).
+
+### Structure
+- **Checks 26-29**: the computed greenhouse effect, sunlight absorbed by water vapour, uneven layers (exact hydrostatic balance; saved, loaded and regridded), and the convection options (heat and water conserved).
+- The settings window has the new settings (layer spacing, sunlight absorbed, greenhouse scheme and gases).
+- `Diagnostic-tools/earth_score.py`: scores a run of Earth against the observed Köppen-Geiger map and 118 weather stations.
+
+### Speed
+- The new radiation costs nothing measurable; the cost per step is close to proportional to the number of layers (10: 0.53 of 20's, 15: 0.72, 30: 1.52).
+
+## 7. The ground, the air near it, and a boundary layer (October 2026)
+
+- **Two layers of ground** on land (`GROUND_LAYERS = 2`, the default): a daily surface layer over a deep one (force-restore, written to conserve energy). The ground's daily cycle over land rises from ~6 to ~14 C, and the 2 m air's to ~4 C (from ~1).
+- **The 2 m temperature** (`pixel/air_temp_2m`), by Monin-Obukhov similarity; the climate tool, the biome map and `earth_score.py` use it where states have it.
+- **Options, off by default:** the heat exchange depending on the air's stability (`SURFACE_STABILITY`: halved the gap between ground and air but made the seasons over land too strong), and a **boundary-layer scheme** (`boundary_layer.py`, `[physics] boundary_layer`; check 30).
+- On Earth (`RADIATION_ASSESSMENT.md` and the tests behind it): the biomes are as accurate as before within the noise with the two layers.
+
+## 8. Surface winds and pressure: new defaults (October 2026)
+
+From the work on the subtropical highs and the westerlies (`SURFACE_PRESSURE_OPTIONS.md`, section 4):
+- **The spin-up has no seasons** (`SPIN_UP_SEASONS = False`). Starting at the equinox with a thin sea had locked one hemisphere cold through its sea ice.
+- **The boundary layer is on** (`[physics] boundary_layer = true`). With it, the hyperviscosity is 3 days (was 1) and land's drag coefficient 2.5E-3 (was 5E-3). On Earth, the northern surface westerlies rise from +0.5 to +2.7 m/s (Earth +4.5), the weather systems are stronger and the biomes are unchanged (36%, within noise).
+- **Sea ice forms and melts with its latent heat** (`[physics] sea_ice_thermodynamics = true`, `land_sea_processes.update_ice_thickness`; check 32). It removes the aquaplanet's lopsided seasons; neutral to slightly better on Earth.
+- **Ocean heat transport** (`ocean.py`, `[physics] ocean_transport`; check 31): diffusion, Ekman transport and upwelling from the model's own winds. An option, off: on Earth it moves the heat as it should but the climates come out 1-5 points worse; its strength needs tuning.
+- The 3-day hyperviscosity roughly doubles the small easterly drift created by the numerics (check 12: -0.056 against -0.025 m/s per day); check 12 is measured at the 1-day setting it was calibrated with. Checks 1-29 run without the boundary layer and the new sea ice, as written. The regression baselines are updated for the new defaults.
+- Still wrong: the southern westerlies and subpolar low (Antarctica's height is a fifth of it), and subtropical highs 4-5 hPa too weak.
+
+## 9. Energy flows, the sponge and the angular momentum budget: new defaults (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`:
+- **The planet reflects as much sunlight as Earth.** The clouds' reflectivity (`moisture.CLOUD_ALBEDO`) had drifted from its calibration and gave a planetary albedo of 0.24. The ground got ~42 W/m^2 too much sunlight and lost it by evaporating: the water cycle ran at 1.7 times Earth's. Now 0.47, giving an albedo of 0.291.
+- **Ozone's sunlight** (`moisture.OZONE_ABSORPTION`, 5%, above sigma 0.1). The air now absorbs 63 W/m^2 (was 51; Earth ~75). Known artefact: the grey stratosphere cannot radiate it away, so the top two layers are ~40 K too warm.
+- **The greenhouse effect is 7.5 / 1.9** (was 6 / 1.5) to keep the temperature (2 m air 14.4 C). A dry planet is still Earth-like with 6 / 1.5.
+- **Stratocumulus** (`moisture.STRATOCUMULUS`; check 34): low cloud over the sea under a strong inversion (Klein and Hartmann 1993). It seldom forms on Earth yet, as the eastern tropical seas are too warm.
+- **The sponge conserves momentum** (`dynamics.SPONGE_CONSERVES_MOMENTUM`). It had taken ~22 Hadley units of westerly momentum out of the stratospheric jets, and the surface winds ran net easterly to put it back. Now the surface wind belts have Earth's pattern in both hemispheres.
+- **Biomes 42.3%** (41.2% in a third year), from 36.0%.
+- **New options, off:**
+  - two longwave bands, with a window and the clouds' longwave effect (`LONGWAVE_BANDS`; check 33): fixes the water cycle, but warms the high latitudes;
+  - a stratospheric optical depth;
+  - the ocean transport's heat returned where the surface water sinks (`ocean.HEAT_RETURN`, now its default).
+- **New pixel fields:** `outgoing_longwave`, `surface_longwave`.
+- **Checks:** checks 1-29 run without stratocumulus and ozone, as written; the regression baselines are updated.
+- **Still wrong:**
+  - the eastern tropical seas are ~7 C too warm (a slab ocean);
+  - the mid-latitude upper troposphere is too warm, so the troposphere is too stable and the southern storms too weak (grey radiation);
+  - the numerics create westerly momentum (+6.5 Hadley).
+
+## 10. Ocean gyres, rain and a graded biome score (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, sections 8-10. None of these changes the defaults (the results are unchanged; the regression baselines too).
+- **A graded biome score** in the climate tool (`Diagnostic-tools/earth_score.py`): partial credit for a Köppen-Geiger class that is close (0.5 for the main group, 0.3 more for the second letter, 0.2 for the third), and where the credit is lost, by what the first wrong letter says (temperature, or rain: too wet, too dry, when it rains...). It shows three-quarters of the remaining error is rain, most of it land too wet to be desert or steppe.
+- **Wind-driven ocean gyres** (`ocean.GYRES`, with `[physics] ocean_transport`; check 35): Sverdrup's balance from the model's own wind stress, closed by a western boundary current, for any geography. Correct (check 35, and Earth's gyres turn the right ways), but at 1200 pixels they do not cool the eastern oceans, and the climates are no better: off.
+- **Deep-water upwelling** (`ocean.UPWELLING_SOURCE = 'deep'`): off.
+- **Rain evaporating as it falls** (`moisture.RAIN_EVAPORATION`; check 36): water and moist enthalpy conserved. It moves the rain rather than reducing it: off.
+- **The clouds absorbing sunlight** (`moisture.CLOUD_ABSORPTION`; in check 33): warms the planet through the clouds thinning: off.
+- **Tested, not adopted:**
+  - a smaller land bucket;
+  - the entrainment trigger;
+  - two longwave bands with less opaque poles;
+  - a lower evaporation coefficient (7E-4 with greenhouse 7.25 / 1.65). This slows the water cycle by ~12% and brings the stations' rain from 1.75 to 1.4 times observed, but the biomes do not change beyond the year-to-year noise.
+- **The year-to-year noise** in the biome score can reach ~4 points: compare runs over several years.
+
+## 11. Non-grey longwave radiation, as an option (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 12. Off by default (the results and the regression baselines are unchanged).
+- **The scheme:** `claude_constants.LONGWAVE_BANDS = 3`, four bands from the gases in the air (check 37): the window, carbon dioxide's band, and water vapour's weak and strong bands, each layer's own humidity setting its opacity.
+- **Its settings:** `CO2_BAND_FRACTION`, `CO2_BAND_DEPTH`, `VAPOUR_BAND_ABSORPTION`, `VAPOUR_STRONG_FRACTION`, `VAPOUR_STRONG_ABSORPTION` and `VAPOUR_BAND_EXPONENT`, with clouds thinner to longwave where cold (`COLD_CLOUDS_THINNER`).
+- **What it fixes:** at Earth's temperature it gives the upper troposphere its radiative cooling and the mid latitudes Earth's stability, and slows the water cycle (latent heat 96 W/m², from 121).
+- **Why it is off:** the biomes are 9-10 points worse, and the water vapour feedback is far too strong (halving carbon dioxide's band cooled Earth by ~14 C).
+- **Ruled out:** a full radiation code (RRTMG): not available for Python 3.14 on Windows outside conda.
+
+## 12. Towards a usable non-grey scheme: options (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 13. All off by default (the defaults, their results and the regression baselines are unchanged).
+- **The four-band longwave scheme:**
+  - the bands' shares from Planck's law (`PLANCK_BANDS`; check 38);
+  - the continuum weakening in warm air (`WINDOW_CONTINUUM_TEMPERATURE`);
+  - carbon dioxide's forcing as Earth's (`CO2_BAND_GAS_EXPONENT`);
+  - water vapour's lines saturating (`VAPOUR_BAND_EXPONENT`);
+  - cold clouds thinner to longwave (`COLD_CLOUDS_THINNER`).
+- **A diagnostic cloud scheme** (`moisture.CLOUD_SCHEME = 'diagnostic'`; check 39): critical humidities for low and high cloud, freeze-dried low cloud, convective anvils as layers (new field `convection_top`).
+- **Rough land's heat and water exchange** (`SURFACE_HEAT_TRANSFER_COEFF_LAND`).
+- **Convection lifting air from the heated surface** (`moisture.CONVECTION_PARCEL_EXCESS`, `CONVECTION_EXCESS_SCALE`; new fields `thermal_excess`, `moisture_excess`).
+- **Findings:**
+  - With these, the four-band scheme gets Earth's temperatures, water cycle and mid-latitude stability, but the biomes are ~5 points worse than grey's (tropical land too dry).
+  - Its climate sensitivity is 3-5 times Earth's: the feedbacks of the humidity-based clouds, sea ice and the polar lapse rate, which the grey scheme's excessive stability had hidden.
+  - So it stays an option.
+
+## 13. Convection by the column's moisture, as an option (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 14. Off by default (the results and the regression baselines are unchanged).
+- **The option:** `moisture.CONVECTION_COLUMN_MOISTURE` (check 40). Convection's rate is scaled by `exp(COLUMN_MOISTURE_RATE (r - COLUMN_MOISTURE_CRITICAL))`, at most 1. Here r is the saturation fraction of the layers it would mix, as in Bretherton, Peters and Back (2004).
+- **Why it is off:** it doesn't make the deserts drier, and the biomes are 2-8 points worse. Large-scale condensation rains out the water instead, and the moister air makes more cloud and cools the planet.
+- **Also tested, not adopted:** thinner layers near the ground (22 layers, the lowest 1%, 1.5% and 2.5% of the air, via `[grid] level_spacing`): ~2 points worse over three years.
+
+## 14. The deserts: options tested, not adopted (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 15. Every option is off by default, so the results and the regression baselines are unchanged.
+
+- **`constants.VAPOUR_BAND_SHARE`, `VAPOUR_BAND_GREY_SCALE` (check 41):** a band whose opacity is set by water vapour, carrying a share of the emission on top of grey. It gives Earth-like upper-tropospheric cooling and a reasonable sensitivity, but ~4 biome points worse over three years, and the deserts don't dry. `thermodynamics.vapour_path` is shared with the three-band scheme (the change is exact).
+- **`terrain.WHOLE_PIXELS`:** each pixel all land or all sea. The deserts dry, but the tropics dry too and the climate is too continental (biomes 40.6, graded 47.2).
+- **`moisture.CONVECTION_MOISTENS_SUBCLOUD` (True, as before; check 42):** False lets convection only dry the layers below cloud base. Dry-land convection then rains, and the deserts almost vanish (38.9 / 47.9).
+- **Diagnostic tools: `earth_score.LAND_BLEND` (on):** at coasts the score blends only land pixels; `--any-pixels` restores the old behaviour. The defaults move from 42.3 / 50.1 to 42.2 / 50.2.
+
+## 15. Terrain: the flow of air between pixels upwinds the departure from the terrain's pressure (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 16. **On by default since 28 Oct**; False gives the old scheme. Results with terrain change; the regression baselines (flat terrain) do not.
+
+- **`advection.UPWIND_RELATIVE_TO_TERRAIN` (check 43):** `upwind_pressure` upwinds ps / ps_ref(terrain) and multiplies it by the mean of the two pixels' reference pressures, instead of upwinding ps itself. Upwinding ps across a steep step pumped air uphill and drove a growing numerical mode over high ground (from rest, doubling every 1–3 days). Exact on flat ground. With it on, four years from scratch score 42.5 / 52.9 (years 2–4; defaults 41.8 / 49.6), and 45.3 / 54.7 at 2,400 pixels (defaults 40.5 / 48.9); and the Asian monsoon, the southern highs and the coastal upwelling winds are much closer to Earth.
+- **`dynamics.reference_pressure_force`** now keeps its terrain reference as `atmosphere.reference_log_ps`, for the above.
+- **`moisture.CONVECTION_MOISTENS_SUBCLOUD`** and check 42 are in section 14.
+
+## 16. A second-order option for the surface pressure carried between pixels (October 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 17. **Off by default** (`UPWIND_PRESSURE_ORDER = 1`), so the results and the regression baselines are unchanged.
+
+- **`advection.UPWIND_PRESSURE_ORDER`:** 2 replaces the upwind pixel's ps / ps_ref in `upwind_pressure` with a limited second-order estimate at the boundary (from `boundary_values`). It is neutral on the climate (1,200 pixels, years 2 and 3: 40.5 / 51.5 and 41.6 / 51.2, against 43.0 / 53.5 and 41.5 / 52.2; 2,400 pixels: 45.6 / 54.2 against 45.3 / 54.7) and changes neither the highs nor the subpolar trough. **It is unstable at the automatic timestep at 2,400 and 5,000 pixels** (a grid-scale pressure mode within ~20 days), and needs about half the timestep. Not recommended.
+- If it is ever adopted, check 43 must pin `UPWIND_PRESSURE_ORDER = 1` for its "off" case: order 2 alone also removes the terrain mode, so the check's "off" run no longer grows.
+- **Known problem (not fixed):** a run started from a saved state keeps the state's timestep; `[grid] timestep` is applied only when the run switches from the spin-up grid to the full grid. To change the timestep of a run carried on from a state, change `dt` in the state file.
+
+## 17. The land's rain: a surface resistance to evaporation (on by default) and runoff (an option) (November 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 18. **The surface resistance is on by default since 2 Nov 2026** (100 s/m; 0 gives the old results). Runoff is off by default. Results with land and water change. The regression baselines don't: the dry run has no water and the moist run no land, so the regression test still passes unchanged (checked, and the baselines kept).
+
+- **`moisture.RUNOFF`, `moisture.RUNOFF_EXPONENT` (check 44):** a share `RUNOFF (soil / capacity)^RUNOFF_EXPONENT` of the rain on land runs off before it reaches the bucket, as in VIC. Not recommended: the bucket's overflow already runs off 31% of the land's rain (Earth ~35%), and runoff adds ~0.7 points.
+- **`moisture.LAND_SURFACE_RESISTANCE` (s/m, check 45):** a resistance in series with the air's, 1/(C_E|V|), for evaporation on land only, as in Penman-Monteith. Old code path when 0. **Default 100** (anything from 50 to 200 gives about the same): +1.5-2 graded points over three years at 2,400 pixels (confirmed by an independent pair, years 4-6), and a warmer, less biased land. It doesn't make deserts: they rain back their own evaporation.
+- **New pixel field `runoff_total`:** all the water run off the land since the run began (overflow and runoff), kg per m² of land. States saved before it load as before.
+- **Also tested, not adopted:** `EVAPORATION_COEFF` 7E-4, with the greenhouse retuned. It equals the resistance on land, but changes the sea too.
+
+## 18. A soil resistance that rises as the soil dries (an option, off) (November 2026)
+
+- New `moisture.SOIL_DRYNESS_RESISTANCE` (default 0). With it, the land's surface resistance is `LAND_SURFACE_RESISTANCE × exp(SOIL_DRYNESS_RESISTANCE × (1 − wetness))`, with wetness as in beta. It is a bare-soil-style resistance that rises steeply as the soil dries (Sellers et al. 1992 have a slope of 4.255). It acts only where LAND_SURFACE_RESISTANCE > 0. At 0 the model is unchanged.
+- New check 46 (`check_model.py`): full soil is unchanged, drier soil follows the formula, and the sea is unchanged. All 46 checks pass, and the regression test is unchanged (its baselines are kept).
+- Tested at 2,400 pixels for three years with k = 2, 4.255, and 4.255 with a 50 s/m base (DYNAMICS_ASSESSMENT section 20). The score was neutral: the pooled graded scores were 53.5-54.2 against the control's 54.1. The option limits itself (the soil stays wetter), and it trades missing deserts for false ones in Brazil and India. **Not adopted.**
+- DYNAMICS_ASSESSMENT section 20 also maps where the graded score is lost on the new defaults. The missing subtropical deserts (~18 of the ~47 points lost) get about twice the rain the Köppen B limit allows.
+
+## 19. Rain evaporates as it falls: on by default (November 2026)
+
+From `DYNAMICS_ASSESSMENT.md`, section 21. **`moisture.RAIN_EVAPORATION` is 4 by default since 4 Nov 2026** (it was 0, which gives the old results).
+
+- **What it does.** Rain falling through unsaturated air below the layers it formed in partly evaporates, most where the rain is light and the air dry. It is the option added in section 10 (check 36); only its default changes.
+- **Why.** On Earth at 2,400 pixels over three years:
+  - graded 54.0 and biome 45.4, against 53.6 and 44.4 (pooled: 54.7 / 44.3 against 53.5 / 43.1);
+  - the Sahara's rain falls from 1.66 to 1.17 mm/day, and the share of North Africa and Arabia made desert rises from 56% to 68%;
+  - temperatures and the global rain are unchanged.
+- **Checks.** Checks 1-35 and 37-46 run without it, as written (check 36 tests it). All pass.
+- **Regression.** The moist regression baseline (an ocean planet) is updated. The dry one is unchanged.
+- **The stand-alone program** is rebuilt.
+- **Also tested, not adopted:** `CONVECTION_COLUMN_MOISTURE` at 2,400 pixels (critical 0.65-0.75). The deserts get wetter, as at 1,200 pixels (section 13).
+
+## 20. Dry land brighter (an option, off) (November 2026)
+
+- **New `land_sea_processes.DRY_LAND_ALBEDO`** (default 0 = off). With the model's own clouds, the land's albedo rises from `SURFACE_ALBEDO` towards it as the soil dries: `SURFACE_ALBEDO + (DRY_LAND_ALBEDO − SURFACE_ALBEDO) × dryness`, set each step in `surface_properties`.
+- **New `land_sea_processes.DRY_LAND_SOIL`** (mm, default 0). At 0 the dryness is 1 − wetness, the evaporation's beta. Above 0 it is 1 − soil water/DRY_LAND_SOIL, so that only nearly empty soil brightens. The dryness is computed in the new `land_dryness`.
+- **New `moisture.soil_wetness`**, shared by the evaporation's beta and the albedo. The evaporation is unchanged.
+- **New check 47** (`check_model.py`): off, the albedo doesn't depend on the soil; on, full soil is unchanged, drier soil follows the formula (with and without DRY_LAND_SOIL), dry land has DRY_LAND_ALBEDO, and the sea is unchanged. All 47 checks pass, and the regression test is unchanged.
+- **Tested at 2,400 pixels** (DYNAMICS_ASSESSMENT section 22): 0.25-0.45, and 0.45 below 25 mm and 10 mm. It cools and dries the land where the model is already dry (the tropics' dry seasons), not the missing deserts: BA35 lost 2.5 graded points over three years, and the 10 mm version was neutral and 0.6 C colder. Even the albedo prescribed from Earth's deserts (a diagnostic, not an option) made none of Australia desert, lost ~1 point, and weakened the Sahara's descent and the Indian monsoon. **Not adopted.**
+
+## 21. Convection over land rains on the air's own temperature (an option, off) (November 2026)
+
+- **New `moisture.CONVECTION_LAND_REFERENCE`** (default 0 = off). Over land, the convection's reference humidity (CONVECTION_RELATIVE_HUMIDITY of saturation) is taken at the temperature `T_ref + share × (T_air − T_ref)`, with share = CONVECTION_LAND_REFERENCE × the pixel's land fraction: 0 on the lifted air's moist adiabat (as before), 1 on the air's own temperature. The reference temperature is unchanged, and so is the sea.
+- **Why.** The land's convection rained mostly at night, though its air is most buoyant at midday (DYNAMICS_ASSESSMENT section 24). On the adiabat, the day's heating warms the reference, so the column must hold more water before it rains.
+- **New check 48** (`check_model.py`): off gives the same rain as before; the sea columns are unchanged; at 1 the land columns rain more; moist enthalpy is conserved (to 1e-13). All 48 checks pass, and the regression test is unchanged.
+- **Tested at 2,400 pixels** (DYNAMICS_ASSESSMENT section 24): a 3-hourly January brings 20-70% more rain into the land's middays, but the night's rain is hardly changed. Two years at 0.5 scored 55.4 then 53.4 graded (pooled 55.0 / 44.5), and at 1.0 53.6 then 54.7 (pooled 54.7 / 45.0), against the control's 54.5 then 52.7. Neutral to slightly better, within the noise; the circulation is unchanged. **Not adopted.**
+
+## 22. Convective downdraughts below cloud base (an option, off) (November 2026)
+
+- **New `moisture.CONVECTION_DOWNDRAUGHT`** (default 0 = off) and **`CONVECTION_DOWNDRAUGHT_RH`** (0.7). Below cloud base, convection relaxes the air this share of the way towards the air of its downdraughts, in the spirit of Betts and Miller (1986), whose scheme had them. The downdraught air comes from the layer of least moist static energy above cloud base. It sinks keeping its moist static energy, with rain evaporating into it to hold its relative humidity at CONVECTION_DOWNDRAUGHT_RH. It is used only where it arrives colder than the air (else it would not sink); elsewhere the air below cloud base is left alone. On, `CONVECTION_MOISTENS_SUBCLOUD` has no effect. New function `moisture.downdraught_air`.
+- **Why.** The land's convection rained mostly at night (DYNAMICS_ASSESSMENT sections 24-25). By day the scheme moistened the hot, dry boundary layer towards 70%, and that water counted against the rain. Downdraughts were meant to dry and cool the sub-cloud air instead, so that the day's convection could rain without wetting the deserts.
+- **New check 49** (`check_model.py`): off gives the same rain as before; the downdraught air keeps its source's moist static energy (to 4e-16) and is at least 70% humid; on, the sub-cloud layer cools and gains no water; moist enthalpy is conserved; columns dry aloft (30%) don't rain. All 49 checks pass, and the regression test is unchanged.
+- **Tested at 2,400 pixels** (DYNAMICS_ASSESSMENT section 25). At 0.5 and 1.0 it cools the sub-cloud air so much that the tropical land's convection turns shallow and its rain halves. At 0.1, and at 0.2 with RH 0.5, a January moves part of the land's rain into the afternoon. Over two years they scored 54.0 / 43.2 and 55.0 / 43.0 (graded / biome, pooled), against the control's 54.2 / 43.8: neutral. They double the Amazon's rain (1.7 to 2.8-3.3 mm/day) but also wet Arabia, Australia and the Kalahari, and the share of desert falls from 15% to 10-12% of land (Earth 27%). **Not adopted.**

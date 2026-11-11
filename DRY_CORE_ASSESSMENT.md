@@ -124,8 +124,8 @@ On these grids, which aren't exactly "centroidal", the wind rebuilt along each b
 - **Sequencing:** moist convection and condensation will add heating that depends strongly on the temperatures in 5.1, which is another reason to calibrate the radiation first.
 
 ### 5.8 Tidy-up
-The old 'rbf' wind scheme is still in the code for comparison. Once the new one has been reviewed, removing it would simplify `dynamics.py`, `gradient_operators.py` (hyperviscosity and wind stencils) and the checks.
+**Done (October 2026):** the old 'rbf' wind scheme has been removed (`dynamics.py`, `gradient_operators.py`, the checks and settings), before water was added (see MOISTURE_ASSESSMENT.md).
 
 ---
 
-**Files:** the new scheme is in `model/trisk.py` and `model/dynamics.py` (`update_winds_trisk`). What was found and changed is in `NEXT_STEPS.md` 1.4–1.7 and `CHANGES.md`; the tests are in `model/check_model.py`. The test runs and harnesses are in my scratchpad and can be added to the repository if wanted.
+**Files:** the new scheme is in `model/trisk.py` and `model/dynamics.py` (`update_winds`). What was found and changed is in `NEXT_STEPS.md` 1.4–1.7 and `CHANGES.md`; the tests are in `model/check_model.py`. The test runs and harnesses are in my scratchpad and can be added to the repository if wanted.

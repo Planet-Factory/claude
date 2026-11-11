@@ -29,9 +29,9 @@ The timestep limit is roughly 2.5 seconds per km of the smallest distance betwee
 | 2,400 | 40 | 460 km | 14 s | 13 min | 595 ms | **65.9 s** | 33 min | 1.8 h | 6.7 h |
 | 4,800 | 20 | 330 km | 37 s | 9 min | 605 ms | **96.7 s** | 48 min | 2.7 h | 9.8 h |
 
-Measured with the final code of October 2026, with the old 'rbf' wind scheme (the second round's changes cost under 5% per step).
+Measured with the final code of October 2026, with the old 'rbf' wind scheme (since removed; the second round's changes cost under 5% per step).
 
-**With the 'trisk' wind scheme** (the default since October 2026; 20 layers): 150 pixels 10 ms per step (0.9 s per simulated day), 600 pixels 52 ms (4.4 s), 1,200 pixels 117 ms (9.9 s), 2,400 pixels 306 ms (34 s), 4,800 pixels 732 ms (117 s). That is 35-50% faster than 'rbf' up to 1,200 pixels, about the same at 2,400, and ~8% slower at 4,800, where its hyperviscosity's direct (LU) solve takes most of the time (conjugate gradients, used by 'rbf' on large grids, converge too slowly for it). The default run (since October 2026: 120 days, of which 90 on a 300-pixel spin-up grid and 30 on 1,200 pixels) takes ~13 minutes without plotting. These figures match whole runs: with live plotting and saving, the then-default settings (150 pixels, 120 days) took 4.6 minutes, `examples/weather_1200.toml` 28 minutes, and `examples/spin_up_2400.toml` 41 minutes.
+**With the 'trisk' wind scheme** (the only one since October 2026; 20 layers; before water was added, and before the use of several cores): 150 pixels 10 ms per step (0.9 s per simulated day), 600 pixels 52 ms (4.4 s), 1,200 pixels 117 ms (9.9 s), 2,400 pixels 306 ms (34 s), 4,800 pixels 732 ms (117 s). That is 35-50% faster than 'rbf' up to 1,200 pixels, about the same at 2,400, and ~8% slower at 4,800, where its hyperviscosity's direct (LU) solve takes most of the time (conjugate gradients, used by 'rbf' on large grids, converge too slowly for it). The default run (since October 2026: 120 days, of which 90 on a 300-pixel spin-up grid and 30 on 1,200 pixels) takes ~13 minutes without plotting. These figures match whole runs: with live plotting and saving, the then-default settings (150 pixels, 120 days) took 4.6 minutes, `examples/weather_1200.toml` 28 minutes, and `examples/spin_up_2400.toml` 41 minutes.
 
 **Rules of thumb:**
 - Doubling the pixels makes a simulated day about 3× slower.
@@ -114,6 +114,21 @@ The physics for these isn't in the model, so no amount of resolution will produc
 | Realistic seasons | The seasons (axial tilt 23.5° by default) are far stronger than Earth's: mid- and high-latitude surface air swings by about 70 K over the year, because the whole planet is land, which stores little heat. An ocean (NEXT_STEPS.md, 3.1) would moderate this |
 | Realistic stratosphere | It takes many months to settle, and is deliberately damped above ~12 km |
 | Realistic surface winds | Surface winds are easterly at almost every latitude (Earth has westerlies at 35–60°), because of a numerical source of angular momentum and the damping above 12 km that balances it; see NEXT_STEPS.md, 1.4 |
+
+## Water (October 2026)
+
+Water (`[physics] moisture`, on by default) adds the water vapour's transport, moist convection, condensation and the clouds to every timestep. Time per step on Earth with its terrain and seas, after 15 days from rest (so with rain and clouds), on the 6-core desktop below with `cores = "auto"`, 20 layers (each the faster of two 60-step measurements; the dry timings are the same model, from the same state, with water switched off):
+
+| Pixels | Dry | With water | Extra | Per simulated day, dry / with water |
+|---|---|---|---|---|
+| 150 | 6.2 ms | 12.6 ms | +102% | 0.5 s / 1.1 s |
+| 300 | 12.6 ms | 20.1 ms | +60% | 1.1 s / 1.7 s |
+| 1,200 | 50.1 ms | 66.5 ms | +33% | 4.2 s / 5.6 s |
+| 2,400 | 142 ms | 177 ms | +25% | 15.8 s / 19.6 s |
+
+The extra is ~6-35 ms per step, growing slowly with the grid: most of it (~5 ms at 300 pixels) is moist convection lifting a parcel of air layer by layer (`moisture.lifted_parcel`, 20 small steps, each solving for the moist adiabat), whose cost is mostly Python's own overhead, not the arithmetic; the transport of the water vapour costs about as much as the temperature's. So water roughly doubles the cost of small grids and adds a quarter to a third on the grids used for climates. A whole 3-year Earth run (`examples/earth.toml`-like: a year on 300 pixels, then 2 years on 1,200) took 75 minutes dry and 82 minutes with water (the latter sharing the computer with other runs). A planet with no seas has no water, and costs the same as a dry run.
+
+While adding water, the sums over each pixel's boundaries (and over bands of latitude) were changed from `np.add.at` to a sparse matrix made once per grid, which is several times faster: ~8 ms per step at 1,200 pixels, for dry runs too (the results are the same to rounding, ~1e-11 K after 10 days).
 
 ## Using several cores
 

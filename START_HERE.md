@@ -8,7 +8,8 @@ CLAuDE is a simple climate model of a planet's atmosphere, written in Python for
 |---|---|
 | `CHANGES.md` | What changed from the original: physics, code structure and speed |
 | `PERFORMANCE.md` | How long runs take at different settings, and what you'll see in them |
-| `NEXT_STEPS.md` | Roadmap: what's done, and what's next (water vapour and rain, land/sea maps, ...) |
+| `HISTORY.md` | What has been done so far, in order, with what was tried and dropped |
+| `NEXT_STEPS.md` | The model's current weaknesses, and candidate fixes |
 | `model/` | The model code; `model/README.md` explains every file and every piece of physics |
 
 ## Quick start
