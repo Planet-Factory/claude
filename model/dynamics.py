@@ -2,6 +2,7 @@
 continuity equation (vertical velocity and surface pressure), and the
 horizontal winds. Calculated for every pixel / boundary at once.'''
 import numpy as np
+from scipy import sparse
 
 from advection import boundary_pressure, upwind_pressure, vertical_advection
 from claude_constants import SPEC_HC_DRY_AIR
@@ -13,18 +14,11 @@ from claude_constants import (SPEC_GAS_CONST,
                               SPONGE_TIMESCALE,
                               SPONGE_BOTTOM)
 import claude_constants as constants
+import boundary_layer
 import trisk
 
-# how the momentum equation is calculated:
-#   'trisk': only the wind across each boundary is stepped forward, with the
-#            momentum equation in 'vector-invariant' form (see
-#            update_winds_trisk); the force and the movement of air match
-#            boundary by boundary
-#   'rbf':   the full wind vector at each boundary, with gradients from
-#            RBF-FD stencils (see update_winds_rbf)
-MOMENTUM_SCHEME = 'trisk'
 # number of passes used to solve for the Coriolis term's average of the
-# wind before and after the step (see update_winds_trisk)
+# wind before and after the step (see update_winds)
 CORIOLIS_ITERATIONS = 3
 # the sponge near the lid damps either the whole wind (False), or only its
 # departures from the zonal mean, i.e. the waves (True). Damping the whole
@@ -41,6 +35,16 @@ SPONGE_WAVES_ONLY = True
 # Antarctica reached ~150-230 m/s there. Damped at this rate, the Mars run
 # carried on (strongest winds ~80 m/s)
 SPONGE_MEAN_FRACTION = 0.1
+# ...and the zonal-mean momentum it takes from the air near the lid is put
+# back (True) into the same column below the sponge, spread evenly through
+# its mass (a 'momentum-conserving' sponge, as Shepherd and Shaw 2004: what
+# the breaking of gravity waves does in the real atmosphere). Not put back
+# (False), the sponge took ~22 Hadley units (1E18 N m) of westerly
+# momentum out of the atmosphere from the stratospheric jets (most from the
+# winter vortex over Antarctica), and the surface winds had to put it back:
+# net easterly at the ground, the westerlies weakest in the south
+# (SURFACE_PRESSURE_OPTIONS.md)
+SPONGE_CONSERVES_MOMENTUM = True
 # surface friction: 'linear', Held and Suarez's (1994) damping at a fixed rate
 # (FRICTION_TIMESCALE; as in their benchmark); 'quadratic', the bulk formula
 # (a drag ~ |v| v; see claude_constants.DRAG_COEFFICIENT_LAND) everywhere; or
@@ -70,7 +74,13 @@ def damping_rates(levels, land_fraction=None, atmosphere=None):
       linearly to zero at sigma = SPONGE_BOTTOM.
     Both are applied implicitly, u_new = u / (1 + k dt), which is stable for any k'''
     profile = np.maximum(0.0, (levels - FRICTION_TOP)/(1 - FRICTION_TOP))
-    if SURFACE_DRAG == 'quadratic' and atmosphere is not None:
+    if boundary_layer.BOUNDARY_LAYER and atmosphere is not None:
+        # (with the boundary layer: the bulk formula's drag on the lowest layer
+        # only; the boundary layer's mixing carries it upwards)
+        lowest = np.zeros_like(levels)
+        lowest[0] = 1.0
+        friction = lowest[None, :]*quadratic_drag_rate(atmosphere, lowest, land_fraction)[:, None]
+    elif SURFACE_DRAG == 'quadratic' and atmosphere is not None:
         friction = profile[None, :]*quadratic_drag_rate(atmosphere, profile, land_fraction)[:, None]
     elif SURFACE_DRAG == 'mixed' and atmosphere is not None:
         # quadratic over land, linear (FRICTION_TIMESCALE_SEA) over the sea
@@ -119,10 +129,20 @@ def zonal_mean_at_boundaries(atmosphere, values):
         n_bins = zonal_bin_count(len(atmosphere.boundaries))
         atmosphere.boundary_band = np.minimum((atmosphere.boundary_colatitude/np.pi*n_bins).astype(int), n_bins - 1)
     band = atmosphere.boundary_band
-    totals = np.zeros((band.max() + 1,) + values.shape[1:])
-    np.add.at(totals, band, values)
+    totals = band_sums(atmosphere) @ values
     counts = np.bincount(band)
     return (totals/np.maximum(counts, 1).reshape((-1,) + (1,)*(values.ndim - 1)))[band]
+
+
+def band_sums(atmosphere):
+    '''a sparse matrix (bands x boundaries) adding up values over each band
+    of latitude (as atmosphere.boundary_band; faster than np.add.at). Made
+    once for each grid'''
+    if getattr(atmosphere, 'band_matrix', None) is None:
+        band = atmosphere.boundary_band
+        atmosphere.band_matrix = sparse.csr_matrix((np.ones(len(band)), (band, np.arange(len(band)))),
+                                                   shape=(zonal_bin_count(len(band)), len(band)))
+    return atmosphere.band_matrix
 
 
 def update_geopotential(atmosphere):
@@ -200,12 +220,12 @@ def update_overturning(atmosphere):
     ops = atmosphere.ops
     n_bins = zonal_bin_count(len(atmosphere.boundaries))
     band = np.minimum((atmosphere.boundary_colatitude / np.pi * n_bins).astype(int), n_bins - 1)
+    atmosphere.boundary_band = band
     count = np.bincount(band, minlength=n_bins)
     occupied = count > 0
 
     def zonal_mean(values):
-        sums = np.zeros((n_bins,) + values.shape[1:])
-        np.add.at(sums, band, values)
+        sums = band_sums(atmosphere) @ values
         return (sums / np.maximum(count, 1).reshape((-1,) + (1,) * (values.ndim - 1)))[occupied]
 
     latitude = np.pi / 2 - zonal_mean(atmosphere.boundary_colatitude)     # (radians)
@@ -258,18 +278,6 @@ def update_surface_pressure(atmosphere):
 
 
 def update_winds(atmosphere):
-    '''step the horizontal winds forward one timestep, with the scheme
-    chosen by MOMENTUM_SCHEME'''
-    if MOMENTUM_SCHEME == 'trisk':
-        update_winds_trisk(atmosphere)
-    elif MOMENTUM_SCHEME == 'rbf':
-        atmosphere.closed_boundaries = None
-        update_winds_rbf(atmosphere)
-    else:
-        raise ValueError(f'unknown momentum scheme: {MOMENTUM_SCHEME}')
-
-
-def update_winds_trisk(atmosphere):
     '''update the wind across every boundary, u, in every layer at once,
     with the momentum equation in 'vector-invariant' form (Satoh (2014)
     eq. 3.3.54, with v.grad v = zeta k x v + grad(v^2/2)):
@@ -296,7 +304,7 @@ def update_winds_trisk(atmosphere):
 
     Energy: the kinetic energy this gives or takes from the wind is
     accounted for exactly, so that heat + kinetic energy is conserved (see
-    NEXT_STEPS.md, 1.7, and advection.calculate_advection):
+    HISTORY.md, 10-13 October, and advection.calculate_advection):
     - the work done by the pressure force is taken from the heat of the air
       (compression heating; see conversion_heating), using the same terms;
     - the kinetic energy removed by surface friction, the sponge and the
@@ -373,8 +381,8 @@ def update_winds_trisk(atmosphere):
         flow = upwind_pressure(atmosphere, pressure, direction)*wind
         return 0.5*(q_boundary*(tk.perp @ flow) + tk.perp @ (q_boundary*flow))
 
-    # The Coriolis term only turns the wind, so (as in update_winds_rbf) it is
-    # applied with the average of the wind before and after the step
+    # The Coriolis term only turns the wind, so it is applied
+    # with the average of the wind before and after the step
     # (Crank-Nicolson), which neither speeds up nor slows down the wind:
     #     u_new = u + dt (tendency + coriolis((u + u_new)/2))
     # Here coriolis mixes neighbouring boundaries, so instead of solving for
@@ -391,11 +399,23 @@ def update_winds_trisk(atmosphere):
     before_damping = u_new
     friction, sponge = damping_rates(atmosphere.levels, boundary_land_fraction(atmosphere), atmosphere)
     u_new = u_new/(1 + friction*dt)
+    # the boundary layer's mixing of the wind (if on: see boundary_layer.py)
+    conductance = boundary_layer.boundary_conductance(atmosphere) if boundary_layer.BOUNDARY_LAYER else None
+    if conductance is not None:
+        mass = pressure_boundary*atmosphere.layer_thickness[None, :]/constants.GRAVITY
+        u_new = boundary_layer.diffuse(u_new, mass, conductance, dt)
     if SPONGE_WAVES_ONLY:
         east, south = trisk.full_wind(tk, u_new)
         mean = (zonal_mean_at_boundaries(atmosphere, east)*tk.normal_east[:, None]
                 + zonal_mean_at_boundaries(atmosphere, south)*tk.normal_south[:, None])*tk.active[:, None]
-        u_new = mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt) + (u_new - mean)/(1 + sponge*dt)
+        damped_mean = mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt)
+        u_new = damped_mean + (u_new - mean)/(1 + sponge*dt)
+        if SPONGE_CONSERVES_MOMENTUM:
+            # (the zonal-mean momentum taken, back into the layers below the sponge, by their mass)
+            thickness = atmosphere.layer_thickness
+            below = sponge == 0
+            taken = np.sum((mean - damped_mean)*thickness[None, :], axis=1)
+            u_new[:, below] += taken[:, None]/np.sum(thickness[below])
     else:
         u_new = u_new/(1 + sponge*dt)
 
@@ -428,7 +448,7 @@ def update_winds_trisk(atmosphere):
 
 
 def reference_pressure_force(atmosphere, pressure):
-    '''the pressure force (as in update_winds_trisk) of a reference
+    '''the pressure force (as in update_winds) of a reference
     atmosphere at rest: the planet's mean temperature at each pressure
     (T_ref(p): each layer's mean temperature at its mean pressure), with
     the surface pressure that air at those temperatures has over each
@@ -476,6 +496,8 @@ def reference_pressure_force(atmosphere, pressure):
     table_phi = np.concatenate([[0.0], np.cumsum(0.5*(table_temp[1:] + table_temp[:-1])*np.diff(-table_log_p))])*SPEC_GAS_CONST
     table_phi -= np.interp(sea_level, table_log_p[::-1], table_phi[::-1])
     log_ps = np.interp(ground, table_phi, table_log_p)
+    # (also used by the flow of air between pixels: see advection.UPWIND_RELATIVE_TO_TERRAIN)
+    atmosphere.reference_log_ps = log_ps
     # its temperatures, geopotential (as update_geopotential) and pressure force
     temp = reference_temp(np.log(levels)[None, :] + log_ps[:, None])
     interfaces = np.zeros_like(temp)
@@ -553,124 +575,6 @@ def conversion_heating(atmosphere, u, pressure, pressure_boundary, pressure_forc
         difference = flow - upwind_pressure(atmosphere, pressure, u)*u
         heating -= (2*tk.kinetic_energy @ (difference*ground_force)) / (cp*pressure[:, None])
     return heating
-
-
-def update_winds_rbf(atmosphere):
-    '''update horizontal winds at every boundary and level at once, using
-    equation 3.3.54 of Satoh (2014) with the Lagrangian
-    derivative written out, and surface friction as the force F:
-
-        du/dt = - (v.grad v)_east  - sigma_dot du/dsigma
-                - f v - dPhi/dx - R T d(ln ps)/dx - k u
-        dv/dt = - (v.grad v)_south - sigma_dot dv/dsigma
-                + f u - dPhi/dy - R T d(ln ps)/dy - k v
-
-    where x is eastward and y is southward (increasing colatitude). Arrays
-    have one row per boundary (or pixel) and one column per level.
-
-    Horizontal advection of the wind, v.grad v, is calculated for the wind
-    as a 3D vector (see wind_advection), which includes the 'curvature'
-    terms that arise because east and south point in different directions
-    at different places on a sphere.'''
-
-    ops = atmosphere.ops
-    dt = atmosphere.dt
-
-    air_temp = atmosphere.pixel_fields.air_temp
-    geopotential = atmosphere.pixel_fields.geopotential
-    log_ps = atmosphere.pixel_fields.surface_pressure
-    u = atmosphere.boundary_fields.wind_u.copy()
-    v = atmosphere.boundary_fields.wind_v.copy()
-    f = atmosphere.boundary_f[:, None]
-    # sigma_dot (from the previous timestep, on the layer interfaces) at the boundaries
-    sigma_dot = ops.pixel_to_boundary @ atmosphere.pixel_fields.sigma_dot
-
-    # gradients needed for the momentum equation
-    u_advection, v_advection = wind_advection(ops, u, v)
-    dgeopotential_dlon = ops.pixel_to_boundary_dlon @ geopotential
-    dgeopotential_dlat = ops.pixel_to_boundary_dlat @ geopotential
-    dlogps_dlon = (ops.pixel_to_boundary_dlon @ log_ps)[:, None]
-    dlogps_dlat = (ops.pixel_to_boundary_dlat @ log_ps)[:, None]
-    air_temp_boundary = ops.pixel_to_boundary @ air_temp
-    u_vertical_advection = vertical_advection(u, sigma_dot, atmosphere.interfaces)
-    v_vertical_advection = vertical_advection(v, sigma_dot, atmosphere.interfaces)
-
-    # every term of the equations above except the Coriolis force (-f v and
-    # + f u) and friction, which are applied below
-    u_tendency = (u_advection + u_vertical_advection
-                  - dgeopotential_dlon
-                  - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlon)
-    v_tendency = (v_advection + v_vertical_advection
-                  - dgeopotential_dlat
-                  - SPEC_GAS_CONST*air_temp_boundary*dlogps_dlat)
-
-    # The Coriolis force turns the wind without changing its speed: on its
-    # own, du/dt = - f v and dv/dt = + f u rotate (u, v) at a rate f. Simply
-    # stepping these forward (u_new = u - dt f v, v_new = v + dt f u) would
-    # make the wind a little faster every step, like drawing a circle with
-    # straight lines that each overshoot. Instead the Coriolis force is
-    # applied 'implicitly' (Crank-Nicolson), using the average of the wind
-    # before and after the step:
-    #     u_new = u + dt (u_tendency - f (v + v_new)/2)
-    #     v_new = v + dt (v_tendency + f (u + u_new)/2)
-    # This rotates the wind exactly, without changing its speed, at any
-    # timestep. Solving these two equations for u_new and v_new, with
-    # c = f dt / 2:
-    c = f*dt/2
-    a = u + dt*u_tendency - c*v
-    b = v + dt*v_tendency + c*u
-    u = (a - c*b) / (1 + c**2)
-    v = b + c*u
-
-    # surface friction and the sponge (see damping_rates)
-    friction, sponge = damping_rates(atmosphere.levels, boundary_land_fraction(atmosphere), atmosphere)
-    u /= 1 + friction*dt
-    v /= 1 + friction*dt
-    if SPONGE_WAVES_ONLY:
-        u_mean, v_mean = zonal_mean_at_boundaries(atmosphere, u), zonal_mean_at_boundaries(atmosphere, v)
-        u = u_mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt) + (u - u_mean)/(1 + sponge*dt)
-        v = v_mean/(1 + SPONGE_MEAN_FRACTION*sponge*dt) + (v - v_mean)/(1 + sponge*dt)
-    else:
-        u /= 1 + sponge*dt
-        v /= 1 + sponge*dt
-
-    # hyperviscosity: a del^4 diffusion of the wind, damping grid-scale
-    # noise (see gradient_operators.hyperviscosity). Applied implicitly,
-    # wind_new = (I + dt H)^-1 wind, which is stable for any timestep, to
-    # the wind as a 3D vector (u east + v south), whose components are
-    # smooth everywhere, even across the poles
-    east, south = ops.boundary_east[:, None, :], ops.boundary_south[:, None, :]
-    wind = u[:, :, None]*east + v[:, :, None]*south          # (boundary, level, xyz)
-    n_boundaries, n_levels = u.shape
-    wind = ops.hyperviscosity_step(dt, wind.reshape(n_boundaries, 3*n_levels)).reshape(n_boundaries, n_levels, 3)
-
-    atmosphere.boundary_fields.wind_u[:] = (wind*east).sum(axis=2)
-    atmosphere.boundary_fields.wind_v[:] = (wind*south).sum(axis=2)
-
-
-def wind_advection(ops, u, v):
-    '''horizontal advection of the wind, -v.grad v, as its east and south
-    components (u, v) at every boundary and level.
-
-    The east and south directions differ from place to place on a sphere,
-    so advecting u and v as if they were ordinary numbers misses part of
-    the change in the wind's direction as air moves: the 'curvature' (or
-    'metric') terms, e.g. + u v tan(latitude) / R in du/dt. Written out in
-    latitude and longitude these become infinite at the poles. Instead, the
-    wind is turned into a 3D vector (x, y, z components, which are smooth
-    everywhere), each component is advected as an ordinary number, and
-    the result is turned back into east and south components. Its part
-    pointing straight up (out of the sphere) is the centripetal
-    acceleration needed to keep air on the curved surface, which gravity
-    provides, so it is left out.'''
-    east, south = ops.boundary_east[:, None, :], ops.boundary_south[:, None, :]
-    wind = u[:, :, None]*east + v[:, :, None]*south          # (boundary, level, xyz)
-    n_boundaries, n_levels = u.shape
-    flat = wind.reshape(n_boundaries, 3*n_levels)
-    dwind_dx = (ops.boundary_to_boundary_dlon @ flat).reshape(n_boundaries, n_levels, 3)
-    dwind_dy = (ops.boundary_to_boundary_dlat @ flat).reshape(n_boundaries, n_levels, 3)
-    advection = -(u[:, :, None]*dwind_dx + v[:, :, None]*dwind_dy)
-    return (advection*east).sum(axis=2), (advection*south).sum(axis=2)
 
 
 def update_surface_wind(atmosphere):

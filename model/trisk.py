@@ -305,8 +305,8 @@ def vector_laplacian(ops):
 def build_hyperviscosity(ops, spacing):
     '''hyperviscosity for the TRiSK winds: H = L G L, a del^4 diffusion,
     with L the vector Laplacian and G a diagonal matrix of coefficients,
-    scaled as for the other scheme (see gradient_operators.hyperviscosity):
-    the finest scale is damped on TRISK_HYPERVISCOSITY_TIMESCALE where pixels are
+    scaled so that
+    the finest scale is damped on HYPERVISCOSITY_TIMESCALE where pixels are
     HYPERVISCOSITY_REFERENCE_SPACING apart, and in proportion to 1/spacing.
 
     The implicit step (I + dt H) u_new = u is solved in the symmetric form
@@ -340,7 +340,7 @@ def build_hyperviscosity(ops, spacing):
     finest_rate = eigsh((divergent @ divergent).tocsc(), k=1, which='LA', v0=start,
                         return_eigenvectors=False)[0]
     coefficient = (spacing/spacing.min())**4 * (constants.HYPERVISCOSITY_REFERENCE_SPACING/spacing) \
-        / (constants.TRISK_HYPERVISCOSITY_TIMESCALE * finest_rate)
+        / (constants.HYPERVISCOSITY_TIMESCALE * finest_rate)
     ops.hyperviscosity_weight = weight
     ops.hyperviscosity_operator = (laplacian @ sparse.diags(coefficient) @ laplacian).tocsc()
     ops._hyperviscosity_step = (None, None)

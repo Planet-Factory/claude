@@ -20,17 +20,66 @@ from fibonacci_spiral import fibonacci
 from gradient_operators import build_operators
 
 
-def vertical_grid(n_levels):
+# how the layers are spaced (see level_interfaces): "even" in sigma, "stretched",
+# or a list of the sigma of the interfaces between the layers (set from the
+# [grid] settings: see run_settings.apply_grid)
+LEVEL_SPACING = 'even'
+# the stretched spacing (see level_interfaces): (scale heights, surface share, exponent)
+STRETCH = (3.0, 0.2, 2.5)
+
+
+def level_interfaces(n_levels, spacing='even'):
+    '''the sigma of the n_levels + 1 interfaces between layers, from 1 (the
+    ground) to 0 (the top):
+        "even": evenly spaced in sigma (equal masses of air). In height,
+            this is already finer near the ground than aloft (with 20
+            layers: the lowest ~400 m thick, the highest ~5 km).
+        "stretched": finer near the ground and towards the top, as in
+            Isca's "uneven sigma" (Vallis et al. 2018): with zeta evenly
+            spaced from 0 to 1, z = s zeta + (1 - s) zeta^e and sigma =
+            exp(-H z) (STRETCH: H, s, e), the top interface at 0.
+        a list of numbers: the sigma of the interfaces between the layers,
+            from the ground up (n_levels - 1 of them, each between 0 and 1,
+            decreasing); a list for another number of layers (e.g. the
+            spin-up's) is not used: that grid is evenly spaced.'''
+    if isinstance(spacing, str) and spacing == 'stretched':
+        scale_heights, surface_share, exponent = STRETCH
+        zeta = np.arange(n_levels + 1)/n_levels
+        z = surface_share*zeta + (1 - surface_share)*zeta**exponent
+        interfaces = np.exp(-scale_heights*z)
+        interfaces[-1] = 0.0
+        return interfaces
+    if not isinstance(spacing, str):
+        inner = np.asarray(spacing, dtype=float)
+        if len(inner) == n_levels - 1:
+            return np.concatenate([[1.0], inner, [0.0]])
+    return np.linspace(1, 0, n_levels + 1)
+
+
+def check_spacing(spacing):
+    '''raise a ValueError explaining why a level spacing can't be used'''
+    if isinstance(spacing, str):
+        if spacing not in ('even', 'stretched'):
+            raise ValueError('grid.level_spacing must be "even", "stretched" or a list of sigma values')
+        return
+    inner = np.asarray(spacing, dtype=float)
+    if inner.ndim != 1 or len(inner) < 1 or np.any(inner <= 0) or np.any(inner >= 1) or np.any(np.diff(inner) >= 0):
+        raise ValueError('grid.level_spacing, as a list, must be the sigma of the interfaces between the layers, '
+                         'from the ground up: each between 0 and 1, decreasing')
+
+
+def vertical_grid(n_levels, spacing=None):
     '''the Lorenz grid: n_levels layers between n_levels + 1 interfaces,
-    evenly spaced in sigma from 1 (the ground) to 0 (the top). Temperature
-    and winds are held at the middle of each layer ('levels'), and sigma_dot
-    on the interfaces. See Satoh (2014), section 22.2.
+    from sigma 1 (the ground) to 0 (the top), spaced as LEVEL_SPACING (or
+    spacing: see level_interfaces). Temperature and winds are held at the
+    middle of each layer ('levels'), and sigma_dot on the interfaces. See
+    Satoh (2014), section 22.2.
 
     alpha sets where in each layer its geopotential (and so its midpoint)
     lies, following Simmons and Burridge (1981): this choice makes the
     hydrostatic equation consistent with conservation of energy.'''
 
-    interfaces = np.linspace(1, 0, n_levels + 1)
+    interfaces = level_interfaces(n_levels, LEVEL_SPACING if spacing is None else spacing)
     thickness = interfaces[:-1] - interfaces[1:]
 
     alpha = np.empty(n_levels)
@@ -84,6 +133,7 @@ BOUNDARY_FIELDS = {
 PIXEL_FIELDS = {
     'air_temp': ('layers', 273.0),               # average temperature of air in each layer (K)
     'ground_temp': ('scalar', 270.0),            # average temperature of the ground (K)
+    'deep_ground_temp': ('scalar', 0.0),         # the land's deeper ground, with two layers (K; 0: as the surface)
     'surface_pressure': ('scalar', math.log(101300)),   # NB stored as log of pressure (Pa)
     'geopotential': ('layers', 0.0),             # geopotential in each layer (m^2 s^-2)
     'sigma_dot': ('interfaces', 0.0),            # vertical velocity in sigma coordinates (s^-1)
@@ -93,9 +143,14 @@ PIXEL_FIELDS = {
     'v_grad_logps': ('layers', 0.0),             # v.grad(ln ps), for omega/p (s^-1)
     'dlogps_dt': ('scalar', 0.0),                # d(ln ps)/dt (s^-1)
     'flux': ('layers', 0.0),                     # rate of change of the advected property (e.g. K/s)
-    'dynamics_heating': ('layers', 0.0),         # compression and frictional heating, from the winds ('trisk'; K/s)
+    'dynamics_heating': ('layers', 0.0),         # compression and frictional heating, from the winds (K/s)
     'tracer': ('layers', 0.0),                   # value of abstract tracer
-    'solar_heating': ('scalar', 0.0),            # incoming short wave radiation at the ground (W m^-2)
+    'solar_heating': ('scalar', 0.0),            # sunlight arriving at the top of the air, before reflection (W m^-2)
+    'sunlight_in_air': ('scalar', 0.0),          # the part of it absorbed by the air's water vapour (W m^-2)
+    'outgoing_longwave': ('scalar', 0.0),        # longwave (heat) radiation leaving the top of the atmosphere (W m^-2)
+    'surface_longwave': ('scalar', 0.0),         # net longwave radiation the ground loses (up - down, W m^-2)
+    'greenhouse_water': ('scalar', 0.0),         # the column's water, averaged over time, for the greenhouse effect (kg m^-2)
+    'greenhouse_days': ('scalar', 0.0),          # ...over how many days so far
     'surface_wind_speed': ('scalar', 0.0),       # wind speed in the lowest layer (ms^-1)
     'sensible_heat_flux': ('scalar', 0.0),       # heat flux from the ground into the air (W m^-2)
     'density': ('scalar', 101300/constants.GRAVITY),          # mass of the air column per unit area (kg m^-2)
@@ -104,6 +159,24 @@ PIXEL_FIELDS = {
     'surface_height': ('scalar', 0.0),           # height of the ground above sea level (m)
     'land_fraction': ('scalar', 1.0),            # fraction of the pixel that is land, not sea (0-1)
     'sea_ice': ('scalar', 0.0),                  # fraction of the pixel that is sea covered by ice (0-1)
+    'ice_thickness': ('scalar', 0.0),            # the sea ice's mean thickness over the pixel's sea (m; see land_sea_processes)
+    # water (see moisture.py; all zero in a dry run)
+    'humidity': ('layers', 0.0),                 # water vapour: specific humidity (kg per kg of air)
+    'soil_water': ('scalar', 0.0),               # water held by the pixel's land (kg per m^2 of land, i.e. mm)
+    'evaporation': ('scalar', 0.0),              # from the surface, in the last timestep (kg m^-2 s^-1; negative: dew)
+    'latent_heat_flux': ('scalar', 0.0),         # heat taken from the surface by evaporation (W m^-2)
+    'precipitation': ('scalar', 0.0),            # rain (and snow), in the last timestep (kg m^-2 s^-1, i.e. mm/s)
+    'convective_precipitation': ('scalar', 0.0),  # the part of it from moist convection (kg m^-2 s^-1)
+    'convection_top': ('scalar', 1.0),           # the top of deep moist convection (sigma; 1: none)
+    'precipitation_total': ('scalar', 0.0),      # all the rain since the run began (kg m^-2, i.e. mm)
+    'runoff_total': ('scalar', 0.0),             # all the water run off the land since the run began (kg per m^2 of land)
+    'cloud_fraction': ('layers', 0.0),           # fraction of each layer that is cloud (0-1)
+    'cloud_cover': ('scalar', 0.0),              # fraction of the sky covered by cloud, seen from the ground (0-1)
+    'air_temp_2m': ('scalar', 0.0),              # the air 2 m above the ground (K; diagnosed: thermodynamics.air_temp_2m)
+    'boundary_layer_height': ('scalar', 0.0),    # the top of the boundary layer above the ground (m; see boundary_layer.py)
+    'thermal_excess': ('scalar', 0.0),           # how much warmer rising air from the heated surface is than the lowest layer (K)
+    'moisture_excess': ('scalar', 0.0),          # ...and moister (kg/kg)
+    'ocean_heat_flux': ('scalar', 0.0),          # heat the ocean brings to each pixel's open sea (W per m^2 of it; see ocean.py)
 }
 
 # the temperature the air starts at (K), everywhere
@@ -158,6 +231,12 @@ class Pixel:
     # each pixel's variables, stored in its row of the atmosphere's Fields
     air_temp = _linked('air_temp', 'average temperature of air in each layer above pixel (K)')
     ground_temp = _linked('ground_temp', 'average temperature of the ground in the pixel (K)')
+    deep_ground_temp = _linked('deep_ground_temp', "the land's deeper ground, with two layers (K)")
+    air_temp_2m = _linked('air_temp_2m', 'the air 2 m above the ground (K)')
+    boundary_layer_height = _linked('boundary_layer_height', 'the top of the boundary layer above the ground (m)')
+    thermal_excess = _linked('thermal_excess', 'how much warmer rising air from the heated surface is than the lowest layer (K)')
+    moisture_excess = _linked('moisture_excess', '...and moister (kg/kg)')
+    ocean_heat_flux = _linked('ocean_heat_flux', 'heat the ocean brings to the open sea (W m^-2)')
     surface_pressure = _linked('surface_pressure', 'average surface pressure, stored as log of pressure (Pa)')
     geopotential = _linked('geopotential', 'geopotential in each layer (m^2 s^-2)')
     sigma_dot = _linked('sigma_dot', 'vertical velocity in sigma coordinates, on the layer interfaces (s^-1)')
@@ -168,9 +247,14 @@ class Pixel:
     v_grad_logps = _linked('v_grad_logps', 'v.grad(ln ps) in each layer (s^-1)')
     dlogps_dt = _linked('dlogps_dt', 'd(ln ps)/dt (s^-1)')
     flux = _linked('flux', 'rate of change of the advected property due to advection (e.g. K/s)')
-    dynamics_heating = _linked('dynamics_heating', 'compression and frictional heating from the winds (trisk scheme; K/s)')
+    dynamics_heating = _linked('dynamics_heating', 'compression and frictional heating from the winds (K/s)')
     tracer = _linked('tracer', 'value of abstract tracer in each layer')
-    solar_heating = _linked('solar_heating', 'incoming short wave radiation at the ground (W m^-2)')
+    solar_heating = _linked('solar_heating', 'sunlight arriving at the top of the air, before reflection (W m^-2)')
+    sunlight_in_air = _linked('sunlight_in_air', "the part of it absorbed by the air's water vapour (W m^-2)")
+    outgoing_longwave = _linked('outgoing_longwave', 'longwave radiation leaving the top of the atmosphere (W m^-2)')
+    surface_longwave = _linked('surface_longwave', 'net longwave radiation the ground loses (up - down, W m^-2)')
+    greenhouse_water = _linked('greenhouse_water', "the column's water averaged over time, for the greenhouse effect (kg m^-2)")
+    greenhouse_days = _linked('greenhouse_days', 'over how many days so far')
     surface_wind_speed = _linked('surface_wind_speed', 'wind speed in the lowest layer (ms^-1)')
     sensible_heat_flux = _linked('sensible_heat_flux', 'sensible heat flux from the ground into the air (W m^-2)')
     density = _linked('density', 'mass of the air column per unit area (kg m^-2)')
@@ -179,6 +263,18 @@ class Pixel:
     surface_height = _linked('surface_height', 'height of the ground above sea level (m)')
     land_fraction = _linked('land_fraction', 'fraction of the pixel that is land, not sea (0-1)')
     sea_ice = _linked('sea_ice', 'fraction of the pixel that is sea covered by ice (0-1)')
+    ice_thickness = _linked('ice_thickness', "the sea ice's mean thickness over the pixel's sea (m)")
+    humidity = _linked('humidity', 'water vapour in each layer: specific humidity (kg/kg)')
+    soil_water = _linked('soil_water', "water held by the pixel's land (kg per m^2 of land)")
+    evaporation = _linked('evaporation', 'evaporation from the surface in the last timestep (kg m^-2 s^-1)')
+    latent_heat_flux = _linked('latent_heat_flux', 'heat taken from the surface by evaporation (W m^-2)')
+    precipitation = _linked('precipitation', 'rain (and snow) in the last timestep (kg m^-2 s^-1)')
+    convective_precipitation = _linked('convective_precipitation', 'the part of it from moist convection (kg m^-2 s^-1)')
+    convection_top = _linked('convection_top', 'the top of deep moist convection (sigma; 1: none)')
+    precipitation_total = _linked('precipitation_total', 'all the rain since the run began (kg m^-2)')
+    runoff_total = _linked('runoff_total', 'all the water run off the land since the run began (kg per m^2 of land)')
+    cloud_fraction = _linked('cloud_fraction', 'fraction of each layer that is cloud (0-1)')
+    cloud_cover = _linked('cloud_cover', 'fraction of the sky covered by cloud (0-1)')
 
     def __init__(self, lat: float, lon: float, init_temps: NDArray):
         # latitude of pixel centre (radians)
@@ -217,7 +313,7 @@ class Pixel:
 
 class Atmosphere:
 
-    def __init__(self, n_levels: int = 20):
+    def __init__(self, n_levels: int = 20, level_spacing=None):
 
         # list of pixels (horizontal grid points) in the atmosphere
         self.pixels: list[Pixel] = []
@@ -237,7 +333,7 @@ class Atmosphere:
         # vertical_grid): 'levels' are the layer midpoints, from the ground up,
         # and 'interfaces' the n_levels + 1 boundaries between layers
         self.n_levels = n_levels
-        self.interfaces, self.levels, self.layer_thickness, self.alpha = vertical_grid(n_levels)
+        self.interfaces, self.levels, self.layer_thickness, self.alpha = vertical_grid(n_levels, level_spacing)
         self.log_ratio = np.log(self.interfaces[:-2] / self.interfaces[1:-1])
 
         # longwave optical depth on the interfaces of each pixel: set by
@@ -417,7 +513,7 @@ def smooth_points(points_list, passes, neighbour_passes=40):
     pixel size is abrupt; both make the numerics there less accurate. E.g.
     with 500 extra points in a 20 degree cap: the largest jump in pixel size
     between neighbours falls from 5.2x to 1.8x, and the largest stencil
-    self-weight (see gradient_operators.hyperviscosity) from 11 to 3.3.
+    self-weight of the RBF-FD gradient stencils from 11 to 3.3.
 
     The price: the gradual transition is made from the same points, so the
     region at full resolution is smaller than the cap the extra points were
@@ -478,6 +574,7 @@ def set_terrain(atmosphere, surface_height, land_fraction):
     fields = atmosphere.pixel_fields
     fields.surface_height[:] = surface_height
     fields.land_fraction[:] = land_fraction
+    fields.deep_ground_temp[:] = 0.0          # (as the surface: see thermodynamics.update_temp)
     fields.ground_temp[:] = (fields.land_fraction*PIXEL_FIELDS['ground_temp'][1]
                              + (1 - fields.land_fraction)*INITIAL_SEA_TEMP)
     land_sea_processes.update_sea_ice(atmosphere)
@@ -489,7 +586,8 @@ def set_terrain(atmosphere, surface_height, land_fraction):
 
 
 def set_radiation(atmosphere):
-    '''the planet's albedo (for every pixel) and the longwave optical depth
+    '''the planet's albedo (for every pixel: see moisture.surface_albedo)
+    and the longwave optical depth
     on the interfaces of every pixel (shape: pixels x interfaces), from the
     planet's constants. The optical depth from the top of the atmosphere
     down to sigma is tau0 (fl sigma + (1 - fl) sigma^4), with tau0 varying
@@ -501,25 +599,42 @@ def set_radiation(atmosphere):
     the pressure about). The sigma^4 part puts most of
     the absorption low down, where water vapour would be; the small linear
     part fl (OPTICAL_DEPTH_LINEAR_FRACTION) gives the stratosphere enough to
-    reach equilibrium in months rather than decades.'''
-    atmosphere.pixel_fields.albedo[:] = constants.ALBEDO
-    sin2 = np.cos(atmosphere.pixel_colatitude)**2
-    tau0 = constants.OPTICAL_DEPTH_EQUATOR + (constants.OPTICAL_DEPTH_POLE - constants.OPTICAL_DEPTH_EQUATOR)*sin2
+    reach equilibrium in months rather than decades. (That is the 'fixed'
+    greenhouse effect; the 'computed' one, from the gases in the air, is
+    worked out each timestep: see constants.GREENHOUSE_SCHEME and
+    thermodynamics.update_optical_depth.)'''
+    import moisture
+    import thermodynamics
+    atmosphere.pixel_fields.albedo[:] = moisture.surface_albedo(atmosphere)
     # (for each pixel's surface pressure: see GREENHOUSE_PRESSURE_EXPONENT)
     pressure = reference_surface_pressure(atmosphere.pixel_fields.surface_height*constants.GREENHOUSE_LOCAL_PRESSURE)
-    tau0 = tau0*(pressure/constants.GREENHOUSE_REFERENCE_PRESSURE)**constants.GREENHOUSE_PRESSURE_EXPONENT
+    atmosphere.greenhouse_pressure_scale = (pressure/constants.GREENHOUSE_REFERENCE_PRESSURE) \
+        ** constants.GREENHOUSE_PRESSURE_EXPONENT
+    if constants.GREENHOUSE_SCHEME == 'computed':
+        # (from the gases in the air, updated each timestep)
+        thermodynamics.update_optical_depth(atmosphere)
+        return
+    sin2 = np.cos(atmosphere.pixel_colatitude)**2
+    tau0 = constants.OPTICAL_DEPTH_EQUATOR + (constants.OPTICAL_DEPTH_POLE - constants.OPTICAL_DEPTH_EQUATOR)*sin2
+    tau0 = tau0*atmosphere.greenhouse_pressure_scale
     fl = constants.OPTICAL_DEPTH_LINEAR_FRACTION
     sigma = atmosphere.interfaces[None, :]
     atmosphere.optical_depth = tau0[:, None] * (fl*sigma + (1 - fl)*sigma**4)
+    # (the stratosphere's own: see constants.STRATOSPHERE_OPTICAL_DEPTH)
+    if constants.STRATOSPHERE_OPTICAL_DEPTH > 0:
+        atmosphere.optical_depth = atmosphere.optical_depth + atmosphere.greenhouse_pressure_scale[:, None] \
+            * constants.STRATOSPHERE_OPTICAL_DEPTH*np.minimum(sigma, constants.STRATOSPHERE_SIGMA)/constants.STRATOSPHERE_SIGMA
 
 
 def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
                      n_levels: int = 20, extra_points=None, dt=None, smoothing=None,
-                     terrain=None, terrain_points=0, points=None, settings_folder=None) -> Atmosphere:
+                     terrain=None, terrain_points=0, points=None, settings_folder=None,
+                     level_spacing=None) -> Atmosphere:
     # gradient_method: how horizontal gradients are calculated, one of
     # 'rbffd' (default), 'global_cubic' or 'global_linear' (the original
     # scheme) - see gradient_operators.py
-    # n_levels: number of vertical layers, evenly spaced in sigma
+    # n_levels: number of vertical layers, spaced as level_spacing (by
+    # default LEVEL_SPACING: see level_interfaces)
     # extra_points: optional list of additional pixel locations, as
     # (longitude, colatitude) in radians, added to the evenly spaced spiral
     # (e.g. to increase the resolution in one region)
@@ -538,14 +653,14 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # points: the pixel centres, (longitude, colatitude), exactly as given
     # (e.g. rebuilding a saved grid), instead of making them
 
-    atmosphere = Atmosphere(n_levels)
+    atmosphere = Atmosphere(n_levels, level_spacing)
 
     # atmosphere is initialised to be isothermal (at INITIAL_TEMP)
 
     # construct fibonacci sphere of points (longitude, colatitude)
     if points is not None:
         points_list, smoothing = [tuple(point) for point in np.asarray(points, dtype=float)], 0
-    elif terrain is not None and terrain_points > 0:
+    elif terrain is not None and terrain_points > 0 and terrain['seas'] != 'everywhere':
         import terrain as terrain_module
         points_list = [tuple(point) for point in terrain_module.place_pixels(
             terrain, n_points, int(terrain_points), settings_folder=settings_folder)]
@@ -696,7 +811,11 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     atmosphere.ops = build_operators(atmosphere, method=gradient_method)
 
     # the terrain, sampled from the height map (and land map) onto the pixels
-    if terrain is not None:
+    # (or, with seas "everywhere", an ocean planet: sea level everywhere)
+    if terrain is not None and terrain['seas'] == 'everywhere':
+        set_terrain(atmosphere, np.zeros(len(atmosphere.pixels)), np.zeros(len(atmosphere.pixels)))
+        print('An ocean planet: sea everywhere')
+    elif terrain is not None:
         import terrain as terrain_module
         height, land_fraction, notes = terrain_module.sample_terrain(
             terrain, list(zip(atmosphere.pixel_longitude, atmosphere.pixel_colatitude)), settings_folder)
@@ -718,6 +837,7 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
     # (a grid of given points, or with pixels placed for the terrain, is
     # rebuilt from its saved pixel centres: 'explicit_points')
     atmosphere.recipe = {'n_points': n_points, 'n_levels': n_levels, 'gradient_method': gradient_method,
+                         'level_interfaces': atmosphere.interfaces.copy(),
                          'smoothing': int(smoothing),
                          'extra_points': [] if extra_points is None else [tuple(map(float, p)) for p in extra_points],
                          'terrain_points': int(terrain_points) if terrain is not None else 0,
