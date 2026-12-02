@@ -18,7 +18,7 @@ measure of whether it can say what a fictional world's climates and landscapes w
 | Item | Done | Verdict on Earth's biomes (share of the land the right biome; 39.6% before) |
 |---|---|---|
 | 1. Sunlight absorbed by water vapour | `[physics] vapour_absorbs_sunlight`, **on by default** | **Better: 42% over three years** with the fixed greenhouse effect back at 6 / 1.5 (the defaults); evaporation and rain fall towards Earth's. The main gain of the night |
-| 2. The greenhouse effect from the gases | `[planet] greenhouse = "computed"`, `greenhouse_gases` (x Earth's; ~1.07 = doubled CO2) | Works for any planet without calibrating: **39-41%** on Earth once settled (years 2-4), 1-3 points behind the calibrated fixed effect, with better temperatures, rain and Köppen groups (66%). The default stays `"fixed"`; your choice (section 3.4). Following the water locally or through the seasons ran away in this grey scheme, so it follows the zonal, yearly mean of each column's water |
+| 2. The greenhouse effect from the gases | `[planet] greenhouse = "computed"`, `greenhouse_gases` (x Earth's; ~1.07 = doubled CO2) | Works for any planet without calibrating: **39-41%** on Earth once settled (years 2-4), 1-3 points behind the calibrated fixed effect, with better temperatures, rain and Köppen groups (66%). The default stays `"fixed"`; your choice (section 3.4). Following the water locally or through the seasons ran away in this grey scheme, so it follows the zonal, yearly mean of each column's water. **Since 18 Nov 2026 the default, following each column's own water** (recalibrated; on the newer defaults it doesn't run away and scores ~2 points better than `"fixed"`: `DYNAMICS_ASSESSMENT.md` section 32) |
 | 3. The layers | `[grid] level_spacing`: even, stretched or a list | 20 even layers stay best. **15 stretched layers are within the noise of them at 72% of the cost**; 10 layers lose 3-4 points whatever their spacing (a boundary-layer layer and extra stratospheric ones made no difference); more layers tipped the model into a cold, cloudy climate |
 | 4. The convection trigger | entrainment and 'shallower' options (off) | Neither helped: entrainment dries the subtropics but its water turns to cloud. The subtropics' rain was mostly an energy problem, fixed largely by item 1 |
 | Also | the sun moved the wrong way (fixed); spin-ups must switch at whole years (or the model can fall into a cold, cloudy climate); `earth_score.py` | |
@@ -198,6 +198,8 @@ any run), station temperatures RMS 6.7 C, bias +1.0 C.
 Whether `"computed"` should be the default is your decision: it is the more general and nearly as
 accurate on Earth; `"fixed"` is the more accurate on Earth and settles faster.
 
+(Since 18 November 2026 `"computed"`, following each column's own water, is the default: `CHANGES.md` section 24, and section 10 below.)
+
 
 
 ## 4. The layers
@@ -349,4 +351,15 @@ In order of what they would do for the biomes:
 3. **A boundary layer and a thinner active layer of ground**: the daily cycle.
 4. **The cloud scheme retuned with the convection trigger**: entrainment does dry the subtropics, but
    its water ends up as cloud.
+
+## 10. Later: benchmarks and the climate sensitivity (18-22 November 2026)
+
+In full in `DYNAMICS_ASSESSMENT.md` section 33.
+
+- **Benchmarks.** RRTMG could not be installed. Against the empirical clear-sky formulas (Dilley and O'Brien 1998, Prata 1996), the computed grey greenhouse is right in moist columns and too sensitive to the water in dry ones (Sahara: halving the water lowers the DLR by 52 W/m², the formulas by 12-22). Its clear-sky feedback is Earth's (+1.8 W/m²/K). The fixed profile's desert DLR was far too high (Sahara 396 against ~303).
+- **Refits** of one and two bands, a layer-wise vapour, and cloud longwave are closed: each frees the deserts only by moving the air's cooling upward (warming the planet), or warms the poles.
+- **The deserts' low OLR is their too-moist air**, not the scheme.
+- **The Southern Ocean is frozen** (−12 C, 87% ice at 50-65°S): its OLR is Earth's while its air is ~14 K colder, so the computed greenhouse is too weak over cold, dry columns. Turning the ocean transport on thaws it only slowly and warms the whole planet (section 33.8).
+- **The climate sensitivity is far too high** (effective feedback ~0.3-0.6 W/m²/K after five to eight years; Earth ~1.1-1.3), from the clouds' sunlight feedback and the 40-65° sea ice and ground-trapped warming. The longwave feedback is Earth-like.
+- **New option, off:** `CLOUD_LONGWAVE_HIGHEST_SIGMA` (only clouds above this sigma hold in longwave; `CHANGES.md` section 25).
 

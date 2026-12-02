@@ -402,3 +402,61 @@ From `DYNAMICS_ASSESSMENT.md`, section 21. **`moisture.RAIN_EVAPORATION` is 4 by
 - **Why.** The land's convection rained mostly at night (DYNAMICS_ASSESSMENT sections 24-25). By day the scheme moistened the hot, dry boundary layer towards 70%, and that water counted against the rain. Downdraughts were meant to dry and cool the sub-cloud air instead, so that the day's convection could rain without wetting the deserts.
 - **New check 49** (`check_model.py`): off gives the same rain as before; the downdraught air keeps its source's moist static energy (to 4e-16) and is at least 70% humid; on, the sub-cloud layer cools and gains no water; moist enthalpy is conserved; columns dry aloft (30%) don't rain. All 49 checks pass, and the regression test is unchanged.
 - **Tested at 2,400 pixels** (DYNAMICS_ASSESSMENT section 25). At 0.5 and 1.0 it cools the sub-cloud air so much that the tropical land's convection turns shallow and its rain halves. At 0.1, and at 0.2 with RH 0.5, a January moves part of the land's rain into the afternoon. Over two years they scored 54.0 / 43.2 and 55.0 / 43.0 (graded / biome, pooled), against the control's 54.2 / 43.8: neutral. They double the Amazon's rain (1.7 to 2.8-3.3 mm/day) but also wet Arabia, Australia and the Kalahari, and the share of desert falls from 15% to 10-12% of land (Earth 27%). **Not adopted.**
+
+## 23. The ocean's thermocline and the heat's return to the western boundary currents (options, off) (November 2026)
+
+All in `ocean.py`. The ocean transport stays off by default (`ocean_transport = false`), and its defaults are unchanged (`HEAT_RETURN = 'sinking'`, `UPWELLING_SOURCE = 'contrast'`, `GYRES = False`).
+- **New `UPWELLING_SOURCE = 'thermocline'`:** a 1.5-layer ocean.
+  - **The thermocline's depth h comes from the planet's own winds.** In the gyres, Sverdrup's balance gives h² = h_E² + 2fψ/g′. Within about THERMOCLINE_EQUATOR_LATITUDE (8°) of the equator, the zonal stress integrated westward from the eastern coast gives h² = h_E² + 2X/(ρg′). Oceans round the planet and the polar seas get THERMOCLINE_OPEN_DEPTH (300 m).
+  - **h follows its target** over THERMOCLINE_DAYS (90), worked out again every THERMOCLINE_EVERY_HOURS (6).
+  - **The upwelled water** is the zonal-mean open-sea temperature at its latitude less THERMOCLINE_CONTRAST (15 K) × exp(−(h − 50 m)/THERMOCLINE_SCALE (100 m)), and never warmer than the local surface.
+  - Other settings: THERMOCLINE_EAST_DEPTH (h_E, 80 m) and REDUCED_GRAVITY (g′, 0.02 m/s²).
+  - New functions `zonal_sea_temperature`, `thermocline_target` and `thermocline_depth`. The depth is kept on the atmosphere (`atmosphere.thermocline`) and isn't saved with the state, so a run restarted from a saved state begins at the target.
+- **New `HEAT_RETURN` values:**
+  - **'west'** returns the heat the upwelling takes, and the gyres' imbalance, into the gyres' western boundary currents (within GYRE_BOUNDARY_WIDTH spacings of a western coast, in proportion to closeness). An ocean with no gyres falls back to 'sinking'.
+  - **'thermocline'** returns it where the surface water sinks over a deep thermocline.
+  - New function `western_boundary`.
+- **New `RETURN_BY_TRANSPORT`** (with 'west'): each western boundary's share also weighted by its gyre's transport, max(sign(f)ψ, 0), so anticyclonic gyres only, spread over RETURN_SMOOTHING (6) passes of smoothing between neighbouring corners.
+- **New `RETURN_EQUATORWARD_OF_WESTERLIES`** (with RETURN_BY_TRANSPORT): only gyres equatorward of each hemisphere's westerlies take the heat. The westerlies' latitude is where the zonal-mean eastward wind stress is greatest, between 20° and 70°. This keeps the heat out of the anticyclonic strip under the polar easterlies along a polar coast (on Earth, Antarctica's: ~0.4 PW). New function `westerlies_latitude`.
+- **New check 50** (`check_model.py`), in check 35's ocean under easterly trades and westerlies:
+  - at 15-35° the thermocline is shallower in the east than in the west, in both hemispheres;
+  - a still sea of one temperature is unchanged, and the ocean's heat is conserved;
+  - the heat is returned in the west;
+  - with RETURN_EQUATORWARD_OF_WESTERLIES, heat is still conserved and none is returned poleward of 70°.
+
+  All 50 checks pass, and the regression test is unchanged.
+- **Cost:** ocean.update takes ~8 ms more per step at 2,400 pixels (~3%).
+- **Tested at 2,400 pixels** (DYNAMICS_ASSESSMENT sections 29-30). With the gyres, the thermocline and the transport-weighted west return, the eastern seas are 1-4 K cooler than the western, as on Earth, and the sea temperature RMSE falls from 2.30 to 2.02 K over three years. But the scheme moves ~4.7 PW out of the tropics (Earth ~2.9), and the planet drifts ~2 C warm over ~5 years. **Not adopted.**
+
+## 24. The greenhouse effect from each column's own water: the default (November 2026)
+
+No new physics: the defaults changed, after `DYNAMICS_ASSESSMENT.md` section 32.
+- **`[planet] greenhouse` now defaults to `"computed"`** (was `"fixed"`), in `run_settings.py` and `settings.toml`, with the GUI's hint. A settings file that sets `greenhouse_equator` or `greenhouse_poles` but not `greenhouse` still keeps `"fixed"`, as before. To get the old climate, set `greenhouse = "fixed"`.
+- **`claude_constants`:**
+  - `GREENHOUSE_SCHEME` 'computed';
+  - `VAPOUR_GREENHOUSE_ZONAL` 0 (was 1): each column's own water, not the zonal mean;
+  - `COLUMN_VAPOUR_OPTICAL_DEPTH` 2.5 (was 1.8);
+  - `WELL_MIXED_OPTICAL_DEPTH` 1.0848 (was 0.8678, Byrne and O'Gorman's a): a x 1.25, so that `greenhouse_gases` stays 1 for Earth. Section 32 tested 1.2 and 1.3 (as `greenhouse_gases`).
+  - `VAPOUR_GREENHOUSE_DAYS` stays 365: the water's yearly running mean.
+- **Why:** a dry column now holds in less heat and radiates more to space. Global rain falls from ~4.0 to ~3.3 mm/day, and the score rises ~2 points (biome and graded) over two years in three runs at 2,400 pixels. The zonal-mean version only matched the fixed greenhouse.
+- **A planet without water** (moisture off, or no seas, as the flat all-land planet of `settings.toml`) now has only the well-mixed gases' greenhouse effect, so it is far colder (that planet: ~10 C against ~42 C with `"fixed"`, 2 m air, second year). For such a planet, use `"fixed"` (a dry planet: 6 and 1.5) or raise `greenhouse_gases`.
+- **`check_model.py`:** checks 33 and 41 now set the fixed greenhouse effect (their energy budgets hold the opacity fixed through the step). All checks pass.
+- **Regression baselines** (dry and moist) updated: both runs use the default greenhouse effect.
+- **Safety tests from scratch** (1,200 pixels, two years, `main.py`): the Earth settings show no runaway (second year: 2 m air 12.1 C with `"computed"` and `"fixed"` alike; rain 3.5 against 4.0 mm/day; tropical land ~4 K warmer and a little drier, soil water ~80 against ~90 mm), and the flat all-land planet of `settings.toml` is steady at ~10 C (~42 C with `"fixed"`).
+- The stand-alone program was rebuilt.
+
+## 25. Only high clouds hold in longwave radiation (an option, off) (November 2026)
+
+- **New `claude_constants.CLOUD_LONGWAVE_HIGHEST_SIGMA`** (default 1 = all clouds, as before). With `CLOUD_LONGWAVE_DEPTH` above 0, only the cloud in layers above this sigma holds in longwave radiation. It is used in all three longwave paths (the bands, the computed one-band greenhouse effect and the fixed one), through the new function `thermodynamics.longwave_clouds`.
+- **Why.** A low cloud's top is about as warm as the ground, so it changes the OLR little but adds to the downward longwave. With all clouds holding in longwave, the low clouds of the storm tracks and the poles warm the ground and melt the sea ice. Above sigma ~0.5, the clouds give the tropics their high clouds' greenhouse effect, and its change as the clouds move, which offsets their reflection of sunlight (DYNAMICS_ASSESSMENT section 33).
+- **New check 51** (`check_model.py`): at 0.5 the optical depth is the same as with the clouds below sigma 0.5 taken away (for the longwave only), no layer is more opaque than with all the clouds, and the downward longwave at the ground is less. All 51 checks pass, and the regression test is unchanged.
+- **Tested at 2,400 pixels** (DYNAMICS_ASSESSMENT section 33): with `CLOUD_LONGWAVE_DEPTH` 1 above sigma 0.5 the tropical clouds' feedback turns negative, as on Earth, and the Sahara's OLR reaches Earth's (~294), but the poles warm by 3-5 K, the Sahara gets wetter and the biome score falls by ~3 points; above sigma 0.35 (depth 2) by ~2.3; with a gentler cloud ramp (`CLOUD_RH` 0.6, depth 0.5) by ~3. After five years none of them makes the planet less sensitive to a change in sunlight than the default. **Not adopted.**
+
+## 26. The ocean's overturning circulation for the slab sea (an option, off) (December 2026)
+
+- **New module `overturning.py`** and setting `[physics] ocean_overturning` (`"off"`, the default; `"latitudes"`; `"coldest"`), with `overturning_strength` (Sv, default 20). It moves heat in the slab sea from the warm seas to the cold ones, conserving energy: a volume of water upwells over the upwelling region and is cooled to the temperature of the water that sank; the heat goes back to the return region, melting the sea ice from below first. The cold seas are found from 30-day running means.
+  - **`"latitudes"`** (Earth-like planets): upwelling within 15 degrees of the equator, sinking from the open sea poleward of 50, the heat back to all the sea poleward of 35, each hemisphere separately.
+  - **`"coldest"`** (any planet, no geography assumed): sinking from the coldest 10% of the open sea, upwelling over all the open sea, the heat back to the coldest 25% of the open sea (the ice edge).
+- Called each step after `land_sea_processes.update` (`simulation.py`). New pixel field `overturning_heat_flux` (W/m², saved in the states). The settings are in `run_settings.py`, `settings.toml` and the GUI's physics settings.
+- **New check 52** (`check_model.py`): off changes nothing; in both modes the energy (the sea's heat plus the ice melted) is kept to ~1E-11 of the heat moved, the ice melts and the tropical sea cools. All checks pass, and the regression test is unchanged.
+- **Tested** (DYNAMICS_ASSESSMENT section 38): on Earth it warms the planet (the clouds amplify it), so it settles only with `greenhouse_gases` lowered to ~0.88-0.90 (`coldest` 40 Sv: 16.5 C, 1.75 PW out of the tropics; `latitudes` 20 Sv: ~2.3 PW, Earth's shape), and scores about as the model without it. On a tidally locked aquaplanet `coldest` keeps the day side open (33-35 C) where without it the ice covers it. Started from scratch at 0.90, Earth settles in a colder climate (13 C, the Southern Ocean frozen) than when carried on from a warm state. **Not adopted as a default.**

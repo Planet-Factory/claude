@@ -409,6 +409,157 @@ This was the largest single gain:
 
 ---
 
+## 11-13 November: an ocean circulation for the eastern seas
+
+**New ocean options, all off; no defaults changed.** Details in `DYNAMICS_ASSESSMENT.md` section 29 and `CHANGES.md` section 23.
+- **Why the old ocean transport warmed the eastern seas:** it returned the heat taken by upwelling (~13 PW) under the subtropical highs, which is where the eastern basins are.
+- **Built:**
+  - a thermocline from the planet's own winds (shallow in the east of each basin, deep in the west and the warm pool), which sets how cold the upwelled water is;
+  - the heat returned into the western boundary currents of the subtropical gyres.
+- **Three years on Earth:** the eastern seas become 1-4 K cooler than the western (Earth 3-4.5; before, ~0), and the sea temperature error falls from 2.30 to 2.02 K. A wide idealised continent gives the same contrast, so the scheme is general. A planet whose oceans are wider than three-quarters of the way round gets no gyres.
+- **But the climate drifts warm.** Some heat went to the wrong places, mainly a strip along Antarctica (~0.4 PW); that was fixed. The fixed scheme still settles ~2 C warmer at the stations after ~5 years from a cold start. Shrinking sea ice and cloud amplify the warming.
+- **The scores:** the biome score falls from 45.5 to ~41 at equilibrium, and the graded score is unchanged (~55).
+- **The circulation:** the Hadley cells nearly vanish and the jets weaken by ~4 m/s. Over the SE Pacific in summer the air sinks as on Earth, but over the eastern basins as a whole the descent weakens.
+- **The root cause:** the ocean carries ~4.7 PW out of the tropics against Earth's ~2.9 (13 Nov).
+
+## 13-16 November: the ocean's heat export, the spin-up, and the dry subtropics
+
+**No code changed; no defaults changed.** Details in `DYNAMICS_ASSESSMENT.md` section 30.
+- **The export from the tropics brought to Earth's level.**
+  - **The problem:** too much heat left the tropics because the equatorial upwelling was too strong (~210 Sv against Earth's ~50-80).
+  - **The fix:** either of two existing options brings the export to ~2.9 PW out of 20S-20N, Earth's value, and keeps the east-west contrast. One is `EKMAN_LATITUDE` 12, which holds the Coriolis parameter's equatorial cap at its 12° value. The other is `THERMOCLINE_CONTRAST` 6. The sea temperature error falls to 1.8-2.0 K (ocean off 2.30).
+- **But the planet still settles ~1.35 K warmer over the sea than with the ocean off.** Against the observed seas, this partly corrects the ocean-off run's cold northern seas (2.5-4.5 K too cold). But the southern seas end 1-2 K too warm, sea ice is under half of Earth's, and low cloud is lost over the 40-60° seas. The land north of 40N is then too warm.
+  - **Biome:** back from ~41 to the ocean-off level (~45), not above it.
+  - **Graded:** ~55-56.
+  - **Hadley cells:** partly recover.
+- **The spin-up.** With the ocean on during the existing 1-year spin-up, a run from scratch reaches the same equilibrium within ~2 years on the full grid. A 3-year spin-up doesn't help: the seasonless spin-up converges by ~day 250 to a state that isn't the seasonal one. The 2-3 years of drift after the switch to seasons happen with the ocean off too.
+- **The dry subtropics.** About half the lost biome score is at 10-40°, mostly deserts modelled too wet. All tests were patches, as diagnostics:
+  - **Removing deep convection there:** no gain.
+  - **Drying the whole belt's free troposphere:** none either; the savanna and monsoon margins turn dry as fast as the deserts are fixed.
+  - **Drying it only over Earth's deserts:** biome +4 to +5.5 and graded +5 to +6. That is the ceiling.
+  - **Drying it wherever the model's own air is sinking:** ~+3 biome in two successive years.
+  - So a scheme that dries the descending air is worth ~3 points. The rest needs the descent placed better.
+
+## 16-17 November: levers on the subtropical descent
+
+**No code changed; no defaults changed.** Details in `DYNAMICS_ASSESSMENT.md` section 31.
+- **Four levers tried, each as a one-year patch on the ocean-off defaults:** cooler eastern seas, a trade inversion, weaker radiative cooling of the free troposphere (moved to the ground, energy-neutral), and the moisture's vertical advection.
+  - All three physical levers make the convection under the subtropical highs fire less often (30% of the time down to 13-22%) and rain less (by up to a half).
+  - None dries the free troposphere there (RH stays ~0.55) or over the deserts (~0.59), and none gains more than the year-to-year noise (~1 point). The best first year (weaker cooling, +1.4 biome) scored the same as the control in its second year.
+- **The vertical advection is not the leak.** It was already second order, and a 1D test at the model's descent shows it adds only ~0.004-0.05 to the RH.
+- **What sets the humidity:**
+  - **Over the sea:** the convection, which relaxes to 70% of saturation. Stopping it moistening the free troposphere dries the eastern seas' to 0.45 and strengthens the descent 60%, but the patch destroys water, so the planet cools. Lowering the target humidity rains more and scores worse.
+  - **Over the deserts:** the air moistens from below, through the large-scale vertical advection and the boundary layer, because it doesn't sink there as on Earth. Capping the boundary layer at σ 0.7 doesn't change it.
+- **So the descent's placement over land comes first,** and a water-conserving way for the convection to detrain less moisture into dry columns is the route for the seas.
+
+## 17-18 November: why the air rises over the deserts, and the greenhouse that follows the water
+
+**No code changed; no defaults changed.** Details in `DYNAMICS_ASSESSMENT.md` section 32.
+- **The model's deserts are energy sources.** Their columns gain +25 to +31 W/m² a year (Earth's Sahara loses ~40), so the air must rise over them. Their outgoing longwave is ~255 W/m², the same as wet land and sea, because the default greenhouse (`"fixed"`) depends on latitude only: a dry column can't radiate more than a wet one.
+- **The greenhouse that follows each column's own water** (`greenhouse = "computed"`, `VAPOUR_GREENHOUSE_ZONAL` 0, `COLUMN_VAPOUR_OPTICAL_DEPTH` 2.5), recalibrated for warmth (`greenhouse_gases` 1.2-1.3):
+  - gains ~+2 on both scores: six run-years average 48.2 / 56.1, against the control's ~46.0 / 54.2;
+  - is stable over two years, with no runaway;
+  - brings global rain from 4.0 to ~3.3 mm/day, and the "too wet" loss from 16.6 to ~12.
+  - **Uncalibrated, it runs 1.5 K warm and scores no better.** That is how it looked before: the fixed greenhouse was a compensating error. The zonal-water version only matches the control.
+- **It doesn't make the deserts sink:** with clearer skies their dark ground (albedo 0.13) absorbs more sunlight, and they stay sources.
+- **With Earth's desert albedo prescribed and a two-band window** (a diagnostic), every desert becomes an energy sink at about Earth's values (Sahara −39, Australia −29). The air sinks over all of them, and Australia becomes 43% desert (0% in the control). So the dynamics are right; the deserts' radiation is wrong. But that run scores worse, because its deserts' ground is ~13 K too cold and dry climates spread.
+- **Also tested:**
+  - two longwave bands with the fixed profile can't be matched for warmth by scaling the opaque band (~11 biome points worse);
+  - weaker free-tropospheric cooling with a 5% stronger greenhouse kept cooling, to 3.4 K cold, at the control's scores;
+  - a soil-driven bright desert on the new greenhouse dried too much.
+
+## 18 November: the greenhouse from each column's water becomes the default
+
+`greenhouse = "computed"`, following each column's own water, with its strengths recalibrated (`CHANGES.md` section 24). The checks pass, the regression baselines are updated, and the stand-alone program is rebuilt. A planet without water now has only the well-mixed gases' greenhouse effect, so it is much colder than with `"fixed"`.
+
+## 18-22 November: the radiation against benchmarks, and the new default's climate sensitivity
+
+`DYNAMICS_ASSESSMENT.md` section 33. RRTMG, the planned benchmark, could not be installed, so the clear-sky longwave was checked against two empirical formulas for the downward longwave at the ground.
+- **The radiation is not what keeps the deserts wet.**
+  - The default's grey band is too sensitive to the water in dry columns, and no one- or two-band refit fixes that without moving the air's cooling upward and warming the planet.
+  - Cloud longwave in all clouds warms the poles by up to 16 K.
+  - The desert OLR is low mostly because the desert air is too moist.
+  - Earth's desert brightness on the new default makes the deserts sinks that stay hot, but they rain as much.
+- **The new default is far too sensitive to forcing.** ±2% sunlight runs are 10.6 K apart after eight years and still separating (effective feedback ~0.3-0.6 W/m²/K, Earth ~1.1-1.3). The longwave is Earth-like. The excess is the clouds' sunlight feedback (the steep humidity ramp, clouds with no longwave), with the sea ice and ground-trapped warming at 40-65°. The old fixed greenhouse had the same cloud feedback, hidden by its longwave with no vapour feedback.
+- **Tried, none adopted** (each with five-year sensitivity runs):
+  - high clouds holding in longwave (new option `CLOUD_LONGWAVE_HIGHEST_SIGMA`, off; `CHANGES.md` section 25): the tropical cloud feedback turns negative and the desert OLR reaches Earth's, but the planet is as sensitive and loses 2-3 biome points;
+  - a gentler cloud ramp (`CLOUD_RH` 0.6): half the cloud feedback, ~4 K per doubled CO2, −2.6 biome points;
+  - both together: Earth-like cloud feedback, as sensitive as the default, −3 points.
+- **The Southern Ocean is frozen on the new default** (−12 C and 87% ice at 50-65°S, Earth ~0-3 C): the computed greenhouse is too weak over cold, dry columns. Two years with the ocean transport on (with and without the gyre settings) thaw it only to −9 to −7 C, while the whole planet warms 0.8-1.7 K and loses 1-9 biome points; not adopted.
+
+
+## 23-24 November: the statistics measured again on the new default, and the evaporation
+
+**No code changed; no defaults changed.** Details are in `DYNAMICS_ASSESSMENT.md` section 34, and the refreshed table is at the top of `NEXT_STEPS.md`.
+- **The new default against the old, like-for-like** (NC3's two years against a year of OCY):
+  - **Better:**
+    - the scores (+2);
+    - the rain (3.55 against 4.03 mm/day; stations ×1.37 against ×1.74);
+    - the Sahara (0.4 against 1.1 mm/day);
+    - the jets (27 / 32 m/s, about Earth's);
+    - the northern eddy momentum flux (18 against 7.5).
+  - **Worse:**
+    - the tropics (sea 31.7 C, stations +5.7 C);
+    - the winters north of 45N (−13.8 C);
+    - the stations' annual RMSE (7.0 against 5.1 C);
+    - the mid-latitude stability (46 against 40 K);
+    - the southern trough (1,009 against 1,006 hPa; Earth ~990);
+    - the sea temperatures against OISST (RMSE 3.6 against 2.3 K).
+  - **Unchanged:** the northern subpolar low is still missing (1,019 against Earth's ~1,010 hPa).
+- **The evaporation scheme:**
+  - **The formula:** a bulk formula on the lowest layer (σ 0.975, ~200 m), with `EVAPORATION_COEFF` 1E-3, ~25% above the neutral value for that height.
+  - **The budget:** the air's radiative cooling (113 W/m²) is now within Earth's estimates. The excess latent heat is mostly missing sensible heat (10.5 against Earth's 17-24 W/m²), over the sea.
+  - **The coefficient is a strong lever** (year 1): 0.6E-3 gives rain 2.85 mm/day, with Earth's split of latent and sensible heat. But it warms the tropical sea 1.6 K, and the scores move only within the noise.
+- **The evaporation coefficient, year 2:** 0.6E-3 scores 46.0 / 55.9 and heats the tropical sea to 34.6 C; 1.4E-3 scores 47.8 / 56.5 with the best sea temperatures but more rain. Not the source of the strong water cycle, which follows the longwave.
+- **A greenhouse less steeply tied to the water** (`COLUMN_VAPOUR_EXPONENT` 0.4-0.8 with `COLUMN_VAPOUR_OPTICAL_DEPTH` recalibrated, with and without the ocean transport; eight runs):
+  - **It fixes several errors at once:** the hot tropics (stations +5.3 → −0.1 to +2.8 C), much of the excess rain (down to 2.98 mm/day), part of the cold winters north of 45N, and the station RMSE (7.0 → 4.7-5.5 C).
+  - **It loses 2-6 biome points over two years in every version:** the warm versions lose the taiga's southern edge, and the cool ones drift cold. The best on year 1 (GX6OK: exponent 0.6, D 2.068, ocean transport, 47.6 / 57.2) scored 42.9 / 54.5 in year 2.
+  - **It doesn't deepen the subpolar low or strengthen the westerlies;** the jets and eddies weaken. So the circulation, not the gradient, is the next root cause.
+  - **Not adopted.**
+- **Cloud absorption 0.06:** 45.9 / 56.9 in year 2, warmer: rejected.
+
+## 24-25 November: the circulation's diagnostics, damping and stability
+
+**No model code changed; no defaults changed.** Details are in `DYNAMICS_ASSESSMENT.md` section 35.
+- **The dry core against Held-Suarez** (1,200 pixels, 700 days): today's 3-day hyperviscosity (from 21 Oct) puts the surface westerlies at 30-50° with weaker eddies; 1 day gives back the documented benchmark. Not a code bug: 150-day means had been too noisy to tell.
+- **The kinetic energy budget:** ~2.4 W/m² dissipated, Earth's total, but 40% in the sponge and hyperviscosity; the eddies hold half of Earth's share.
+- **Damping, two years each:** hyperviscosity 9 days, sea drag 0.8E-3, the boundary layer's momentum mixing ×0.5, the sponge from σ 0.1: all within a point of the control. Hyperviscosity 1 day (one year): neutral. Sea drag and sponge together (CSP): two years 48.8 / 57.4 and 46.9 / 56.5 (mean 47.9 / 57.0, within the noise); the southern trough 3 hPa deeper and the southern westerlies and eddies stronger in both years, but more rain (3.75 mm/day) and 0.9 K warmer: not adopted.
+- **Stability:** convection doesn't reach the upper troposphere at 40-55°, which is ~10 K too warm in winter. Cooling it (a patch, 0.3-0.6 K/day) lowers the stability 4-7 K, doubles the northern eddy flux and gains +1.5 / +1.7 over two years: the stability is the lever, and the non-grey radiation the physical fix.
+- **The missing northern low is mostly a summer high:** in June-August the pressure rises all the way to the pole, in every run and on the old default.
+- **The northern seas are frozen:** the winter North Atlantic is ~70% ice. A prescribed 60 W/m² from the tropics (a patch) halves the ice, deepens the winter lows 9 hPa and gains 1.8 graded points, but the storms and the summer high don't change.
+- **Not adopted:** nothing.
+
+## 25-26 November: the frozen northern seas and the summer polar high
+
+**No model code changed; no defaults changed.** Details are in `DYNAMICS_ASSESSMENT.md` section 36. Runs at 1,200 pixels from scratch.
+- **The frozen seas:** the model carries all its (Earth-like) northward heat in the air; the slab sea has none, so its annual budget closes at ~0. The computed greenhouse doubles the ice against the old default (North Atlantic in winter 82% against 42%). The ice scheme gets no ocean heat from below, has no limit to its thickness (Arctic 9.5 m) and loses the mixed layer's heat once frozen.
+- **The bisection since 21 Oct** found only the terrain upwinding, and its relief of the summer high is its spurious stationary eddy flux: not a lever.
+- **Prescribed and flattened** (patches): Earth's sea temperatures north of 40N open the seas and take ~5 hPa off the summer pole; flat terrain another ~7 (Tibet half, Greenland none); a deeper mixed layer does little; 120 W/m² into the northern seas removes the high but overheats the seas.
+- **Aquaplanets:** the summer polar high survives with no land, and the model fails the Aqua-Planet Experiment's benchmark (eddy momentum flux equatorward, easterlies from 30° to the pole). Not the greenhouse type, boundary layer, hyperviscosity, stability or upper gradient; the dry core passes Held-Suarez. So the cause is in the moist physics' coupling to the dynamics.
+- **Not adopted:** nothing.
+
+## 26-30 November: a two-layer ocean
+
+**No model code changed; no defaults changed.** Details are in `DYNAMICS_ASSESSMENT.md` section 37. A 300 m deep layer under a 30 m mixed layer (a patch), alone and with the gyres on top, spun up for decades of deep-layer time.
+- **Spinning it up** needed a new method (a yearly jump of the deep layer); the early, good scores (~47 / 57) were transient.
+- **No good equilibrium:** at the default greenhouse it is still warming at 20 C; at the same greenhouse it settles ~6 K warmer than the slab; only `greenhouse_gases` 0.88 settles, at the slab's score (42.1 / 53.6). The deep layer has no cold source (29 C in the tropics), so it only carries heat poleward; the ice retreats and the clouds and ice warm the planet.
+- **The gyres on top always made it worse.**
+- **Not adopted:** nothing.
+
+## 30 November - 2 December: the ocean's overturning for the slab sea
+
+**A new option, off by default:** `[physics] ocean_overturning` (`"latitudes"` for Earth-like planets, `"coldest"` for any planet) and `overturning_strength`. Details in `DYNAMICS_ASSESSMENT.md` section 38 and `CHANGES.md` section 26.
+- **It conserves energy** (check 52) and moves heat from the warm seas to the cold ones, melting the sea ice from below.
+- **On Earth it warms the planet,** three-quarters through the clouds, so it settles only with less greenhouse gas: `coldest` 40 Sv at 0.90 (16.5 C, 1.75 PW out of the tropics), `latitudes` 20 Sv at ~0.89 (~2.3 PW, Earth's shape). The scores are about the model's without it; the sea ice 0.10 against 0.12.
+- **From scratch Earth settles in a colder climate** (13 C, the Southern Ocean frozen) than carried on from a warm state, with either form: the model has two climates, and the spin-up picks one.
+- **A tidally locked aquaplanet:** without heat transport it freezes over (−55 C); with `coldest` it keeps an open sea (33-35 C) under the sun. On planets tilted 70-90 degrees `coldest` moves the heat to the colder hemisphere; `latitudes` fails on both kinds.
+- **Planets tilted 90 degrees stop on day ~1,769** (surface pressure negative near a pole), with or without the option.
+- **Not adopted:** the option stays off.
+
+---
+
+---
+
 ## The score over time
 
 Earth runs with the defaults of the time. The numbers are not strictly comparable: the runs, the years scored, the score itself (coastal blending from 27 Oct) and the judging resolution all changed along the way.
@@ -420,3 +571,4 @@ Earth runs with the defaults of the time. The numbers are not strictly comparabl
 | 28 Oct | terrain fix (1,200 / 2,400 pixels) | 42.5 / 45.3 | 52.9 / 54.7 |
 | 2 Nov | surface resistance (2,400, 3-yr) | 45.4 | 54.1 |
 | 4 Nov | rain evaporation (2,400, 3-yr) | 45.4 | 54.0 (pooled 54.7) |
+| 18 Nov | greenhouse from each column's water (2,400, 3 runs x 2 yrs, ocean off) | 48.2 | 56.1 |
