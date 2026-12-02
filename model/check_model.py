@@ -858,10 +858,12 @@ print(f"32. sea ice with latent heat: 12 days losing 100 W/m^2 at freezing grow 
 # exactly the one band's; and the window's water vapour continuum grows
 # with the square of the humidity
 saved33 = {name: getattr(claude_constants, name) for name in
-           ('LONGWAVE_BANDS', 'WINDOW_FRACTION', 'WINDOW_VAPOUR_DEPTH', 'WINDOW_GAS_DEPTH', 'OPAQUE_DEPTH_SCALE', 'CLOUD_LONGWAVE_DEPTH')}
+           ('LONGWAVE_BANDS', 'WINDOW_FRACTION', 'WINDOW_VAPOUR_DEPTH', 'WINDOW_GAS_DEPTH', 'OPAQUE_DEPTH_SCALE', 'CLOUD_LONGWAVE_DEPTH',
+            'GREENHOUSE_SCHEME')}
 saved_ozone = moisture.OZONE_ABSORPTION
 saved_cloud_absorption = moisture.CLOUD_ABSORPTION
 try:
+    claude_constants.GREENHOUSE_SCHEME = 'fixed'     # (the opaque band's opacity fixed through the step)
     atm = ocean_planet(); f = atm.pixel_fields; th = atm.layer_thickness; L = atm.levels
     f.air_temp[:] = 288*np.maximum(L, .2)**0.19 + rng.normal(0, 3, f.air_temp.shape)
     f.ground_temp[:] = 290 + rng.normal(0, 10, len(atm.pixels)); f.surface_wind_speed[:] = rng.uniform(0, 10, len(atm.pixels))
@@ -1163,8 +1165,9 @@ print(f"40. convection by the column's moisture: {raining40.sum()} of {len(r40)}
 # troposphere (sigma 0.25-0.45) of moist clear air cools by radiation more
 # than with grey alone, as water vapour's thinning out with height makes it
 saved41 = {name: getattr(claude_constants, name) for name in
-           ('VAPOUR_BAND_SHARE', 'VAPOUR_BAND_ABSORPTION', 'VAPOUR_BAND_EXPONENT', 'VAPOUR_BAND_GREY_SCALE')}
+           ('VAPOUR_BAND_SHARE', 'VAPOUR_BAND_ABSORPTION', 'VAPOUR_BAND_EXPONENT', 'VAPOUR_BAND_GREY_SCALE', 'GREENHOUSE_SCHEME')}
 try:
+    claude_constants.GREENHOUSE_SCHEME = 'fixed'     # (the grey part's opacity fixed, as 'grey alone' assumes)
     claude_constants.VAPOUR_BAND_ABSORPTION = 10.0; claude_constants.VAPOUR_BAND_EXPONENT = 1.0
     claude_constants.VAPOUR_BAND_SHARE = 0.35; claude_constants.VAPOUR_BAND_GREY_SCALE = 0.5
     atm = ocean_planet(); f = atm.pixel_fields; th = atm.layer_thickness; L = atm.levels
@@ -1480,6 +1483,99 @@ print(f"49. downdraughts below cloud base: off, as before: {same49}; their air k
       f"(off {cooled_off49:+.2f}) and gains at most {1000*moistened49:+.2f} g/kg; moist enthalpy to {energy_error49:.1e}; "
       f"columns dry aloft rain {desert_rain49:.1e}  "
       f"{ok(same49 and h_error49 < 1e-9 and rh49 > moisture.CONVECTION_DOWNDRAUGHT_RH - 1e-9 and cooled49 < cooled_off49 - 0.1 and moistened49 <= 0 and energy_error49 < 1e-13 and desert_rain49 == 0)}")
+
+# 50. the thermocline and the heat's return to the western boundary currents
+# (ocean.UPWELLING_SOURCE 'thermocline', ocean.HEAT_RETURN 'west'): in check
+# 35's ocean, under easterly trades and westerlies, the thermocline is
+# shallower in the east of the subtropical ocean than in the west, in both
+# hemispheres; with the whole scheme on, the ocean's heat is kept; a still
+# sea of one temperature is left alone; and the heat upwelling takes is
+# returned in the west of the basin, not the east (also with
+# ocean.RETURN_BY_TRANSPORT)
+saved50 = (ocean.OCEAN_TRANSPORT, ocean.GYRES, ocean.HEAT_RETURN, ocean.UPWELLING_SOURCE)
+try:
+    ocean.OCEAN_TRANSPORT, ocean.GYRES, ocean.HEAT_RETURN, ocean.UPWELLING_SOURCE = True, True, 'west', 'thermocline'
+    atm = ocean_planet(600); f = atm.pixel_fields
+    lon50 = np.degrees(atm.pixel_longitude) % 360; lat50 = 90 - np.degrees(atm.pixel_colatitude)
+    grid.set_terrain(atm, np.zeros(len(lon50)), np.where(lon50 < 120, 1.0, 0.0))
+    mid50 = np.array(atm.cartesian_coords_boundaries); mid50 /= np.linalg.norm(mid50, axis=1, keepdims=True)
+    east50 = np.cross([0.0, 0.0, 1.0], mid50); east50 /= np.maximum(np.linalg.norm(east50, axis=1, keepdims=True), 1e-12)
+    blat50 = np.arcsin(mid50[:, 2])
+    depth50 = ocean.thermocline_target(atm, (-0.1*np.cos(3*blat50))[:, None]*east50)
+    subtropics50 = (np.abs(lat50) > 15) & (np.abs(lat50) < 35)
+    west50, eastern50 = subtropics50 & (lon50 > 130) & (lon50 < 170), subtropics50 & (lon50 > 310) & (lon50 < 350)
+    shallow_east50 = all(depth50[eastern50 & (lat50*s > 0)].mean() < depth50[west50 & (lat50*s > 0)].mean() - 50 for s in (1, -1))
+    f.ground_temp[:] = 290.0
+    atm.boundary_fields.wind_u[:] = 0.0; atm.boundary_fields.wind_v[:] = 0.0
+    before50 = f.ground_temp.copy()
+    ocean.update(atm)
+    still50 = np.abs(f.ground_temp - before50).max()
+    f.ground_temp[:] = 300 - 30*np.radians(lat50)**2
+    atm.boundary_fields.wind_u[:, 0] = -7*np.cos(3*blat50)
+    heat50 = np.sum(f.ground_temp*f.ground_heat_capacity*atm.pixel_area)
+    ocean.update(atm)
+    heat_change50 = abs(np.sum(f.ground_temp*f.ground_heat_capacity*atm.pixel_area) - heat50)/heat50
+    returned_west50 = f.ocean_heat_flux[west50].mean() > f.ocean_heat_flux[eastern50].mean()
+    # the same with the return weighted by the subtropical gyres' transport (RETURN_BY_TRANSPORT)
+    ocean.RETURN_BY_TRANSPORT = True
+    f.ground_temp[:] = 300 - 30*np.radians(lat50)**2
+    heat50 = np.sum(f.ground_temp*f.ground_heat_capacity*atm.pixel_area)
+    ocean.update(atm)
+    heat_change50 = max(heat_change50, abs(np.sum(f.ground_temp*f.ground_heat_capacity*atm.pixel_area) - heat50)/heat50)
+    returned_west50 = returned_west50 and f.ocean_heat_flux[west50].mean() > f.ocean_heat_flux[eastern50].mean()
+    # and only equatorward of the westerlies (RETURN_EQUATORWARD_OF_WESTERLIES: here the eastward stress peaks at 60 degrees)
+    ocean.RETURN_EQUATORWARD_OF_WESTERLIES = True
+    f.ground_temp[:] = 300 - 30*np.radians(lat50)**2
+    heat50 = np.sum(f.ground_temp*f.ground_heat_capacity*atm.pixel_area)
+    ocean.update(atm)
+    heat_change50 = max(heat_change50, abs(np.sum(f.ground_temp*f.ground_heat_capacity*atm.pixel_area) - heat50)/heat50)
+    returned_west50 = returned_west50 and f.ocean_heat_flux[west50].mean() > f.ocean_heat_flux[eastern50].mean()
+    sea50 = (1 - f.land_fraction)*(1 - np.where(f.land_fraction < 1, f.sea_ice/np.maximum(1 - f.land_fraction, 1e-9), 0.0))
+    stress50 = (-0.1*np.cos(3*blat50))[:, None]*east50
+    weight50 = ocean.western_boundary(atm, sea50, stress50)
+    poleward50 = weight50[np.abs(lat50) > 70].sum()/weight50.sum()   # (a pixel's corners reach ~5 degrees past it here)
+finally:
+    ocean.OCEAN_TRANSPORT, ocean.GYRES, ocean.HEAT_RETURN, ocean.UPWELLING_SOURCE = saved50
+    ocean.RETURN_BY_TRANSPORT = False
+    ocean.RETURN_EQUATORWARD_OF_WESTERLIES = False
+print(f"50. thermocline: at 15-35 degrees {depth50[eastern50].mean():.0f} m deep in the east of the ocean, {depth50[west50].mean():.0f} m in the west "
+      f"(shallower in the east in both hemispheres: {shallow_east50}); a still sea of one temperature changes by {still50:.1e} K; "
+      f"the ocean's heat changes by {heat_change50:.1e}; the heat returned in the west: {returned_west50}; "
+      f"poleward of the westerlies (60), beyond 70: {poleward50:.1e} of it  "
+      f"{ok(shallow_east50 and still50 < 1e-9 and heat_change50 < 1e-12 and returned_west50 and poleward50 == 0)}")
+
+# 51. only high clouds holding in longwave (claude_constants.CLOUD_LONGWAVE_HIGHEST_SIGMA):
+# 1 (the default) is as before; 0.5 is the same as the clouds below sigma 0.5
+# taken away (for the longwave only), and warms the ground less than all of them
+saved51 = {name: getattr(claude_constants, name) for name in
+           ('GREENHOUSE_SCHEME', 'CLOUD_LONGWAVE_DEPTH', 'CLOUD_LONGWAVE_HIGHEST_SIGMA', 'VAPOUR_GREENHOUSE_DAYS')}
+try:
+    claude_constants.GREENHOUSE_SCHEME = 'computed'; claude_constants.CLOUD_LONGWAVE_DEPTH = 1.0
+    claude_constants.VAPOUR_GREENHOUSE_DAYS = 0.0
+    atm = ocean_planet(); f = atm.pixel_fields; L = atm.levels
+    f.air_temp[:] = 288*np.maximum(L, .2)**0.19 + rng.normal(0, 3, f.air_temp.shape)
+    f.ground_temp[:] = 290 + rng.normal(0, 10, len(atm.pixels))
+    f.humidity[:] = rng.uniform(0.3, 1.0, f.humidity.shape)*moisture.saturation_humidity(f.air_temp, moisture.layer_pressure(atm))
+    moisture.update_clouds(atm)
+    f.cloud_fraction[:] = np.maximum(f.cloud_fraction, rng.uniform(0, 0.5, f.cloud_fraction.shape))
+    claude_constants.CLOUD_LONGWAVE_HIGHEST_SIGMA = 1.0
+    thermodynamics.update_optical_depth(atm, advance=False); all51 = atm.optical_depth.copy()
+    down_all51 = thermodynamics.longwave_fluxes(atm)[1][:, 0]
+    claude_constants.CLOUD_LONGWAVE_HIGHEST_SIGMA = 0.5
+    thermodynamics.update_optical_depth(atm, advance=False); high51 = atm.optical_depth.copy()
+    down_high51 = thermodynamics.longwave_fluxes(atm)[1][:, 0]
+    saved_clouds51 = f.cloud_fraction.copy(); f.cloud_fraction[:, L >= 0.5] = 0.0
+    claude_constants.CLOUD_LONGWAVE_HIGHEST_SIGMA = 1.0
+    thermodynamics.update_optical_depth(atm, advance=False); removed51 = atm.optical_depth.copy()
+    f.cloud_fraction[:] = saved_clouds51
+    same51 = np.abs(high51 - removed51).max()
+    less51 = np.all(down_high51 <= down_all51 + 1e-9) and down_high51.mean() < down_all51.mean()
+    thinner51 = np.all(high51 <= all51 + 1e-12)
+finally:
+    for name, value in saved51.items():
+        setattr(claude_constants, name, value)
+print(f"51. only high clouds hold in longwave: as the low clouds taken away to {same51:.1e}; downward longwave at the ground "
+      f"{down_all51.mean():.1f} W/m^2 with all the clouds, {down_high51.mean():.1f} with the high ones  {ok(same51 < 1e-12 and less51 and thinner51)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

@@ -311,8 +311,17 @@ def cloud_optical_depth(atmosphere):
         pressure = np.exp(fields.surface_pressure)[:, None]*atmosphere.levels[None, :]
         saturation = moisture.saturation_humidity(fields.air_temp, pressure)
         thickness = thickness*np.minimum(1.0, np.sqrt(saturation/constants.COLD_CLOUDS_THINNER))
-    opaque = fields.cloud_fraction*(1 - np.exp(-thickness))
+    opaque = longwave_clouds(atmosphere)*(1 - np.exp(-thickness))
     return from_top(-np.log(np.maximum(1 - opaque, 1e-6)))
+
+
+def longwave_clouds(atmosphere):
+    '''the cloud fraction of each layer that holds in longwave radiation: all
+    of it, or none below constants.CLOUD_LONGWAVE_HIGHEST_SIGMA'''
+    fraction = atmosphere.pixel_fields.cloud_fraction
+    if constants.CLOUD_LONGWAVE_HIGHEST_SIGMA < 1:
+        fraction = np.where(atmosphere.levels[None, :] < constants.CLOUD_LONGWAVE_HIGHEST_SIGMA, fraction, 0.0)
+    return fraction
 
 
 def window_optical_depth(atmosphere):
@@ -369,7 +378,7 @@ def update_optical_depth(atmosphere, advance=False):
         # O'Gorman; the water vapour mostly low down, in the fixed greenhouse effect's shape)
         depth = well_mixed[:, None]*sigma + vapour[:, None]*(fl*sigma + (1 - fl)*sigma**4)
         if constants.CLOUD_LONGWAVE_DEPTH > 0 and moisture.clouds_on(atmosphere) and constants.LONGWAVE_BANDS == 1:
-            opaque = fields.cloud_fraction*(1 - np.exp(-constants.CLOUD_LONGWAVE_DEPTH))
+            opaque = longwave_clouds(atmosphere)*(1 - np.exp(-constants.CLOUD_LONGWAVE_DEPTH))
             clouds = -np.log(np.maximum(1 - opaque, 1e-6))
             depth[:, :-1] += np.cumsum(clouds[:, ::-1], axis=1)[:, ::-1]
         atmosphere.optical_depth = depth
@@ -384,7 +393,7 @@ def update_optical_depth(atmosphere, advance=False):
     layers = atmosphere.greenhouse_pressure_scale[:, None]*per_sigma*atmosphere.layer_thickness[None, :]
     # (clouds: see CLOUD_LONGWAVE_DEPTH)
     if constants.CLOUD_LONGWAVE_DEPTH > 0 and moisture.clouds_on(atmosphere) and constants.LONGWAVE_BANDS == 1:
-        opaque = fields.cloud_fraction*(1 - np.exp(-constants.CLOUD_LONGWAVE_DEPTH))
+        opaque = longwave_clouds(atmosphere)*(1 - np.exp(-constants.CLOUD_LONGWAVE_DEPTH))
         layers = layers - np.log(np.maximum(1 - opaque, 1e-6))
     depth = np.zeros((len(layers), atmosphere.n_levels + 1))
     depth[:, :-1] = np.cumsum(layers[:, ::-1], axis=1)[:, ::-1]

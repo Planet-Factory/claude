@@ -29,37 +29,46 @@ SURFACE_ALBEDO = 0.13
 # the planet's greenhouse effect: how opaque its air is to longwave (heat)
 # radiation, its 'optical depth' (see thermodynamics.update_optical_depth and
 # RADIATION_ASSESSMENT.md). GREENHOUSE_SCHEME is how it is worked out:
-#   'fixed' (the default): set by the planet's settings, OPTICAL_DEPTH_EQUATOR
-#       and OPTICAL_DEPTH_POLE (below), whatever the air holds. With 6 and 1.5
-#       and water vapour absorbing sunlight, the most accurate for Earth
-#       found (its climates and biomes). For another planet they have to be
-#       chosen to suit it.
-#   'computed': from the gases in the air, with nothing to calibrate for each
+#   'fixed': set by the planet's settings, OPTICAL_DEPTH_EQUATOR and
+#       OPTICAL_DEPTH_POLE (below), whatever the air holds. For another planet
+#       they have to be chosen to suit it. Until 18 Nov 2026 the default; but
+#       a dry column can't radiate more than a moist one at its latitude, so
+#       the subtropical deserts gained energy and the air rose over them, and
+#       the water cycle ran ~25% too strong (DYNAMICS_ASSESSMENT.md, section 32).
+#   'computed' (the default): from the gases in the air, with nothing to calibrate for each
 #       planet: the well-mixed gases (carbon dioxide, methane...), the same
 #       everywhere, GREENHOUSE_GASES (how much of them, as a multiple of
 #       Earth's) x WELL_MIXED_OPTICAL_DEPTH; plus water vapour, from the water
 #       in the air (see VAPOUR_PROFILE). So a dry planet has only the first;
 #       a warmer, moister one a stronger greenhouse effect (the water vapour
 #       feedback); and it follows the water from latitude to latitude.
-GREENHOUSE_SCHEME = 'fixed'
+GREENHOUSE_SCHEME = 'computed'
 GREENHOUSE_GASES = 1.0
 # the well-mixed gases' optical depth on Earth, spread evenly through the
-# air (linear in sigma): Byrne and O'Gorman's (2013) a, which holds in ~70
-# W/m^2 of Earth's greenhouse effect (GREENHOUSE_GASES 1.07 holds in ~3.7
-# W/m^2 more: about doubled carbon dioxide)
-WELL_MIXED_OPTICAL_DEPTH = 0.8678
+# air (linear in sigma): Byrne and O'Gorman's (2013) a (0.8678, which holds
+# in ~70 W/m^2 of Earth's greenhouse effect), x 1.25, which with
+# COLUMN_VAPOUR_OPTICAL_DEPTH 2.5 and each column's own water gives the
+# climate the fixed greenhouse effect had (2 m air ~13.6 C at 2400 points;
+# DYNAMICS_ASSESSMENT.md, section 32). (GREENHOUSE_GASES ~1.06 holds in ~3.7
+# W/m^2 more: about doubled carbon dioxide. VAPOUR_PROFILE 'layers' was
+# tuned with 0.8678)
+WELL_MIXED_OPTICAL_DEPTH = 1.0848
 # water vapour's part (with 'computed'). VAPOUR_PROFILE 'column' (the
 # default): its total optical depth from the water in the column, W (kg/m^2,
 # i.e. mm), COLUMN_VAPOUR_OPTICAL_DEPTH (W / COLUMN_VAPOUR_REFERENCE)^
 # COLUMN_VAPOUR_EXPONENT, spread through the column in the shape of the
 # fixed greenhouse effect (mostly low down, where the water is: Frierson et
 # al. 2006), with W
-#   - the mean around the line of latitude (VAPOUR_GREENHOUSE_ZONAL 1: in
-#     bands, interpolated smoothly; 0: each pixel's own), as in a grey model
-#     a dry patch of air holds in little heat, so cools, convects less, rains
-#     less and dries further: over land this ran away (the Amazon turned to
-#     desert), while on Earth the humidity high up, where the greenhouse
-#     effect is decided, is spread far more evenly;
+#   - each pixel's own (VAPOUR_GREENHOUSE_ZONAL 0, the default), or the mean
+#     around the line of latitude (1: in bands, interpolated smoothly; in
+#     between, a blend). Each pixel's own lets a dry desert column radiate
+#     more than a moist one, and scored ~2 points better than the fixed
+#     greenhouse effect (the mean around the latitude only matched it;
+#     DYNAMICS_ASSESSMENT.md, section 32). In October 2026, on older
+#     defaults and with the weaker strengths below, it ran away (a dry patch
+#     held in little heat, cooled, convected less, rained less and dried
+#     further: the Amazon turned to desert); on the current defaults, over
+#     two years at 2400 points, it doesn't;
 #   - averaged over VAPOUR_GREENHOUSE_DAYS (a year: the mean of the run so
 #     far until then), as following the water through the seasons made each
 #     continent's dry winter colder and drier still (the seasons ~6 C too
@@ -68,9 +77,11 @@ WELL_MIXED_OPTICAL_DEPTH = 0.8678
 # Fitted (with the well-mixed gases' part) to the fixed greenhouse effect
 # that best matches Earth, 6 and 1.5, over columns from polar to tropical
 # (1.47 and 1.09; colder than ~-3 C the well-mixed gases alone are enough),
-# then strengthened to 1.8 so that the climate it settles into has the
-# fixed one's temperature (the water vapour feedback: 1.47 settled ~4 C
-# colder, 1.7 ~1 C).
+# then strengthened so that the climate it settles into has the fixed one's
+# temperature: 1.8 with the mean around the latitude (the water vapour
+# feedback: 1.47 settled ~4 C colder, 1.7 ~1 C); 2.5 (with the well-mixed
+# gases x 1.25) with each pixel's own, on the defaults of November 2026
+# (with 1.8, the dry deserts and subtropics let out ~20 W/m^2 more).
 # Or VAPOUR_PROFILE 'layers': each layer's own optical depth, from its
 # humidity q, as in Byrne and O'Gorman (2013): VAPOUR_OPTICAL_DEPTH q0
 # (q / q0)^VAPOUR_EXPONENT per unit sigma (q0 = VAPOUR_REFERENCE_HUMIDITY;
@@ -78,10 +89,10 @@ WELL_MIXED_OPTICAL_DEPTH = 0.8678
 # square-root growth of saturated absorption lines, and 320 give Earth's
 # temperature, but the seasons too strong and the biomes much less accurate)
 VAPOUR_PROFILE = 'column'
-COLUMN_VAPOUR_OPTICAL_DEPTH = 1.8
+COLUMN_VAPOUR_OPTICAL_DEPTH = 2.5
 COLUMN_VAPOUR_REFERENCE = 25.0
 COLUMN_VAPOUR_EXPONENT = 1.09
-VAPOUR_GREENHOUSE_ZONAL = 1.0
+VAPOUR_GREENHOUSE_ZONAL = 0.0
 VAPOUR_GREENHOUSE_DAYS = 365.0
 VAPOUR_OPTICAL_DEPTH = 320.0
 VAPOUR_EXPONENT = 0.5
@@ -92,6 +103,13 @@ VAPOUR_REFERENCE_HUMIDITY = 0.01
 # of the radiation its gases would. 0 (the default): none (tested: even 0.3
 # warmed Earth by ~7 C, with the water vapour feedback)
 CLOUD_LONGWAVE_DEPTH = 0.0
+# only the clouds in layers above this sigma hold in longwave radiation
+# (1, the default: all of them). Below ~0.5, as a cloud's top is about as
+# warm as the ground, it changes the OLR little but adds to the downward
+# longwave: so 0.5 gives high clouds their greenhouse effect (and its
+# change as they move) without warming the ground under the low clouds of
+# the storm tracks and the poles (which melts the sea ice)
+CLOUD_LONGWAVE_HIGHEST_SIGMA = 1.0
 
 # longwave radiation in one band (1: grey, all of it as opaque as the
 # greenhouse effect above) or two (2): an 'atmospheric window' (on Earth

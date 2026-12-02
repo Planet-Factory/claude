@@ -31,7 +31,7 @@ DEFAULTS = {
                 'boundary_layer': True, 'ocean_transport': False, 'sea_ice_thermodynamics': True},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3, 'surface_albedo': 0.13,
-               'greenhouse': 'fixed', 'greenhouse_gases': 1.0,
+               'greenhouse': 'computed', 'greenhouse_gases': 1.0,
                'greenhouse_equator': 7.5, 'greenhouse_poles': 1.9, 'surface_pressure': 1013.0},
     'terrain': {'height_map': '', 'height_of_black': 0.0, 'height_of_white': 5000.0, 'seas': 'none',
                 'land_map': '', 'extra_points': 0, 'smallest_pixel': 0.67, 'smoothing': 0.1},

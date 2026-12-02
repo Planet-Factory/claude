@@ -146,26 +146,26 @@ albedo = 0.3              # fraction of the sunlight reflected straight back to 
 surface_albedo = 0.13     # with clouds: the albedo of the ground and sea under a clear
                           # sky (the clouds reflect their own share). Earth: ~0.13
 # the greenhouse effect: how opaque the air is to heat (infrared) radiation.
+# "computed" (the default): from the gases in the air, with nothing to
+# calibrate for each planet: the well-mixed greenhouse gases (carbon dioxide,
+# methane, ...: greenhouse_gases, below), the same everywhere, and water
+# vapour, from the water in each column of air, averaged over a year (so it
+# follows the planet's climate, and changes if the climate does: a warmer,
+# moister planet has a stronger greenhouse effect; a dry one only the
+# well-mixed gases'). A dry desert column holds in less heat, and radiates
+# more to space, so the air can sink over the deserts, as on Earth. For
+# Earth it is the most accurate found (its climates and biomes:
+# DYNAMICS_ASSESSMENT.md, section 32). Its water vapour settles with the
+# climate over about a year.
 # "fixed": set by greenhouse_equator and greenhouse_poles below, whatever the
-# air holds. With Earth's values (6 and 1.5) this is the most accurate for
-# Earth found (its climates and biomes: RADIATION_ASSESSMENT.md), but for
-# another planet they must be chosen to suit it.
-# "computed": from the gases in the air, with nothing to calibrate for each
-# planet: the well-mixed greenhouse gases (carbon dioxide, methane, ...:
-# greenhouse_gases, below), the same everywhere, and water vapour, from the
-# water in the air of each latitude, averaged over a year (so it follows the
-# planet's climate, and changes if the climate does: a warmer, moister planet
-# has a stronger greenhouse effect; a dry one only the well-mixed gases').
-# For a planet unlike Earth. On Earth it gives about Earth's temperature,
-# with the temperatures at weather stations closer than "fixed", but the
-# biomes a little less accurately (a too moist, warm Arctic). It needs a long
-# run: its water vapour settles with the climate over a couple of years.
+# air holds (the default until November 2026). For another planet they must
+# be chosen to suit it.
 # (A settings file written before "computed" existed, which sets
 # greenhouse_equator and greenhouse_poles but not this, keeps "fixed")
-greenhouse = "fixed"
+greenhouse = "computed"
 # with "computed": the planet's well-mixed greenhouse gases, as a multiple of
-# Earth's (1). 0: only water vapour's greenhouse effect (~70 W/m^2 less
-# heat held in, for Earth); ~1.07 holds in ~3.7 W/m^2 more, about what
+# Earth's (1). 0: only water vapour's greenhouse effect (~85 W/m^2 less
+# heat held in, for Earth); ~1.06 holds in ~3.7 W/m^2 more, about what
 # doubling Earth's carbon dioxide does. (Scaled for the surface pressure, as
 # below)
 greenhouse_gases = 1

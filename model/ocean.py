@@ -61,6 +61,31 @@ FREEZING = 271.0
 # equator warmed the eastern oceans and the Southern Ocean instead (~6 C),
 # weakening the southern jet by a third (SURFACE_PRESSURE_OPTIONS.md)
 HEAT_RETURN = 'sinking'
+# ('thermocline', with UPWELLING_SOURCE 'thermocline': where the surface water
+# sinks over a deep thermocline, in proportion to how much sinks and how
+# warm the water below the mixed layer is there (1 - the upwelling's
+# contrast / THERMOCLINE_CONTRAST): the warm pools in the west of the oceans,
+# where the warm water the winds push west collects, not the cold east)
+# ('west': into the western boundary currents of the gyres (within
+# GYRE_BOUNDARY_WIDTH spacings of a western coast, in proportion to how close),
+# which carry it poleward (with GYRES on): on Earth the heat the ocean takes
+# in where cold water upwells leaves it in the western boundary currents and
+# at high latitudes (the Gulf Stream, the Kuroshio), not under the highs. An
+# ocean with no gyres (no coasts) falls back to 'sinking')
+# With RETURN_BY_TRANSPORT, each western boundary's share is also in
+# proportion to the water its gyre carries there (psi, Sverdrup's
+# streamfunction), counting only the anticyclonic (subtropical) gyres, which
+# carry the warm water poleward: their currents take the heat, not the short
+# stretches of sea between the coasts round a polar continent or the subpolar
+# gyres (without it, half the heat went into the seas round Antarctica)
+RETURN_BY_TRANSPORT = False
+RETURN_SMOOTHING = 6       # (passes of smoothing between neighbouring corners: spreads the heat over a few pixels)
+# With RETURN_EQUATORWARD_OF_WESTERLIES (and RETURN_BY_TRANSPORT), only the
+# gyres equatorward of each hemisphere's westerlies (the latitude where the
+# zonal-mean eastward stress of the wind is greatest) take the heat: the
+# subtropical gyres, not the thin anticyclonic strip under the polar
+# easterlies along a polar coast (on Earth, Antarctica's), which took ~0.4 PW
+RETURN_EQUATORWARD_OF_WESTERLIES = False
 
 # ---- the wind-driven gyres (GYRES: on with the ocean transport, or not) ----
 # The oceans' basin-wide circulation, driven by the curl of the wind's
@@ -107,6 +132,43 @@ RHO_WATER = 1025.0
 UPWELLING_SOURCE = 'contrast'
 UPWELLING_MIX = 0.4
 DEEP_WATER_AREA = 0.1
+# 'thermocline': the water entrained from below the mixed layer is colder the
+# shallower the thermocline (the top of the cold water below the warm upper
+# ocean) is there: THERMOCLINE_CONTRAST x exp(-(h - MIXED_LAYER_DEPTH) /
+# THERMOCLINE_SCALE) K colder than the surface, h the thermocline's depth (at
+# least the mixed layer's). h comes from the planet's own winds, as in a
+# 'one-and-a-half layer' ocean (a warm upper layer over still, cold water,
+# REDUCED_GRAVITY its buoyancy): in the gyres, Sverdrup's balance (see GYRES)
+# gives h^2 = h_E^2 + 2 f psi / g' (psi the Sverdrup streamfunction, 0 at
+# each eastern coast, where h = THERMOCLINE_EAST_DEPTH): shallow in the east
+# of the subtropical oceans, deepening westward to several hundred metres,
+# and rising to the surface in the subpolar gyres; near the equator (within
+# about THERMOCLINE_EQUATOR_LATITUDE, where Sverdrup's balance fails), the
+# trade winds' stress piles the warm water up in the west: h^2 = h_E^2 +
+# 2 X / (rho g'), X the eastward stress integrated westward from the eastern
+# coast (negative under easterlies). So upwelling brings up cold water in the
+# east of the oceans (Peru, California, Namibia, the equatorial cold tongue)
+# and warm water in the west (the warm pools), as on Earth. Oceans round the
+# planet and the poles keep h_E. h follows its target slowly, over
+# THERMOCLINE_DAYS (the real thermocline adjusts over months to years, as
+# waves cross the ocean), and is worked out again every THERMOCLINE_EVERY_HOURS
+# (needs the gyres' geometry; the gyres themselves need not be on). The
+# upwelled water's temperature is the sea's below the mixed layer, not the
+# local surface's: the mean surface temperature of the open sea at its
+# latitude (the same all round), less the contrast (and never warmer than
+# the local surface): so the sea cools until it reaches it, and no further
+# (a sea cooled by upwelling isn't cooled ever more). Oceans round the
+# planet and the polar seas (no gyre) have a thermocline
+# THERMOCLINE_OPEN_DEPTH deep (their upwelling water, e.g. round Antarctica,
+# barely colder than the surface)
+THERMOCLINE_CONTRAST = 15.0
+THERMOCLINE_SCALE = 100.0
+THERMOCLINE_EAST_DEPTH = 80.0
+REDUCED_GRAVITY = 0.02
+THERMOCLINE_EQUATOR_LATITUDE = 8.0
+THERMOCLINE_DAYS = 90.0
+THERMOCLINE_EVERY_HOURS = 6.0
+THERMOCLINE_OPEN_DEPTH = 300.0
 
 
 def deep_water_temperature(atmosphere, temp, sea):
@@ -200,7 +262,7 @@ def gyre_operators(atmosphere):
     return cached
 
 
-def gyre_streamfunction(atmosphere, stress):
+def gyre_streamfunction(atmosphere, stress, taper=True):
     '''psi (m^3/s) at every corner (0 at the coasts), from the wind's stress
     at each boundary (a 3D vector, N/m^2: see update)'''
     gyre = gyre_operators(atmosphere)
@@ -209,20 +271,141 @@ def gyre_streamfunction(atmosphere, stress):
     # d(psi)/dx = V = curl / (rho beta): psi at each corner is the sum, from the eastern coast westward, of -V dx
     # (psi rising westward where V is southward... : psi(x) = -integral from x to the coast east of V dx)
     v_flow = curl/(RHO_WATER*np.maximum(gyre['beta'], 1e-13))
-    psi = np.zeros(gyre['n_vertices'])
+    psi = integrate_westward(gyre, v_flow)
+    if taper:
+        psi *= gyre['taper']
+    for _ in range(GYRE_SMOOTHING):
+        psi = np.where(gyre['sea'], gyre['smooth'] @ psi, 0.0)
+    return psi
+
+
+def integrate_westward(gyre, rate):
+    '''-(the integral of rate dx from each gyre corner eastward to its
+    eastern coast), along its band (0 at the coast and outside the gyres)'''
+    total = np.zeros(gyre['n_vertices'])
     for members in gyre['order']:
         for v in members:
             if not gyre['gyre'][v]:
                 continue
             before = gyre['previous'][v]
             before = before if before >= 0 and gyre['gyre'][before] else -1
-            east = psi[before] if before >= 0 else 0.0
-            east_flow = v_flow[before] if before >= 0 else v_flow[v]
-            psi[v] = east - 0.5*(v_flow[v] + east_flow)*gyre['weight'][v]
-    psi *= gyre['taper']
+            east = total[before] if before >= 0 else 0.0
+            east_rate = rate[before] if before >= 0 else rate[v]
+            total[v] = east - 0.5*(rate[v] + east_rate)*gyre['weight'][v]
+    return total
+
+
+def zonal_sea_temperature(atmosphere, temp, sea):
+    '''the mean surface temperature of the open sea at each pixel's latitude
+    (in bands about two pixel spacings wide; K)'''
+    lat = 90 - np.degrees(atmosphere.pixel_colatitude)
+    n_bands = max(4, int(round(np.pi*constants.PLANETARY_RADIUS/np.sqrt(np.mean(atmosphere.pixel_area))/2)))
+    band = np.clip(((lat + 90)/180*n_bands).astype(int), 0, n_bands - 1)
+    weight = sea*atmosphere.pixel_area
+    total = np.bincount(band, weight*temp, n_bands); amount = np.bincount(band, weight, n_bands)
+    mean = np.where(amount > 0, total/np.maximum(amount, 1e-9), np.nan)
+    # (bands with no sea: the nearest band's)
+    have = np.flatnonzero(amount > 0)
+    mean = np.interp(np.arange(n_bands), have, mean[have])
+    return mean[band]
+
+
+def thermocline_target(atmosphere, stress):
+    '''the thermocline's depth (m) at each pixel that the winds' stress (a 3D
+    vector at each boundary, N/m^2) would hold it at (see
+    UPWELLING_SOURCE 'thermocline')'''
+    gyre = gyre_operators(atmosphere)
+    tk = atmosphere.ops.trisk
+    # Sverdrup's streamfunction (not tapered at the western coasts: the
+    # thermocline stays deep in the western boundary currents)
+    psi = gyre_streamfunction(atmosphere, stress, taper=False)
+    corners = tk.vertices/np.linalg.norm(tk.vertices, axis=1, keepdims=True)
+    lat = np.arcsin(np.clip(corners[:, 2], -1, 1))
+    f = 2*constants.ANGULAR_SPEED*np.sin(lat)
+    # the eastward stress at each corner (the mean of its boundaries')
+    east = np.stack([-np.sin(np.arctan2(corners[:, 1], corners[:, 0])), np.cos(np.arctan2(corners[:, 1], corners[:, 0])),
+                     np.zeros(len(corners))], axis=1)
+    total, count = np.zeros((len(corners), 3)), np.zeros(len(corners))
+    for ends in (tk.v_minus, tk.v_plus):
+        np.add.at(total, ends, stress)
+        np.add.at(count, ends, 1)
+    eastward = np.einsum('ij,ij->i', total/np.maximum(count, 1)[:, None], east)
+    pushed = integrate_westward(gyre, eastward)
     for _ in range(GYRE_SMOOTHING):
-        psi = np.where(gyre['sea'], gyre['smooth'] @ psi, 0.0)
-    return psi
+        pushed = np.where(gyre['sea'], gyre['smooth'] @ pushed, 0.0)
+    equatorial = np.exp(-(np.degrees(lat)/THERMOCLINE_EQUATOR_LATITUDE)**2)
+    squared = THERMOCLINE_EAST_DEPTH**2 + (1 - equatorial)*2*f*psi/REDUCED_GRAVITY \
+        + equatorial*2*pushed/(RHO_WATER*REDUCED_GRAVITY)
+    depth = np.where(gyre['gyre'] | ~gyre['sea'], np.sqrt(np.maximum(squared, 0.0)), THERMOCLINE_OPEN_DEPTH)
+    # at each pixel, the mean of its corners
+    corners_of = abs(tk.cell_to_vertex).astype(bool).astype(float)
+    return np.asarray(corners_of.T @ depth).ravel()/np.maximum(np.asarray(corners_of.sum(axis=0)).ravel(), 1)
+
+
+def western_boundary(atmosphere, sea, stress=None):
+    '''each pixel's share of the gyres' western boundary currents (m^2 of
+    sea, weighted by how close to the western coast, and with
+    RETURN_BY_TRANSPORT by the gyre's transport there: see HEAT_RETURN 'west')'''
+    cached = getattr(atmosphere, 'western_boundary', None)
+    if cached is not None and cached[0] is atmosphere.pixel_fields.land_fraction:
+        weight = cached[1]
+    else:
+        gyre = gyre_operators(atmosphere)
+        tk = atmosphere.ops.trisk
+        closeness = np.where(gyre['gyre'], 1 - gyre['taper'], 0.0)
+        corners_of = abs(tk.cell_to_vertex).astype(bool).astype(float)
+        weight = np.asarray(corners_of.T @ closeness).ravel()/np.maximum(np.asarray(corners_of.sum(axis=0)).ravel(), 1)
+        atmosphere.western_boundary = (atmosphere.pixel_fields.land_fraction, weight)
+    if RETURN_BY_TRANSPORT and stress is not None:
+        tk = atmosphere.ops.trisk
+        gyre = gyre_operators(atmosphere)
+        # (anticyclonic gyres only, f psi > 0, where the thermocline is deepened: the subtropical gyres carry the
+        # warm water poleward; the subpolar gyres, e.g. round Antarctica, don't), spread over neighbouring corners
+        # (RETURN_SMOOTHING)
+        corners = tk.vertices/np.linalg.norm(tk.vertices, axis=1, keepdims=True)
+        psi = gyre_streamfunction(atmosphere, stress, taper=False)
+        transport = np.where(gyre['gyre'], np.maximum(np.sign(corners[:, 2])*psi, 0.0)*(1 - gyre['taper']), 0.0)
+        for _ in range(RETURN_SMOOTHING):
+            transport = np.where(gyre['sea'], gyre['smooth'] @ transport, 0.0)
+        if RETURN_EQUATORWARD_OF_WESTERLIES:
+            corner_latitude = np.degrees(np.arcsin(np.clip(corners[:, 2], -1, 1)))
+            transport *= np.abs(corner_latitude) <= westerlies_latitude(atmosphere, stress, corner_latitude)
+        corners_of = abs(tk.cell_to_vertex).astype(bool).astype(float)
+        weight = np.asarray(corners_of.T @ transport).ravel()/np.maximum(np.asarray(corners_of.sum(axis=0)).ravel(), 1)
+    return weight*sea*atmosphere.pixel_area
+
+
+def westerlies_latitude(atmosphere, stress, corner_latitude):
+    '''at each corner, the |latitude| (degrees) of its hemisphere's westerlies: where the zonal-mean eastward
+    stress of the wind (stress: a 3D vector at each boundary, N/m^2) is greatest, between 20 and 70 degrees'''
+    tk = atmosphere.ops.trisk
+    midpoint = np.array(atmosphere.cartesian_coords_boundaries)
+    midpoint /= np.linalg.norm(midpoint, axis=1, keepdims=True)
+    eastward = np.einsum('ij,ij->i', stress, atmosphere.ops.boundary_east)
+    latitude = np.degrees(np.arcsin(np.clip(midpoint[:, 2], -1, 1)))
+    result = np.zeros(len(corner_latitude))
+    for sign in (-1, 1):
+        edges = np.arange(20.0, 72.5, 2.5)
+        means = [np.mean(eastward[(sign*latitude >= a) & (sign*latitude < a + 2.5)]) if np.any((sign*latitude >= a) &
+                 (sign*latitude < a + 2.5)) else -np.inf for a in edges]
+        result[np.sign(corner_latitude) == sign] = edges[int(np.argmax(means))] + 1.25
+    result[corner_latitude == 0] = 90.0
+    return result
+
+
+def thermocline_depth(atmosphere, stress):
+    '''the thermocline's depth (m) at each pixel, following its target slowly (see THERMOCLINE_DAYS)'''
+    state = getattr(atmosphere, 'thermocline', None)
+    every = max(1, int(round(THERMOCLINE_EVERY_HOURS*3600/atmosphere.dt)))
+    if state is None or state['depth'].shape != atmosphere.pixel_fields.ground_temp.shape:
+        target = thermocline_target(atmosphere, stress)
+        state = {'depth': target, 'target': target, 'steps': 0}
+        atmosphere.thermocline = state
+    elif state['steps'] % every == 0:
+        state['target'] = thermocline_target(atmosphere, stress)
+    state['steps'] += 1
+    state['depth'] += (state['target'] - state['depth'])*min(1.0, atmosphere.dt/(THERMOCLINE_DAYS*86400))
+    return state['depth']
 
 
 def gyre_heat(atmosphere, stress, temp):
@@ -299,6 +482,10 @@ def update(atmosphere):
     sinking = np.maximum(-out, 0.0)
     if UPWELLING_SOURCE == 'deep':
         below = temp - UPWELLING_MIX*(temp - deep_water_temperature(atmosphere, temp, sea))
+    elif UPWELLING_SOURCE == 'thermocline':
+        depth = np.maximum(thermocline_depth(atmosphere, stress), MIXED_LAYER_DEPTH)
+        contrast = THERMOCLINE_CONTRAST*np.exp(-(depth - MIXED_LAYER_DEPTH)/THERMOCLINE_SCALE)
+        below = np.minimum(temp, np.maximum(zonal_sea_temperature(atmosphere, temp, sea) - contrast, FREEZING))
     else:
         below = np.maximum(temp - UPWELLING_CONTRAST, FREEZING)
     heat_flux += WATER_HEAT_CAPACITY*(rising*below - sinking*temp)
@@ -310,7 +497,14 @@ def update(atmosphere):
     # (per square metre of the pixel; the ocean as a whole neither gains nor loses heat)
     per_area = heat_flux/area
     sea_area = sea*area
-    if HEAT_RETURN == 'sinking' and np.sum(sinking) > 0:
+    western = western_boundary(atmosphere, sea, stress) if HEAT_RETURN == 'west' else None
+    if western is not None and np.sum(western) > 0:
+        per_area -= np.sum(per_area*area)*western/np.sum(western)/area
+    elif HEAT_RETURN == 'thermocline' and UPWELLING_SOURCE == 'thermocline' and \
+            np.sum(sinking*(1 - contrast/THERMOCLINE_CONTRAST)) > 0:
+        warm_sinking = sinking*(1 - contrast/THERMOCLINE_CONTRAST)
+        per_area -= np.sum(per_area*area)*warm_sinking/np.sum(warm_sinking)/area
+    elif HEAT_RETURN in ('sinking', 'thermocline', 'west') and np.sum(sinking) > 0:
         per_area -= np.sum(per_area*area)*sinking/np.sum(sinking)/area
     elif sea_area.sum() > 0:
         per_area -= sea*np.sum(per_area*area)/sea_area.sum()

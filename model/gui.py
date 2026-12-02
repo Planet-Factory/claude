@@ -82,7 +82,7 @@ PLANET_FORM = [
     ('star_brightness', 'Sunlight (W/m2)', 'arriving where the sun is overhead, before reflection. Earth: 1361'),
     ('albedo', 'Albedo, without clouds (0-1)', 'sunlight reflected to space, clouds included. Earth: 0.3'),
     ('surface_albedo', 'Albedo of the ground, with clouds (0-1)', 'ground and sea, under a clear sky. Earth: 0.13'),
-    ('greenhouse', 'Greenhouse effect', 'computed: from the gases and water vapour in the air; fixed: set below',
+    ('greenhouse', 'Greenhouse effect', 'computed (the default): from the gases and water vapour in each column of air; fixed: set below',
      list(run_settings.GREENHOUSE_TYPES)),
     ('greenhouse_gases', 'Greenhouse gases (x Earth)', "computed: CO2, methane etc., as a multiple of Earth's. Earth: 1"),
     ('greenhouse_equator', 'Fixed greenhouse, equator', 'fixed: opacity to heat radiation. Earth: 7.5 (a dry planet: 6)'),
