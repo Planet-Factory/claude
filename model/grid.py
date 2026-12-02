@@ -177,6 +177,7 @@ PIXEL_FIELDS = {
     'thermal_excess': ('scalar', 0.0),           # how much warmer rising air from the heated surface is than the lowest layer (K)
     'moisture_excess': ('scalar', 0.0),          # ...and moister (kg/kg)
     'ocean_heat_flux': ('scalar', 0.0),          # heat the ocean brings to each pixel's open sea (W per m^2 of it; see ocean.py)
+    'overturning_heat_flux': ('scalar', 0.0),    # heat the overturning brings to each pixel's sea (W per m^2 of the pixel; see overturning.py)
 }
 
 # the temperature the air starts at (K), everywhere
@@ -237,6 +238,7 @@ class Pixel:
     thermal_excess = _linked('thermal_excess', 'how much warmer rising air from the heated surface is than the lowest layer (K)')
     moisture_excess = _linked('moisture_excess', '...and moister (kg/kg)')
     ocean_heat_flux = _linked('ocean_heat_flux', 'heat the ocean brings to the open sea (W m^-2)')
+    overturning_heat_flux = _linked('overturning_heat_flux', 'heat the overturning brings to the sea (W m^-2 of the pixel)')
     surface_pressure = _linked('surface_pressure', 'average surface pressure, stored as log of pressure (Pa)')
     geopotential = _linked('geopotential', 'geopotential in each layer (m^2 s^-2)')
     sigma_dot = _linked('sigma_dot', 'vertical velocity in sigma coordinates, on the layer interfaces (s^-1)')

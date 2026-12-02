@@ -67,6 +67,8 @@ FORM = [
     ('physics', 'boundary_layer', 'Boundary layer (mixing near the ground)', 'bool'),
     ('physics', 'ocean_transport', 'Ocean heat transport (currents, upwelling)', 'bool'),
     ('physics', 'sea_ice_thermodynamics', 'Sea ice with latent heat (forms and melts gradually)', 'bool'),
+    ('physics', 'ocean_overturning', 'Ocean overturning (warm seas to cold; latitudes: Earth-like)', list(run_settings.OVERTURNING_TYPES)),
+    ('physics', 'overturning_strength', '    Overturning strength (Sv)', 'float'),
 ]
 
 # the water processes: only used with water on (greyed out without it)

@@ -128,6 +128,16 @@ ocean_transport = false
 # at freezing and its heat conducted up through the ice (see
 # land_sea_processes.py); false: the sea freezes over at once below freezing
 sea_ice_thermodynamics = true
+# the ocean's overturning circulation (see overturning.py): water sinks where
+# the sea is coldest and upwells where it is warm, carrying heat to the cold
+# seas (it melts their ice from below). "latitudes": an Earth-like planet
+# (sinking poleward of 50 degrees, upwelling within 15 of the equator);
+# "coldest": any planet (sinking from the coldest tenth of the open sea,
+# the heat back to the ice edge: for tidally locked or very tilted planets);
+# "off": the slab sea moves no heat this way. On Earth it warms the planet
+# (with greenhouse_gases 1, by several K over years: the clouds amplify it)
+ocean_overturning = "off"
+overturning_strength = 20.0   # Sv (1e6 m^3/s) of water overturning (Earth: ~20-30)
 
 [planet]
 # The planet. These take effect when the model starts.

@@ -5,6 +5,7 @@ import numpy as np
 import claude_constants as constants
 import boundary_layer
 import ocean
+import overturning
 import thermodynamics
 import dynamics
 import advection
@@ -45,6 +46,8 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     boundary_layer.update(atmosphere)
     # what the surface is like, as the climate changes it (e.g. sea ice)
     land_sea_processes.update(atmosphere)
+    # the ocean's overturning circulation: heat from the warm seas to the cold ones (if on)
+    overturning.update(atmosphere)
     time_geopot_start = timelib.time()
     dynamics.update_geopotential(atmosphere)
     time_density_start = timelib.time()

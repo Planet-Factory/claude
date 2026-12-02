@@ -1577,5 +1577,38 @@ finally:
 print(f"51. only high clouds hold in longwave: as the low clouds taken away to {same51:.1e}; downward longwave at the ground "
       f"{down_all51.mean():.1f} W/m^2 with all the clouds, {down_high51.mean():.1f} with the high ones  {ok(same51 < 1e-12 and less51 and thinner51)}")
 
+# 52. the ocean's overturning (overturning.py): off, nothing changes; in both
+# modes ("latitudes", "coldest") the heat taken from the warm seas is all given
+# to the cold ones (the water's heat plus the ice's latent heat is unchanged),
+# it melts the ice there from below, and the warm seas cool
+import overturning
+saved52 = overturning.OVERTURNING
+try:
+    results52 = {}
+    for mode52 in ('off', 'latitudes', 'coldest'):
+        overturning.OVERTURNING = mode52
+        atm = ocean_planet(); f = atm.pixel_fields
+        lat52 = 90 - np.degrees(atm.pixel_colatitude)
+        f.ground_temp[:] = 300 - 40*np.sin(np.radians(lat52))**2
+        f.ice_thickness[:] = np.where(np.abs(lat52) > 60, 0.3, 0.0)   # (partly covered: 0.6 of the sea)
+        f.ground_temp[:] = np.where(np.abs(lat52) > 60, 255.0, f.ground_temp)
+        f.sea_ice[:] = np.clip(f.ice_thickness/land_sea_processes.COVERING_THICKNESS, 0, 1)
+        land_sea_processes.surface_properties(atm)
+        area52 = atm.pixel_area
+        T0, ice0, c0 = f.ground_temp.copy(), f.ice_thickness.copy(), f.ground_heat_capacity.copy()
+        overturning.update(atm)
+        energy52 = np.sum((f.ground_temp - T0)*c0*area52) + np.sum((ice0 - f.ice_thickness)*land_sea_processes.ICE_LATENT_HEAT*area52)
+        moved52 = np.sum(np.maximum(f.overturning_heat_flux*area52, 0))
+        results52[mode52] = (np.abs(f.ground_temp - T0).max() + np.abs(f.ice_thickness - ice0).max(),
+                             abs(energy52)/max(moved52*atm.dt, 1e-30),
+                             bool(np.sum(ice0 - f.ice_thickness) > 0), bool(f.ground_temp[np.abs(lat52) < 10].mean() < T0[np.abs(lat52) < 10].mean()))
+finally:
+    overturning.OVERTURNING = saved52
+off52 = results52['off'][0] == 0
+good52 = all(results52[m][1] < 1e-9 and results52[m][2] and results52[m][3] for m in ('latitudes', 'coldest'))
+print(f"52. ocean overturning: off changes nothing: {off52}; energy kept to {results52['latitudes'][1]:.1e} (latitudes), "
+      f"{results52['coldest'][1]:.1e} (coldest) of the heat moved; melts the ice, cools the tropical sea: "
+      f"{results52['latitudes'][2:]} {results52['coldest'][2:]}  {ok(off52 and good52)}")
+
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

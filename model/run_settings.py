@@ -28,7 +28,8 @@ DEFAULTS = {
                 'convective_adjustment': True, 'sponge': 'waves',
                 'surface_drag': 'auto', 'moisture': True, 'evaporation': True, 'condensation': True,
                 'moist_convection': True, 'clouds': True, 'vapour_absorbs_sunlight': True,
-                'boundary_layer': True, 'ocean_transport': False, 'sea_ice_thermodynamics': True},
+                'boundary_layer': True, 'ocean_transport': False, 'sea_ice_thermodynamics': True,
+                'ocean_overturning': 'off', 'overturning_strength': 20.0},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3, 'surface_albedo': 0.13,
                'greenhouse': 'computed', 'greenhouse_gases': 1.0,
@@ -42,6 +43,7 @@ SEA_CHOICES = ('none', 'below sea level', 'land map', 'everywhere')       # (as 
 SPONGE_TYPES = ('all', 'waves')
 GREENHOUSE_TYPES = ('computed', 'fixed')
 DRAG_TYPES = ('auto', 'linear', 'mixed', 'quadratic')
+OVERTURNING_TYPES = ('off', 'latitudes', 'coldest')
 
 # settings that are no longer used: skipped (with no error) in older files
 RETIRED = {('output', 'plot_every_steps'),    # now plot_every_seconds
@@ -133,6 +135,10 @@ def check(settings, path='settings', settings_folder=None):
         fail(f'physics.sponge must be one of {", ".join(SPONGE_TYPES)}')
     if settings['physics']['surface_drag'] not in DRAG_TYPES:
         fail(f'physics.surface_drag must be one of {", ".join(DRAG_TYPES)}')
+    if settings['physics']['ocean_overturning'] not in OVERTURNING_TYPES:
+        fail(f'physics.ocean_overturning must be one of {", ".join(OVERTURNING_TYPES)}')
+    if not settings['physics']['overturning_strength'] >= 0:
+        fail('physics.overturning_strength cannot be negative')
     check_terrain(settings, fail, settings_folder)
 
 
@@ -235,6 +241,9 @@ def apply_physics(settings):
     boundary_layer.BOUNDARY_LAYER = bool(physics['boundary_layer'])
     import ocean
     ocean.OCEAN_TRANSPORT = bool(physics['ocean_transport'])
+    import overturning
+    overturning.OVERTURNING = physics['ocean_overturning']
+    overturning.OVERTURNING_STRENGTH = float(physics['overturning_strength'])
     import land_sea_processes
     land_sea_processes.SEA_ICE_THERMODYNAMICS = bool(physics['sea_ice_thermodynamics'])
     drag = physics['surface_drag']
