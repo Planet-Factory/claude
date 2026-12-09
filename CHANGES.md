@@ -460,3 +460,37 @@ No new physics: the defaults changed, after `DYNAMICS_ASSESSMENT.md` section 32.
 - Called each step after `land_sea_processes.update` (`simulation.py`). New pixel field `overturning_heat_flux` (W/m², saved in the states). The settings are in `run_settings.py`, `settings.toml` and the GUI's physics settings.
 - **New check 52** (`check_model.py`): off changes nothing; in both modes the energy (the sea's heat plus the ice melted) is kept to ~1E-11 of the heat moved, the ice melts and the tropical sea cools. All checks pass, and the regression test is unchanged.
 - **Tested** (DYNAMICS_ASSESSMENT section 38): on Earth it warms the planet (the clouds amplify it), so it settles only with `greenhouse_gases` lowered to ~0.88-0.90 (`coldest` 40 Sv: 16.5 C, 1.75 PW out of the tropics; `latitudes` 20 Sv: ~2.3 PW, Earth's shape), and scores about as the model without it. On a tidally locked aquaplanet `coldest` keeps the day side open (33-35 C) where without it the ice covers it. Started from scratch at 0.90, Earth settles in a colder climate (13 C, the Southern Ocean frozen) than when carried on from a warm state. **Not adopted as a default.**
+
+- **A warning** (`overturning.check_latitudes`, added 2-3 Dec). `"latitudes"` assumes an Earth-like planet, so it prints a warning once, suggesting `"coldest"`, when the axial tilt is above 45 degrees. Once the running means have settled (after 60 days) it also warns when a hemisphere has no sea poleward of 50 degrees, when its polar sea is not colder than its tropical sea, or when over a quarter of the tropical sea is frozen (as on a tidally locked planet). On saved states it says nothing for Earth and warns for the locked planet.
+
+## 27. Snow on land (an option, off) (December 2026)
+
+- **New module `snow.py`** and setting `[physics] snow_on_land` (false). Where the 2 m air over land is below freezing (`SNOWFALL_TEMP`, 0 C), the land's precipitation is kept as snow (`snow.catch`, called from `moisture.rain`). It goes into a new pixel field `snow` (kg of water per m² of land, i.e. mm), up to `SNOW_MOST` (2,000 mm); the rest runs off, as glaciers flow away.
+- **Melting** (`snow.update`, each step after the ground's temperature is updated): the ground's heat above 0 C melts the snow. The latent heat (3.34E5 J/kg) is taken from the ground, and the water goes to the soil (what would overfill it runs off).
+- **Albedo** (`snow.add_albedo`, at the end of `land_sea_processes.surface_properties`): the land's albedo rises toward the snow's in proportion to its depth, fully at 20 mm (`SNOW_MASKING_DEPTH`).
+  - The snow's albedo is 0.65 in the open (tundra, ice sheets) and 0.35 where forests stand above it.
+  - It falls toward 0.45 as the ground warms from −10 to 0 C (melting snow).
+  - Forests are where the warmest month is above 10 C, Köppen's tree line. New pixel fields: `month_temp`, a 30-day running mean of the 2 m air, and `warmest_month`, its yearly peak, which falls 5 K a year so that it follows a changing climate.
+  - On a start without them (a state saved without snow), the warmest month starts 30 K above the 2 m air, so that the forests are not first taken for tundra.
+- `regrid.py` keeps the snow non-negative and on land only. The settings are in `run_settings.py`, `settings.toml` and the GUI's physics settings, with the water processes.
+- **New check 53** (`check_model.py`): off changes nothing; the snowfall's water is kept; the heat of melting equals the latent heat of the snow melted (to ~6E-13); the water is kept through melting; the albedo of open and forest snow is exact. All 54 checks pass, and the regression test is unchanged.
+- **Why:** without snow all land reflects 13% of the sunlight, so the Antarctic interior was scored as tundra, and the winter continents absorbed as much sunlight as a forest in summer.
+- **Tested** (DYNAMICS_ASSESSMENT sections 41-42): +3 to +4 biome alone. With the default greenhouse it cools the planet ~0.4 K a year through the Arctic sea ice, so it needs `greenhouse_gases` ~1.03 alone, or ~1.06 with convective momentum transport. **The default since 9 Dec 2026** (section 29).
+
+## 28. Convective momentum transport (an option, off) (December 2026)
+
+- **New function `moisture.convective_momentum_transport`** and setting `[physics] convective_momentum_transport` (false), called in `moisture.rain` straight after the convection.
+  - Where deep convection rains (`convection_top` < 1), the wind on each boundary (both components) is relaxed toward its mass-weighted mean over the layers the convection spans (the deeper of the boundary's two pixels'), over `CMT_TIMESCALE` (12 hours).
+  - The column's momentum is kept. The kinetic energy lost returns as heat to the two pixels (a pixel's share is the mean over its boundaries).
+- **Why:** the updraughts and downdraughts of deep convection carry momentum (Gregory et al. 1997), and the model had none. On an aquaplanet, without it the tropical upper winds superrotate and the eddies' momentum flux runs equatorward; with it the trades, westerlies, subtropical highs and dry subtropics appear (DYNAMICS_ASSESSMENT section 41).
+- **New check 54:** the column's momentum is kept, the wind is mixed toward its mean (to ~3E-15), the layers above the convection are unchanged, and the air is warmed by the energy lost.
+- **Tested on Earth:** the winds barely change, but the excess rain falls (stations ×1.44 to ×1.1) and the biome score rises ~3 points over three years. It dries the monsoons too. **The default since 9 Dec 2026, with snow on land** (section 29).
+
+## 29. Snow on land and convective momentum transport on by default, with `greenhouse_gases` 1.06 (December 2026)
+
+- **New defaults:** `[physics] snow_on_land = true` (`snow.SNOW_ON_LAND`), `[physics] convective_momentum_transport = true` (`moisture.CONVECTIVE_MOMENTUM_TRANSPORT`), and `[planet] greenhouse_gases = 1.06` (`claude_constants.GREENHOUSE_GASES`), in the modules, `run_settings.py` and `settings.toml`. The GUI's explanation of the greenhouse gases now gives Earth's as 1.06.
+- **Why:** over five years from the same settled state the two options together score 51.9 / 58.7 (biome / graded) at 1,200 pixels against the previous default's 46.1 / 55.7, and 51.8 / 58.6 against 46.6 / 56.0 at 2,400; 4,800 pixels gained as much in its first three years (DYNAMICS_ASSESSMENT sections 41-42). The snow cools the planet through the Arctic sea ice, and 1.06 holds the 2 m air steady at 1,200 pixels. At 2,400 and 4,800 the planet still cools slowly (~0.1 K a year), and ~1.07 may suit them better.
+- **For a planet without water** (or with both options off), 1.06 holds in ~3.7 W/m² more than 1: set `greenhouse_gases` 1 to keep the previous calibration.
+- **`check_model.py`:** check 44 (runoff) now sets snow on land off, since it checks that all the rain reaches the soil (check 53 checks the snow). All 54 checks pass.
+- **Regression baselines** (dry and moist) updated: the moist run has the convective momentum transport, and both the greater greenhouse gases.
+- **Unchanged:** runs carried on from a state saved without snow start with no snow, and with the warmest month 30 K above the 2 m air (`snow.WARMEST_MONTH_START`).

@@ -178,6 +178,10 @@ PIXEL_FIELDS = {
     'moisture_excess': ('scalar', 0.0),          # ...and moister (kg/kg)
     'ocean_heat_flux': ('scalar', 0.0),          # heat the ocean brings to each pixel's open sea (W per m^2 of it; see ocean.py)
     'overturning_heat_flux': ('scalar', 0.0),    # heat the overturning brings to each pixel's sea (W per m^2 of the pixel; see overturning.py)
+    # snow on land (see snow.py; all zero with it off)
+    'snow': ('scalar', 0.0),                     # snow on the pixel's land (kg of water per m^2 of land, i.e. mm)
+    'month_temp': ('scalar', 0.0),               # 30-day running mean of the 2 m air (K; 0: not yet begun)
+    'warmest_month': ('scalar', 0.0),            # ...its yearly peak, the warmest month, for the tree line (K)
 }
 
 # the temperature the air starts at (K), everywhere
@@ -277,6 +281,9 @@ class Pixel:
     runoff_total = _linked('runoff_total', 'all the water run off the land since the run began (kg per m^2 of land)')
     cloud_fraction = _linked('cloud_fraction', 'fraction of each layer that is cloud (0-1)')
     cloud_cover = _linked('cloud_cover', 'fraction of the sky covered by cloud (0-1)')
+    snow = _linked('snow', "snow on the pixel's land (kg of water per m^2 of land)")
+    month_temp = _linked('month_temp', '30-day running mean of the 2 m air (K)')
+    warmest_month = _linked('warmest_month', 'the warmest month: the yearly peak of month_temp (K)')
 
     def __init__(self, lat: float, lon: float, init_temps: NDArray):
         # latitude of pixel centre (radians)

@@ -11,6 +11,7 @@ import dynamics
 import advection
 import convection
 import land_sea_processes
+import snow
 import moisture
 from claude_plotting import plotting, zonal_visualisation, advection_diagnostic_plotting, plot_voxel
 
@@ -40,6 +41,8 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     # calculated with the winds, and heat is carried in flux form; see
     # dynamics.update_winds)
     thermodynamics.update_temp(atmosphere, sun_lon, time)
+    # snow on land melting, as the ground warms (if on)
+    snow.update(atmosphere)
     # the ocean's transport of heat in the sea's mixed layer (if on)
     ocean.update(atmosphere)
     # the boundary layer's mixing of the heat and water the surface gave the lowest layer (if on)

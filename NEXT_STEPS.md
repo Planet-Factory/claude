@@ -8,6 +8,27 @@ The work so far, and what was tried and dropped, is in `HISTORY.md`; the details
 | **M** | about a week |
 | **L** | several weeks, including testing |
 
+## The new default (9 December 2026)
+
+**Snow on land and convective momentum transport are now on by default, with `greenhouse_gases` 1.06** (`DYNAMICS_ASSESSMENT.md` sections 41-42, `CHANGES.md` section 29). Five years from the same settled state, biome / graded:
+
+| Pixels | New default | Previous default | Gain |
+|---|---|---|---|
+| 1,200 | 51.9 / 58.7 | 46.1 / 55.7 | +5.8 / +3.0 |
+| 2,400 | 51.8 / 58.6 | 46.6 / 56.0 | +5.1 / +2.6 |
+| 4,800 (years 1-3) | 53.0 / 59.6 | 48.4 / 56.7 | +4.6 / +2.9 |
+
+- **What it changed:** the ice caps (the Antarctic interior was scored as tundra) and the boreal forests' edges; less excess rain (the stations' rain ×1.1-1.25, against ×1.35-1.5); arid climates over 22-28% of the land (Earth 27).
+- **What it didn't:** the trades and eddies, the monsoon's timing, the subtropical highs.
+- **New weaknesses:**
+  - **more of the rain loss is now too dry** (~6.5 points at 1,200 pixels, ~9 at 2,400; previously ~5), largely the monsoons, which the convective momentum transport dries;
+  - **taiga scored as tundra** (~3.5% of the land): the snow lingers and the summers are too cold;
+  - **the northern sea ice grows slowly at higher resolution** (at 4,800 pixels 0.081 to 0.097 over five years, against 0.087 on the previous default; 2,400 pixels cools ~0.1 K a year): `greenhouse_gases` ~1.07 may suit 2,400 pixels and above better.
+- **Still running:** 4,800 pixels' years 4-5, to complete `DYNAMICS_ASSESSMENT.md` section 42.
+- **Next:** the too-wet tropics (savanna scored as rainforest; section 2).
+
+The table below is the previous default's, measured on 23 November; it has not been measured again in full for the new one.
+
 ## Where the model stands (23 November 2026)
 
 **The defaults since 18 November:** the greenhouse follows each column's own water (`greenhouse = "computed"`), with the ocean transport off and no snow on land. The table shows two years of Earth at 2,400 pixels (run NC3, days 10220-10951). It is measured like-for-like against a year of the old default (the fixed greenhouse, run OCY), with the same scripts (`DYNAMICS_ASSESSMENT.md` section 34). Eight run-years of the new default's control (NC, NCP, NC3) score biome 46.7-49.0 (mean ~47.6) and graded 54.7-57.1 (mean ~56). A single year varies by about ±1.5 points.
@@ -87,9 +108,15 @@ The work so far, and what was tried and dropped, is in `HISTORY.md`; the details
 - radiative cooling aloft (a vapour band, two attempts);
 - the moisture transport's numerics (the vertical advection too: `DYNAMICS_ASSESSMENT.md` section 31);
 - resolution;
-- the ocean's heat (Q-flux).
+- the ocean's heat (Q-flux);
+- the stability (3 Dec, `DYNAMICS_ASSESSMENT.md` section 40): six patches that cut it by 5-12 K leave the deserts' rain unchanged;
+- the deserts' soil (5 Dec, section 41): emptying it over Earth's deserts gains only 1-2 points.
 
 **Candidates:**
+- **The deserts' own loop of rain and evaporation (diagnosed 3 Dec, `DYNAMICS_ASSESSMENT.md` section 40).**
+  - **The problem:** the deserts don't import moisture. They rain 1-3 mm/day of their own evaporation (Earth ~0.1-0.7), fed at low levels by the wet land around them.
+  - **The winds:** weak, and westerly over the Sahara, Arabia, Australia and the Kalahari, where Earth's are the trades. Stronger trades would bring dry air in (section 3).
+  - **Over SW Asia** the loop takes the spring heating as latent heat (Arabia 2.6 mm/day, Earth ~0.2), which may be why the monsoon is late (section 41).
 - **Monsoon heating (tested 10 Nov: a weak lever on the deserts).**
   - **The problem:** the Indian monsoon is ~2 months late (India's rain peaks in August-October; on the new default in September, at 3.8 mm/day, with only 1.2-2.1 in June-July and a 1.9 mean against Earth's ~3.3) and its winds are half Earth's. The monsoon's north-south upper-tropospheric temperature gradient reverses on time, in May, but reaches only ~1 K against Earth's ~4 K. The heating stops below 200 hPa, and the spring plateau is cloudy and rainy (`DYNAMICS_ASSESSMENT.md` section 23).
   - **Not the problem (checked 5 Nov):** Tibet's height on the grid (only ~470 m low) and its heating of the air above it (~5 K warmer than its latitude in summer, as on Earth).
@@ -140,6 +167,7 @@ The work so far, and what was tried and dropped, is in `HISTORY.md`; the details
 - **Over the tropical seas** the lowest layer is at 64% humidity, 12.8 g/kg short of saturation at the sea's temperature.
 
 **Candidates:**
+- **Convective momentum transport (the default since 9 Dec; `DYNAMICS_ASSESSMENT.md` sections 41-42).** The station rain fell from ×1.44 to ×1.1-1.2, and the too-wet loss by 2-3 points. But the monsoons dried, and the too-dry loss rose: a monsoon that survives it is the open question.
 - **A lower evaporation coefficient (tested 23-24 Nov, `DYNAMICS_ASSESSMENT.md` section 34): not adopted.**
   - **It is a strong lever:** the surface sheds the heat as sensible heat and longwave instead, so the rain is not fixed by the radiation alone.
     - `EVAPORATION_COEFF` 0.6E-3 gives rain 2.85 mm/day, latent heat 83 and sensible heat ~19 W/m² (Earth's split), and the stations' rain ×1.12.
@@ -174,6 +202,14 @@ Measured again on the new default (23 Nov, the table above):
 - **The missing northern low is mostly a summer high.** In June-August the pressure rises all the way to the pole (the sea at 55-70N 1,024-1,026 hPa, Earth ~1,011), with the seas 8-11 hPa above the land. It is the same in every run and on the old default; nothing tested moves it. In winter the lows are 4-13 hPa too shallow.
 - **The northern seas are frozen** (section 5): a prescribed 60 W/m² into the North Atlantic and North Pacific (taken from the tropical sea) halves the ice and deepens the winter lows by 9 hPa (+1.8 graded), but leaves the storms and the summer high unchanged.
 - **Sea drag 0.8E-3 and the sponge from σ 0.1 together** (CSP): two years 48.8 / 57.4 and 46.9 / 56.5 (mean 47.9 / 57.0, within the noise); the southern trough 3 hPa deeper and the southern westerlies and eddies stronger in both years, but more rain (3.75 mm/day) and 0.9 K warmer: not adopted.
+
+**Tested 4-7 Dec** (`DYNAMICS_ASSESSMENT.md` section 41):
+- **The trades are ~60% of Earth's** (−2.5 to −3 m/s against −4 to −5) and ~0 at ±25°.
+  - **Not the drag:** the stress per unit of wind is Earth-like.
+  - **The eddies are weak:** half Earth's kinetic energy and a quarter of its momentum convergence, though they carry Earth's heat.
+- **On an aquaplanet the deep convection reverses the eddies' momentum flux,** and convective momentum transport fixes it.
+  - On Earth the flux is already poleward, and convective momentum transport barely moves the winds.
+  - Nor do limits on the deep convection, the sponge, the drag, the boundary layer, the hyperviscosity, rough land or 2,400 pixels.
 
 **Likely causes:**
 - **The mid-latitude troposphere is too stable** (~46 against ~33 K on the new default; ~40 on the old) because the grey scheme has no upper-tropospheric cooling: see section 2. Confirmed on 24-25 Nov as the main lever for the storms (`DYNAMICS_ASSESSMENT.md` section 35.5).
@@ -235,7 +271,7 @@ Measured again on the new default (23 Nov, the table above):
     - **Made cooler** (D 2.068 at exponent 0.6, with the ocean transport: GX6OK), year 1 matched the control's biome score with +2.5 graded, the tropics +1.8 C and rain 3.16 mm/day. But it drifts cold, and in year 2 it scores 42.9 / 54.5 (control 47.8 / 56.7), with the best temperatures so far: the tropics −0.1 C, a tropical sea of 27.6 C, and rain 2.98 mm/day with latent heat 86 W/m². GX8OC (0.8, D 2.220) is 43.8 / 56.2 in year 2.
     - **No version deepens the subpolar low or strengthens the westerlies;** the jets and eddies weaken as the gradient falls (section 3).
   - **Worth revisiting** once the circulation is better: it is the best setting for the temperatures and the water cycle, and needs no code (two constants).
-- **Snow on land (S-M).** At the moment all land reflects 13%, and snow is treated as rain. Snow cover would brighten the northern continents in winter and spring, with the heat of melting delaying the spring warm-up. It would go in `land_sea_processes.py`, beside sea ice.
+- **Snow on land (the default since 9 Dec, `DYNAMICS_ASSESSMENT.md` sections 41-42).** It fixed the Antarctic interior (scored as tundra without it) and part of the boreal forests. It cools the planet through the Arctic sea ice, so the default greenhouse is 1.06. Left: taiga scored as tundra (~3.5% of land), where the snow lingers and the summers are too cold.
 - **The ground-air heat exchange per surface type.** An option exists for rough land (`SURFACE_HEAT_TRANSFER_COEFF_LAND`).
 - Several of the rain fixes above also move the temperature boundaries.
 
@@ -245,7 +281,7 @@ Measured again on the new default (23 Nov, the table above):
 - **the grey scheme** has no window and one greenhouse strength;
 - **the grey band is too sensitive to the water in dry columns** (Sahara: halving the water lowers the DLR by 52 W/m², the empirical formulas by 12-22). Refitting within the one- and two-band family can't fix this without moving the air's cooling upward and warming the planet (`DYNAMICS_ASSESSMENT.md` section 33). It wasn't checked against a line-by-line-calibrated code (RRTMG was not available);
 - **the model has two climates with the same settings** (`DYNAMICS_ASSESSMENT.md` section 38.3): at `greenhouse_gases` 0.90 with the overturning on, a run from scratch settles at 13 C with the Southern Ocean frozen, and one carried on from a warm state at 16.5 C. The ice and the clouds hold either;
-- **the climate sensitivity is far too high** (section 33). ±2% sunlight runs are still drifting apart after eight years, with an effective feedback of ~0.3-0.6 W/m²/K (Earth ~1.1-1.3): over 6 K per doubled CO2. The longwave feedback is Earth-like. The excess has three parts: the clouds' sunlight feedback (~+0.75-0.95 W/m²/K, Earth ~+0.3), from the steep ramp of cloud with humidity (none at 80%, full at 100%) and clouds that hold in no longwave; at 40-65°, the sea ice (+0.4-0.5; there is no snow on land); and warming that stays at the ground there (lapse rate −0.2 to −0.5). The old fixed greenhouse hid it behind a longwave without a vapour feedback. This matters for planets far from Earth's climate more than for Earth;
+- **the climate sensitivity is far too high** (section 33). ±2% sunlight runs are still drifting apart after eight years, with an effective feedback of ~0.3-0.6 W/m²/K (Earth ~1.1-1.3): over 6 K per doubled CO2. The longwave feedback is Earth-like. The excess has three parts: the clouds' sunlight feedback (~+0.75-0.95 W/m²/K, Earth ~+0.3), from the steep ramp of cloud with humidity (none at 80%, full at 100%) and clouds that hold in no longwave; at 40-65°, the sea ice (+0.4-0.5; there is no snow on land); and warming that stays at the ground there (lapse rate −0.2 to −0.5). The old fixed greenhouse hid it behind a longwave without a vapour feedback. This matters for planets far from Earth's climate more than for Earth. Measured again on 2-3 Dec (section 39): ~−1.4 W/m²/K in year 2, with the clouds' sunlight feedback ~+0.9 (by default they have no longwave effect);
 - **the top two layers** are ~40 K too warm, because the grey stratosphere cannot radiate away ozone's sunlight;
 - **the stratosphere** has only two layers (uneven layers exist as an option, but more layers tipped the model cold and cloudy, because the clouds and convection are tuned to 20 even ones).
 
@@ -258,7 +294,6 @@ Measured again on the new default (23 Nov, the table above):
 
 ## 7. Features still missing
 
-- **Snow on land** (section 5).
 - **An elliptical orbit:** Earth's changes the sunlight by ±3.5% over the year (**S**).
 - **More planet settings:** the air's composition (gas constant, heat capacity) for other planets (**S**).
 - **Extra pixels from a settings file:** `build_atmosphere(n, extra_points=...)` supports them, but the settings don't (**S**).

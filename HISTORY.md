@@ -552,9 +552,42 @@ This was the largest single gain:
 - **It conserves energy** (check 52) and moves heat from the warm seas to the cold ones, melting the sea ice from below.
 - **On Earth it warms the planet,** three-quarters through the clouds, so it settles only with less greenhouse gas: `coldest` 40 Sv at 0.90 (16.5 C, 1.75 PW out of the tropics), `latitudes` 20 Sv at ~0.89 (~2.3 PW, Earth's shape). The scores are about the model's without it; the sea ice 0.10 against 0.12.
 - **From scratch Earth settles in a colder climate** (13 C, the Southern Ocean frozen) than carried on from a warm state, with either form: the model has two climates, and the spin-up picks one.
-- **A tidally locked aquaplanet:** without heat transport it freezes over (−55 C); with `coldest` it keeps an open sea (33-35 C) under the sun. On planets tilted 70-90 degrees `coldest` moves the heat to the colder hemisphere; `latitudes` fails on both kinds.
+- **A tidally locked aquaplanet:** without heat transport it freezes over (around −55 C); with `coldest` it keeps an open sea (33-35 C) under the sun. On planets tilted 70-90 degrees `coldest` moves the heat to the colder hemisphere; `latitudes` fails on both kinds.
 - **Planets tilted 90 degrees stop on day ~1,769** (surface pressure negative near a pole), with or without the option.
 - **Not adopted:** the option stays off.
+
+## 2-3 December: the sensitivity, the highs and the deserts measured again
+
+**No defaults changed.** A warning was added for the overturning's Earth form on planets unlike Earth (`CHANGES.md` section 26). Details are in `DYNAMICS_ASSESSMENT.md` section 39.
+- **The climate is very sensitive, mostly through the clouds:** their sunlight feedback is ~+0.9 W/m²/K, with no longwave effect to offset it. Left for now: a cloud retune would be long.
+- **The subtropical highs haven't changed since October** (6-8 hPa too weak). The mid-latitude air is more stable: 44-50 K, against 37-43 on the old greenhouse (Earth ~33).
+- **The deserts are drier than on the old greenhouse** (1.85 against 2.73 mm/day), but the air still doesn't sink over them.
+- **`ocean_overturning = "latitudes"` as the default: not recommended.** From scratch it scores 33-43 biome.
+
+## 3 December: the stability and the deserts' water
+
+**No model code changed.** Details are in `DYNAMICS_ASSESSMENT.md` section 40.
+- **Why the air is more stable:** the computed greenhouse makes dry and cold columns transparent, and the tropical sea is too warm.
+- **Making it less stable** (six patches) doesn't dry the deserts, and scores within the noise. The stability is not their lever.
+- **The deserts' rain is a local loop of rain and evaporation** (1-3 mm/day, Earth ~0.1-0.7), fed at low levels from the wet land around them in weak, westerly winds. The trades are ~60% of Earth's and ~0 at ±25°.
+
+## 4-7 December: the weak trade winds; convective momentum transport and snow on land
+
+**Two new options, off by default:** `[physics] convective_momentum_transport` and `snow_on_land` (`CHANGES.md` sections 27-28). Details are in `DYNAMICS_ASSESSMENT.md` section 41.
+- **On an aquaplanet the deep convection reverses the eddies' momentum flux.** Convective momentum transport (CMT), which the model lacked, fixes it.
+- **On Earth the flux is already poleward:** the trades are weak because the eddies are (half Earth's kinetic energy, a quarter of its momentum convergence). Nothing tested made the trades Earth-like.
+- **CMT on Earth:** +3 biome over three years, and the station rain from ×1.44 to ×1.1, but it dries the monsoons.
+- **Snow on land** fixes the Antarctic interior (scored as tundra without it) and the boreal forests' edges. It cools the planet through the Arctic sea ice unless the greenhouse is raised a little.
+- **Together, with `greenhouse_gases` 1.06:** 51.7 / 58.3 over five years against 46.1 / 55.7 (+5.6 / +2.6), steady, and about +5 at 2,400 pixels. The trades themselves are unchanged.
+- **Proposed as the new default.** The user agreed, subject to a test at three resolutions.
+
+## 7-9 December: snow on land and convective momentum transport become the defaults
+
+**New defaults:** `snow_on_land` and `convective_momentum_transport` on, `greenhouse_gases` 1.06 (`CHANGES.md` sections 27-29). Details are in `DYNAMICS_ASSESSMENT.md` section 42.
+- **The two options were written into the model** (checks 53-54) and compared with the previous default over five years at 1,200, 2,400 and 4,800 pixels, from the same settled state.
+- **The gain held at every resolution:** +5.8 / +3.0 at 1,200 pixels, +5.1 / +2.6 at 2,400, and +4.6 / +2.9 over the first three years at 4,800.
+- **The cost:** more of the rain loss is now too dry (the monsoons), and at 2,400 pixels and above the planet cools slowly, with the northern sea ice growing.
+- **Adopted on 9 December;** the regression baselines were updated.
 
 ---
 
@@ -572,3 +605,4 @@ Earth runs with the defaults of the time. The numbers are not strictly comparabl
 | 2 Nov | surface resistance (2,400, 3-yr) | 45.4 | 54.1 |
 | 4 Nov | rain evaporation (2,400, 3-yr) | 45.4 | 54.0 (pooled 54.7) |
 | 18 Nov | greenhouse from each column's water (2,400, 3 runs x 2 yrs, ocean off) | 48.2 | 56.1 |
+| 9 Dec | snow on land, convective momentum transport, greenhouse 1.06 (2,400, 5 yrs; 1,200: 51.9 / 58.7) | 51.8 | 58.6 |

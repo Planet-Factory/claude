@@ -21,6 +21,7 @@ import numpy as np
 
 import claude_constants as constants
 import moisture
+import snow
 
 # ---- sea ice ----
 
@@ -154,6 +155,8 @@ def surface_properties(atmosphere):
     if DRY_LAND_ALBEDO > 0 and moisture.clouds_on(atmosphere):
         # (dry land brighter: see DRY_LAND_ALBEDO)
         fields.albedo[:] += land*(DRY_LAND_ALBEDO - constants.SURFACE_ALBEDO)*land_dryness(fields)
+    # (snow-covered land brighter, if on: see snow.py)
+    snow.add_albedo(atmosphere, moisture.surface_albedo(atmosphere))
     # (land: its surface layer, with two layers of ground: see constants.GROUND_LAYERS)
     land_capacity = constants.GROUND_DAILY_HEAT_CAPACITY if constants.GROUND_LAYERS == 2 else constants.GROUND_HEAT_CAPACITY
     fields.ground_heat_capacity[:] = (land*land_capacity

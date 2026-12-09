@@ -138,6 +138,15 @@ sea_ice_thermodynamics = true
 # (with greenhouse_gases 1, by several K over years: the clouds amplify it)
 ocean_overturning = "off"
 overturning_strength = 20.0   # Sv (1e6 m^3/s) of water overturning (Earth: ~20-30)
+# snow on land (see snow.py): below freezing the land's precipitation is kept
+# as snow, which brightens the land (less under forests) and melts in spring.
+# On Earth it gives the ice sheets and the boreal forests their climates
+# (DYNAMICS_ASSESSMENT.md, sections 41-42)
+snow_on_land = true
+# deep convection mixes the wind through the layers it spans (convective
+# momentum transport, see moisture.convective_momentum_transport). On Earth
+# it cuts the excess tropical rain
+convective_momentum_transport = true
 
 [planet]
 # The planet. These take effect when the model starts.
@@ -175,10 +184,12 @@ surface_albedo = 0.13     # with clouds: the albedo of the ground and sea under 
 greenhouse = "computed"
 # with "computed": the planet's well-mixed greenhouse gases, as a multiple of
 # Earth's (1). 0: only water vapour's greenhouse effect (~85 W/m^2 less
-# heat held in, for Earth); ~1.06 holds in ~3.7 W/m^2 more, about what
+# heat held in, for Earth); +0.06 holds in ~3.7 W/m^2 more, about what
 # doubling Earth's carbon dioxide does. (Scaled for the surface pressure, as
-# below)
-greenhouse_gases = 1
+# below.) 1.06 (the default) calibrates the model to Earth's climate with
+# snow on land and convective momentum transport on (DYNAMICS_ASSESSMENT.md,
+# section 41); with both off, 1
+greenhouse_gases = 1.06
 # with "fixed": how opaque the whole atmosphere is to the heat
 # (infrared) radiation from the ground, at the equator and at the poles
 # (varying smoothly in between). 0: no greenhouse effect; larger values trap

@@ -64,6 +64,8 @@ FORM = [
     ('physics', 'moist_convection', '    Moist convection (thunderstorms)', 'bool'),
     ('physics', 'clouds', '    Clouds (reflect sunlight)', 'bool'),
     ('physics', 'vapour_absorbs_sunlight', '    Water vapour absorbs sunlight', 'bool'),
+    ('physics', 'convective_momentum_transport', '    Thunderstorms mix the wind (momentum transport)', 'bool'),
+    ('physics', 'snow_on_land', '    Snow on land (brightens it; melts in spring)', 'bool'),
     ('physics', 'boundary_layer', 'Boundary layer (mixing near the ground)', 'bool'),
     ('physics', 'ocean_transport', 'Ocean heat transport (currents, upwelling)', 'bool'),
     ('physics', 'sea_ice_thermodynamics', 'Sea ice with latent heat (forms and melts gradually)', 'bool'),
@@ -72,7 +74,8 @@ FORM = [
 ]
 
 # the water processes: only used with water on (greyed out without it)
-WATER_PROCESSES = ('evaporation', 'condensation', 'moist_convection', 'clouds', 'vapour_absorbs_sunlight')
+WATER_PROCESSES = ('evaporation', 'condensation', 'moist_convection', 'clouds', 'vapour_absorbs_sunlight',
+                   'convective_momentum_transport', 'snow_on_land')
 
 # the planet's settings, in the second tab: (name, label, explanation)
 PLANET_FORM = [
@@ -86,7 +89,7 @@ PLANET_FORM = [
     ('surface_albedo', 'Albedo of the ground, with clouds (0-1)', 'ground and sea, under a clear sky. Earth: 0.13'),
     ('greenhouse', 'Greenhouse effect', 'computed (the default): from the gases and water vapour in each column of air; fixed: set below',
      list(run_settings.GREENHOUSE_TYPES)),
-    ('greenhouse_gases', 'Greenhouse gases (x Earth)', "computed: CO2, methane etc., as a multiple of Earth's. Earth: 1"),
+    ('greenhouse_gases', 'Greenhouse gases (x Earth)', "computed: CO2, methane etc., as a multiple of Earth's. Earth: 1.06 (the model's calibration)"),
     ('greenhouse_equator', 'Fixed greenhouse, equator', 'fixed: opacity to heat radiation. Earth: 7.5 (a dry planet: 6)'),
     ('greenhouse_poles', 'Fixed greenhouse, poles', 'fixed: Earth: 1.9 (a dry planet: 1.5)'),
     ('surface_pressure', 'Sea-level pressure (hPa)', 'how much air the planet has (less over mountains). Earth: 1013'),

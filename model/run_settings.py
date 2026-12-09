@@ -29,10 +29,11 @@ DEFAULTS = {
                 'surface_drag': 'auto', 'moisture': True, 'evaporation': True, 'condensation': True,
                 'moist_convection': True, 'clouds': True, 'vapour_absorbs_sunlight': True,
                 'boundary_layer': True, 'ocean_transport': False, 'sea_ice_thermodynamics': True,
-                'ocean_overturning': 'off', 'overturning_strength': 20.0},
+                'ocean_overturning': 'off', 'overturning_strength': 20.0,
+                'snow_on_land': True, 'convective_momentum_transport': True},
     'planet': {'radius': 6.4e6, 'day_length': 24.0, 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3, 'surface_albedo': 0.13,
-               'greenhouse': 'computed', 'greenhouse_gases': 1.0,
+               'greenhouse': 'computed', 'greenhouse_gases': 1.06,
                'greenhouse_equator': 7.5, 'greenhouse_poles': 1.9, 'surface_pressure': 1013.0},
     'terrain': {'height_map': '', 'height_of_black': 0.0, 'height_of_white': 5000.0, 'seas': 'none',
                 'land_map': '', 'extra_points': 0, 'smallest_pixel': 0.67, 'smoothing': 0.1},
@@ -237,6 +238,9 @@ def apply_physics(settings):
     moisture.MOIST_CONVECTION = bool(physics['moist_convection'])
     moisture.CLOUDS = bool(physics['clouds'])
     moisture.VAPOUR_ABSORBS_SUNLIGHT = bool(physics['vapour_absorbs_sunlight'])
+    moisture.CONVECTIVE_MOMENTUM_TRANSPORT = bool(physics['convective_momentum_transport'])
+    import snow
+    snow.SNOW_ON_LAND = bool(physics['snow_on_land'])
     import boundary_layer
     boundary_layer.BOUNDARY_LAYER = bool(physics['boundary_layer'])
     import ocean

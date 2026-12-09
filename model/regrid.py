@@ -89,6 +89,8 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
     np.clip(fields.cloud_cover, 0.0, 1.0, out=fields.cloud_cover)
     np.clip(fields.soil_water, 0.0, BUCKET_CAPACITY, out=fields.soil_water)
     fields.soil_water[fields.land_fraction == 0] = 0.0
+    np.maximum(fields.snow, 0.0, out=fields.snow)
+    fields.snow[fields.land_fraction == 0] = 0.0
 
     # the wind, as a 3D vector (smooth everywhere, even across the poles),
     # then back into east and south components at each new boundary

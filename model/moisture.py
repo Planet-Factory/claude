@@ -51,6 +51,7 @@ from claude_constants import (SPEC_GAS_CONST,
                               SURFACE_HEAT_TRANSFER_COEFF)
 import claude_constants as constants
 import advection
+import snow
 
 # ---- the switches (see run_settings.apply_physics) ----
 
@@ -67,6 +68,10 @@ MOIST_CONVECTION = True
 CLOUDS = True
 # water vapour absorbing sunlight, warming the air (see sunlight_in_air)
 VAPOUR_ABSORBS_SUNLIGHT = True
+# deep convection carries momentum: see convective_momentum_transport
+CONVECTIVE_MOMENTUM_TRANSPORT = True
+# ...mixing the wind through the convecting layers over this time (s)
+CMT_TIMESCALE = 12*3600.0
 
 # ---- water and its vapour ----
 
@@ -880,6 +885,43 @@ def evaporate_rain(atmosphere, humidity_before, precipitation):
     return np.maximum(falling, 0.0)
 
 
+def convective_momentum_transport(atmosphere):
+    '''the momentum that deep convection's updraughts and downdraughts carry
+    (convective momentum transport): where deep convection rains
+    (fields.convection_top < 1), the wind on each boundary (both
+    components), in the layers the convection spans (the deeper of the
+    boundary's two pixels'), is relaxed towards its mass-weighted mean over
+    them, over CMT_TIMESCALE. The column's momentum is kept; the kinetic
+    energy lost returns as heat (to the two pixels, a pixel's share the mean
+    over its boundaries). Without it the trade winds' momentum stays near
+    the ground and the upper tropical winds are too strong; with it the
+    rain over the tropical seas is less excessive'''
+    top = atmosphere.pixel_fields.convection_top
+    b = atmosphere.boundary_pixels
+    boundary_top = np.minimum(top[b[:, 0]], top[b[:, 1]])
+    rows = boundary_top < 1.0
+    if not np.any(rows):
+        return
+    inside = atmosphere.levels[None, :] >= boundary_top[rows][:, None]
+    weight = atmosphere.layer_thickness[None, :]*inside
+    share = min(1.0, atmosphere.dt/CMT_TIMESCALE)
+    fields = atmosphere.boundary_fields
+    lost = 0.0
+    for name in ('wind_u', 'wind_v'):
+        wind = getattr(fields, name)
+        old = wind[rows]
+        mean = np.sum(old*weight, axis=1)/np.maximum(np.sum(weight, axis=1), 1e-30)
+        new = np.where(inside, old + share*(mean[:, None] - old), old)
+        lost = lost + 0.5*(old**2 - new**2)
+        wind[rows] = new
+    n = len(top)
+    count = np.bincount(b[:, 0], minlength=n) + np.bincount(b[:, 1], minlength=n)
+    gain = np.zeros((n, lost.shape[1]))
+    np.add.at(gain, b[rows, 0], lost)
+    np.add.at(gain, b[rows, 1], lost)
+    atmosphere.pixel_fields.air_temp[:] += gain/np.maximum(count, 1)[:, None]/SPEC_HC_DRY_AIR
+
+
 # ---- each timestep ----
 
 def rain(atmosphere):
@@ -891,6 +933,8 @@ def rain(atmosphere):
     humidity_before = fields.humidity.copy() if RAIN_EVAPORATION > 0 else None
     if MOIST_CONVECTION:
         precipitation += convect(atmosphere)
+        if CONVECTIVE_MOMENTUM_TRANSPORT:
+            convective_momentum_transport(atmosphere)
     else:
         fields.convective_precipitation[:] = 0.0
     if CONDENSATION:
@@ -903,8 +947,9 @@ def rain(atmosphere):
     fields.precipitation[:] = precipitation
     fields.precipitation_total += precipitation*atmosphere.dt
     land = fields.land_fraction > 0
-    # (on land: some runs off at once (RUNOFF), the rest soaks in, and what would overfill the bucket runs off)
-    rain_on_land = precipitation*atmosphere.dt
+    # (on land: some runs off at once (RUNOFF), the rest soaks in, and what would overfill the bucket runs off;
+    # below freezing, with snow on land, it is kept as snow instead: see snow.py)
+    rain_on_land = snow.catch(atmosphere, precipitation*atmosphere.dt)
     soaking = rain_on_land*(1 - RUNOFF*(fields.soil_water/BUCKET_CAPACITY)**RUNOFF_EXPONENT) if RUNOFF > 0 else rain_on_land
     filled = fields.soil_water + soaking
     fields.runoff_total += np.where(land, rain_on_land - soaking + np.maximum(filled - BUCKET_CAPACITY, 0.0), 0.0)

@@ -43,7 +43,7 @@ SURFACE_ALBEDO = 0.13
 #       a warmer, moister one a stronger greenhouse effect (the water vapour
 #       feedback); and it follows the water from latitude to latitude.
 GREENHOUSE_SCHEME = 'computed'
-GREENHOUSE_GASES = 1.0
+GREENHOUSE_GASES = 1.06    # Earth's, calibrated with snow on land and convective momentum transport (DYNAMICS_ASSESSMENT.md, sections 41-42)
 # the well-mixed gases' optical depth on Earth, spread evenly through the
 # air (linear in sigma): Byrne and O'Gorman's (2013) a (0.8678, which holds
 # in ~70 W/m^2 of Earth's greenhouse effect), x 1.25, which with

@@ -9,7 +9,7 @@ import math
 import os, tempfile
 import grid, simulation, thermodynamics, dynamics, convection, advection, saving, regrid, run_settings, trisk, moisture
 import claude_constants
-import boundary_layer, land_sea_processes
+import boundary_layer, land_sea_processes, snow
 # checks 1-29 test the core of the model, written before the boundary layer and sea ice with latent heat
 # (now on by default): they run without them (checks 30, 32 and 33 switch them on to test them)
 boundary_layer.BOUNDARY_LAYER = False
@@ -1276,14 +1276,15 @@ print(f"43. a steep mountain at rest, 8 days: largest wind {winds43[False][0]:.2
 # 44. runoff (moisture.RUNOFF): rain on land soaks in or runs off, and none is
 # lost or made (the soil's water plus the runoff gain exactly the rain); where
 # the bucket doesn't overfill, the share run off is RUNOFF x (soil water /
-# capacity)^RUNOFF_EXPONENT (none with RUNOFF 0)
+# capacity)^RUNOFF_EXPONENT (none with RUNOFF 0). Snow on land is off here (all
+# the rain reaches the soil; check 53 checks the snow)
 atm = ocean_planet(); f = atm.pixel_fields
 land = (np.arange(len(atm.pixels)) % 2 == 0).astype(float)
 grid.set_terrain(atm, np.zeros(len(land)), land)
-saved44 = (moisture.RUNOFF, moisture.MOIST_CONVECTION, moisture.RAIN_EVAPORATION)
+saved44 = (moisture.RUNOFF, moisture.MOIST_CONVECTION, moisture.RAIN_EVAPORATION, snow.SNOW_ON_LAND)
 results44 = {}
 try:
-    moisture.MOIST_CONVECTION = False; moisture.RAIN_EVAPORATION = 0.0
+    moisture.MOIST_CONVECTION = False; moisture.RAIN_EVAPORATION = 0.0; snow.SNOW_ON_LAND = False
     for runoff in (0.0, 0.6):
         moisture.RUNOFF = runoff
         f.air_temp[:] = 288*np.maximum(atm.levels, .2)**0.19
@@ -1300,7 +1301,7 @@ try:
         share_error = np.abs(f.runoff_total[unfilled] - share[unfilled]*rain44[unfilled]).max()/rain44[unfilled].max()
         results44[runoff] = (balance, share_error, f.runoff_total[on].sum()/rain44[on].sum())
 finally:
-    moisture.RUNOFF, moisture.MOIST_CONVECTION, moisture.RAIN_EVAPORATION = saved44
+    moisture.RUNOFF, moisture.MOIST_CONVECTION, moisture.RAIN_EVAPORATION, snow.SNOW_ON_LAND = saved44
 print(f"44. runoff: water balance of the land's rain, max relative error {max(r[0] for r in results44.values()):.1e}; "
       f"share run off as set to {max(r[1] for r in results44.values()):.1e} (of the rain on land: {results44[0.0][2]:.2f} with RUNOFF 0, "
       f"{results44[0.6][2]:.2f} with 0.6)  "
@@ -1609,6 +1610,79 @@ good52 = all(results52[m][1] < 1e-9 and results52[m][2] and results52[m][3] for 
 print(f"52. ocean overturning: off changes nothing: {off52}; energy kept to {results52['latitudes'][1]:.1e} (latitudes), "
       f"{results52['coldest'][1]:.1e} (coldest) of the heat moved; melts the ice, cools the tropical sea: "
       f"{results52['latitudes'][2:]} {results52['coldest'][2:]}  {ok(off52 and good52)}")
+
+# 53. snow on land (snow.py): off, nothing changes; on, below freezing the
+# land's precipitation is kept as snow (no water lost), the snow that the
+# ground's heat above freezing melts costs the ground exactly its latent heat
+# and its water goes to the soil, and snow-covered land is as bright as open
+# snow (forest snow where the warmest month is above the tree line)
+import snow
+saved53 = snow.SNOW_ON_LAND
+try:
+    results53 = {}
+    for on53 in (False, True):
+        snow.SNOW_ON_LAND = on53
+        atm = ocean_planet(); f = atm.pixel_fields; n53 = len(atm.pixels); i53 = np.arange(n53)
+        f.land_fraction[:] = np.array([1.0, 0.5, 0.0])[i53 % 3]
+        land53 = f.land_fraction > 0
+        f.air_temp_2m[:] = np.where(i53 % 2 == 0, 260.0, 280.0)
+        f.soil_water[:] = np.where(land53, 100.0, 0.0); f.runoff_total[:] = 0.0; f.snow[:] = 0.0
+        fall53 = rng.uniform(0, 5, n53)
+        rain53 = snow.catch(atm, fall53)
+        kept53 = np.abs(f.snow + rain53 - fall53).max()
+        snowed53 = bool(np.all(f.snow[land53 & (i53 % 2 == 0)] > 0)) and bool(np.all(f.snow[i53 % 2 == 1] == 0))
+        f.snow[:] = np.where(land53, rng.uniform(0, 30, n53), 0.0)
+        f.ground_temp[:] = 275.0; f.runoff_total[:] = 0.0
+        land_sea_processes.surface_properties(atm)
+        c53, T53, s53, w53 = f.ground_heat_capacity.copy(), f.ground_temp.copy(), f.snow.copy(), f.soil_water.copy()
+        snow.update(atm)
+        heat53 = (np.abs((T53 - f.ground_temp)*c53 - (s53 - f.snow)*f.land_fraction*snow.LATENT_HEAT_FUSION).max()
+                  /max(np.max((s53 - f.snow)*f.land_fraction*snow.LATENT_HEAT_FUSION), 1e-30))
+        water53 = np.abs((f.snow - s53) + (f.soil_water - w53) + f.runoff_total).max()
+        melted53 = bool(np.sum(s53 - f.snow) > 0)
+        f.snow[:] = np.where(land53, 30.0, 0.0); f.ground_temp[:] = 250.0
+        f.warmest_month[:] = np.where(i53 % 2 == 0, 300.0, 270.0)
+        land_sea_processes.surface_properties(atm)
+        full53 = f.land_fraction == 1
+        bright53 = (np.abs(f.albedo[full53 & (i53 % 2 == 1)] - snow.SNOW_ALBEDO).max(),
+                    np.abs(f.albedo[full53 & (i53 % 2 == 0)] - snow.FOREST_SNOW_ALBEDO).max())
+        results53[on53] = (kept53, snowed53, heat53, water53, melted53, bright53)
+finally:
+    snow.SNOW_ON_LAND = saved53
+off53 = results53[False]
+same53 = off53[0] == 0 and not off53[1] and off53[2] == 0 and off53[3] == 0 and not off53[4]
+k53, sn53, h53, w53, m53, (open53, forest53) = results53[True]
+good53 = k53 < 1e-12 and sn53 and h53 < 1e-9 and w53 < 1e-9 and m53 and open53 < 1e-12 and forest53 < 1e-12
+print(f"53. snow on land: off changes nothing: {same53}; snowfall kept to {k53:.1e} mm; melt's heat = its latent heat to "
+      f"{h53:.1e} of it, its water kept to {w53:.1e} mm; albedo open {open53:.1e}, forest {forest53:.1e} from theirs  {ok(same53 and good53)}")
+
+# 54. convective momentum transport (moisture.convective_momentum_transport):
+# where deep convection reaches, each boundary's column momentum over the
+# convecting layers is kept, the wind is mixed through them (all of it when
+# the timestep is as long as CMT_TIMESCALE), the layers above are untouched,
+# and the kinetic energy lost warms the air
+atm = ocean_planet(N=50); f = atm.pixel_fields; bf = atm.boundary_fields
+f.convection_top[:] = np.where(np.arange(len(atm.pixels)) % 2 == 0, 0.3, 1.0)
+bf.wind_u[:] = rng.normal(0, 10, bf.wind_u.shape); bf.wind_v[:] = rng.normal(0, 10, bf.wind_v.shape)
+u54, v54, T54 = bf.wind_u.copy(), bf.wind_v.copy(), f.air_temp.copy()
+saved54 = atm.dt
+try:
+    atm.dt = moisture.CMT_TIMESCALE
+    moisture.convective_momentum_transport(atm)
+finally:
+    atm.dt = saved54
+b54 = atm.boundary_pixels
+top54 = np.minimum(f.convection_top[b54[:, 0]], f.convection_top[b54[:, 1]])
+inside54 = atm.levels[None, :] >= top54[:, None]
+w54 = atm.layer_thickness[None, :]*inside54
+column54 = max(np.abs(np.sum((bf.wind_u - u54)*w54, axis=1)).max(), np.abs(np.sum((bf.wind_v - v54)*w54, axis=1)).max())
+rows54 = top54 < 1
+mixed54 = np.abs(np.where(inside54[rows54], bf.wind_u[rows54] - np.sum(bf.wind_u[rows54]*w54[rows54], axis=1)[:, None]/np.sum(w54[rows54], axis=1)[:, None], 0)).max()
+above54 = np.abs(np.where(inside54, 0, bf.wind_u - u54)).max()
+warmed54 = bool(np.all(f.air_temp >= T54) and np.any(f.air_temp > T54))
+print(f"54. convective momentum transport: column momentum kept to {column54:.1e}; mixed to {mixed54:.1e} m/s; above the "
+      f"convection unchanged: {above54 == 0}; the lost kinetic energy warms the air: {warmed54}  "
+      f"{ok(column54 < 1e-9 and mixed54 < 1e-9 and above54 == 0 and warmed54)}")
 
 print("all checks passed" if not failures else f"{len(failures)} check(s) FAILED")
 sys.exit(1 if failures else 0)

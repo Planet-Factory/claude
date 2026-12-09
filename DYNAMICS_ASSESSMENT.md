@@ -3020,12 +3020,12 @@ Started from scratch (the usual spin-up at 300 pixels, then 1,200), at `greenhou
 ### 4. Other planets
 
 - **A tidally locked aquaplanet:**
-  - **without heat transport it freezes over almost completely:** −55 C, ice 0.93; even the substellar point is 0 C with 30% ice;
-  - **with `coldest` 40 Sv it settles as an "eyeball":** open sea at 33-35 C under the sun, open to 60-75 degrees from it; −6 to −8 C globally, ice 0.60. The same from scratch (the transport builds from 0 to 1.1 PW over four years) and carried on from an earlier run;
+  - **without heat transport it freezes over almost completely:** around −55 C globally, nearly all its sea frozen; even the substellar point is 0 C with 30% ice;
+  - **with `coldest` 40 Sv it settles as an "eyeball":** open sea at 33-35 C under the sun, open to 60-75 degrees from it; about −10 C globally, with ~60% of the sea frozen (the final state, by area; the yearly means were weighted by cos(latitude) on an equal-area grid, which reads ~3 K warm here). The same from scratch (the transport builds from 0 to 1.1 PW over four years) and carried on from an earlier run;
   - the heat goes to the ice edge, so the night side gets its heat only from the air, which is plausible for a locked planet;
   - **`latitudes` fails:** the "polar" water that sinks is 13-21 C, and the transport is a third of `coldest`'s.
-- **Axial tilt 70 degrees:** the control is nearly ice-free (20.6 C); `coldest` removes the last ice; `latitudes` ends with no transport (its "polar" water, 22-27 C, is warmer than its tropics).
-- **Axial tilt 90 degrees** (aquaplanet, from scratch): ice-free after year 1 with or without the overturning. `coldest` 40 Sv is 1-2 K warmer (19.4 against 18.3 C in year 3) and moves 1-2 PW toward the colder hemisphere: it works when the poles are warmer than the equator. **Both runs (with and without the overturning) stopped on day ~1,769** with the surface pressure negative in a polar pixel: a limit of the dynamics at 90 degrees' tilt at the default timestep, not the overturning.
+- **Axial tilt 70 degrees:** the control is nearly ice-free; `coldest` removes the last ice; `latitudes` ends with no transport (its "polar" water, 22-27 C, is warmer than its tropics).
+- **Axial tilt 90 degrees** (aquaplanet, from scratch): ice-free after year 1 with or without the overturning. `coldest` 40 Sv is 1-2 K warmer and moves 1-2 PW toward the colder hemisphere: it works when the poles are warmer than the equator. **Both runs (with and without the overturning) stopped on day ~1,769** with the surface pressure negative in a polar pixel: a limit of the dynamics at 90 degrees' tilt at the default timestep, not the overturning.
 
 ### 5. What this means
 
@@ -3033,3 +3033,150 @@ Started from scratch (the usual spin-up at 300 pixels, then 1,200), at `greenhou
 - **On Earth it is about neutral for the score,** keeps the sea ice nearer Earth's, and carries Earth-like heat (`latitudes`). It warms the planet unless the greenhouse is lowered: the model is very sensitive to its ice and clouds (section 33).
 - **The spin-up matters as much as the option:** the model can hold a warm and a cold climate with the same settings, and the run from scratch finds the cold one at 0.90. A spin-up that starts warm (for example at greenhouse 1.0) would need testing before the option could be the default.
 - **Not adopted:** the option stays off by default.
+
+## 39. The climate's sensitivity, the subtropical highs and the deserts, measured again (2-3 Dec)
+
+All runs at 1,200 pixels, two years from the default's settled state (run OD_C, day 5475), saved every 10.25 days. The control (S_CTL) scores 45.7 / 55.0 and 46.9 / 56.2 (biome / graded).
+
+### 1. The sensitivity and the clouds
+
+- **Sunlight ±2%** (1,388 and 1,334 W/m²), with the clouds free and with them held at the control's climatology (a diagnostic patch). In year 2 the free pair differ by 2.7 K: an effective feedback of ~−1.4 W/m²/K (a four-point Gregory fit gives −1.8). With the clouds held: −2.3 (−2.5).
+- **The long-term sensitivity is far higher:** with the clouds free, the top-of-atmosphere imbalance falls half as fast from year 1 to year 2 as with them held. The runs of 19 Nov kept warming for six years (section 33).
+- **The clouds' sunlight feedback is ~+0.8 to +1.0 W/m²/K,** in the tropics and at 40-60° alike, with no longwave to offset it: by default (`CLOUD_LONGWAVE_DEPTH` 0) the clouds have no longwave effect. The cover falls ~0.6% per K (the tropical high cloud, the subtropical low cloud, the 40-60° low and middle cloud) as the share of air above 80% humidity falls.
+- **No change made:** the user chose to leave the sensitivity for now (a cloud retune would be long) and work on the deserts and the score.
+
+### 2. The subtropical highs have not changed since October
+
+- **The five highs** (North and South Pacific, Azores, South Atlantic, Indian Ocean) are 6-8 hPa too weak in June-August and December-February, on the model of 28 Oct (run U1), on the old fixed greenhouse (R_F) and on the new default (S_CTL) alike: −8.1 / −6.2, −6.6 / −6.6 and −7.4 / −6.5 hPa.
+- **What has changed is the stability:** the rise of θ from σ 0.85 to 0.3 at 40-50° is 39-41 K on U1, 37-43 on R_F and 44-50 on the new default (Earth ~33), so the Eady growth rate at 35-55° is ~30% lower. The cause is the computed greenhouse (section 40).
+- **Other parts of the model:** rain evaporation off and the land's surface resistance off are both neutral (45.4 / 55.3 and 46.4 / 54.5 in year 2). Upwinding relative to the terrain off makes the air sink over all land, an artefact (41.9 / 48.9).
+
+### 3. The deserts
+
+- **Drier than on the old greenhouse:** over the land that is desert or steppe on Earth (10-40°), the new default rains 1.85 mm/day against the old's 2.73, with less cloud (0.34 against 0.48) and half the deep convection (12% of the time against 22%).
+- **But the air still doesn't sink:** the deserts are still energy sources (+32 W/m²), the mean vertical motion at σ 0.5 over them is ~0, and the Sahara's regional ascent is unchanged.
+
+### 4. The overturning's Earth form as the default: not recommended
+
+`ocean_overturning = "latitudes"`, 20 Sv, from scratch at `greenhouse_gases` 1.0, 0.96 and 0.93: the first two keep warming (to 19.1 and 16.9 C in year 4); 0.93 settles at 14.0-14.3 C. All score 33-43 biome and 48-53 graded, below the control (45-48 / 55-57). It stays off. A warning was added instead, for planets unlike Earth (`CHANGES.md` section 26).
+
+## 40. Why the computed greenhouse made the air more stable, and where the deserts' water comes from (3 Dec)
+
+Runs as in section 39.
+
+### 1. Why the air is more stable
+
+- **Dry and cold columns are transparent:** the computed greenhouse ties the longwave opacity to each column's water. The optical depth is 2.6 at mid-latitudes against the fixed profile's 4.35, 1.5 against 2.4 at the poles and 3.7 against 5.3 over the deserts. The air there loses 20-40 W/m² more by longwave, and the ground's net longwave loss rises by ~30: a cold surface under a warm middle troposphere.
+- **The tropical sea is too warm:** 3.4 K warmer than on the old default (32.9 C, Earth ~28), so the moist adiabat is ~10 K warmer at σ 0.3, and the eddies carry that poleward.
+- **The upper troposphere hardly cools:** above σ 0.4 by 0.1-0.6 K/day (Earth ~1.5-2). A grey scheme can't cool to space from there (section 14).
+
+### 2. Making the air less stable doesn't make deserts
+
+Six runs (patches, two years each): cooling σ 0.5-0.2 at 30-70° by 0.3 K/day (U3; U3G with more greenhouse gas to keep the planet's warmth), the same at all latitudes (UA3G), and an energy-neutral shift of the radiative cooling upward (σ 0.45-0.15 cooled by 0.3 or 0.6 K/day and σ 0.8-0.5 warmed: LS3, LS6; LSS6 at 10-45° only).
+- **The scores:** all within ~2 points of the control. U3 scores 47.8 / 55.7 and 48.5 / 57.6, but it is 0.5-1.3 K colder.
+- **The stability does fall:** LS6 cuts it by 5.5 K over the deserts, 9 at mid-latitudes and 12 at the poles.
+- **The deserts don't dry:** their rain stays at 1.75-2.0 mm/day in every run (1.58 only in U3, which is 1.5 K colder, with less water in its lowest layer). The highs are no stronger, and the air over the deserts still doesn't sink. **The stability is not the deserts' lever.**
+
+### 3. Where the deserts' water comes from
+
+The moisture budget from the model's own advection (it closes to within 0.5 mm/day), over the pure-land pixels of Earth's deserts, in the control's year 2:
+- **The budget:** rain 1.98, evaporation 1.72, net inflow +0.40 mm/day. Over the Sahara and Arabia rain 1.06, evaporation 1.21, no net inflow; over Australia 3.31 and 2.89. Counted with their coastal pixels the regions export water.
+- **So the deserts are not net importers of moisture,** as on Earth. The error is **a local loop of rain and evaporation of 1-3 mm/day** (Earth ~0.1-0.7), kept going by a large two-way exchange (~16 mm/day each way) at low levels with the wet land around them, in weak winds.
+- **The low-level winds:** the zonal mean at ±25° is ~0 (Earth −3 m/s); the trades are −2.5 to −3 (Earth −4 to −5), the westerlies 1-4 (Earth 6-7). Over the Sahara, Arabia, Australia and the Kalahari the low-level flow is westerly (+0.4 to +2.9 m/s), where Earth's is the trades. The old default was the same.
+- **U3** strengthens the westerlies and, slightly, the trades; it turns the flow over the Sahara and Australia easterly, and has the driest deserts (the Sahara 0.74 mm/day).
+- **So the next lever is the momentum** (the eddies and the trades), not the stability: section 41.
+
+## 41. The weak trade winds: convective momentum transport and snow on land (4-7 Dec)
+
+The task: find why the trade winds are weak, test fixes, and keep iterating until the biome score rises significantly. Earth runs at 1,200 pixels from OD_C day 5475; the control (S_CTL carried on) scores 45.7 / 55.0, 46.9 / 56.2, 45.9 / 55.5, 46.1 / 56.1 and 45.8 / 55.5 in years 1-5, and a year varies by ±1.5-2 biome points. Aquaplanets from a year's spin-up at 1,200 pixels.
+
+### 1. On an aquaplanet the deep convection reverses the eddies' momentum flux
+
+- **Without convection the model passes:** the Held-Suarez forcing, dry or moist without convection, with the model's boundary layer and drag, gives the trades, westerlies at 20-45° and the eddy momentum flux poleward (peak ~19-20 m²/s² at 25-30°).
+- **With the moist convection it fails:** the eddy flux turns equatorward everywhere, the upper equatorial wind superrotates (+15 m/s at 250 hPa on the full model), and the surface winds are westerly at 10-30° and easterly poleward of 35°. Full radiation without convection is much better.
+- **The cause is the convection's rain at 20-30°:** 3.6 mm/day, as much as at the equator, mostly from tops at σ 0.5-0.8. It is a subtropical heat source, and the waves' source.
+- **No change to the convection itself helps:** spreading its heating over the neighbours, a longer timescale, column-moisture or entrainment triggers, a 1-day hyperviscosity, Kuo's moisture-convergence closure, or letting only deep tops rain (the large-scale condensation rains instead). Only no deep convection at all gives a good circulation.
+- **Convective momentum transport (CMT) fixes it.** A patch: where deep convection rains, the wind is relaxed toward its mean over the layers it spans, keeping the momentum. With a 2 or 6 hour timescale:
+  - no superrotation;
+  - trades of −2.4 to −2.9 m/s, surface westerlies at 25-50°, the eddy flux poleward at 10-45°;
+  - a subtropical high (1,016 hPa at 25-30°) and a subpolar low;
+  - dry subtropics (1.8 mm/day against the ITCZ's 5.1), and a Hadley cell 3.4 times as strong.
+
+  The model had no CMT.
+
+### 2. On Earth the trades are weak because the eddies are
+
+- **On Earth the eddy flux is already poleward** (+23 m²/s² at 25N, −24 at 25S), so the aquaplanet's failure doesn't carry over. Limiting the deep convection on Earth (six runs) cools the planet by 1-4 K and loses 2-10 biome points.
+- **The drag is not too strong:** the stress per unit of wind is Earth-like. The stress itself is a quarter of Earth's (0.037 N/m² at 45-55S, Earth 0.15-0.2) because the wind is.
+- **The eddies are weak:** the column's eddy momentum convergence is ~1/4 of Earth's and the eddy kinetic energy half, though the eddies carry Earth's heat (v'T' 15-18 K m/s). The likely causes are the coarse grid and the high stability (section 40). The numerics' angular momentum source is now ~+2 Hadley units: negligible.
+- **Nothing makes the trades Earth-like:** the sponge (from σ 0.1, or a 5-day timescale), the sea's drag, the boundary layer's momentum mixing, the hyperviscosity, rough land (`SURFACE_HEAT_TRANSFER_COEFF_LAND` 3E-3 and 5E-3) and 2,400 pixels (trades 0.5-1 m/s stronger, no better score) are all within the noise.
+
+### 3. CMT on Earth: less excess rain
+
+- **The winds barely change** (the trades still ~−3 m/s), but the score rises. With 6 hours, every run scores 47-49 in years 1-2 (+1.5 to +3). A sweep of 12, 24 and 48 hours, and deep convection only, gives +3 to +4 up to 24 hours, fading at 48. **12 hours (CMT12H): +3.1 biome, +1.8 graded over three years,** and +1 to +2.5 at 2,400 pixels.
+- **It dries the right places:** the station rain falls from ×1.44 to ×1.1, and the too-wet loss from 13.5 to 11-12 points. The Sahara falls from 0.69 to 0.3 mm/day, inland Australia from 2.3 to 1.8, southern Africa from 3.4 to 2.4, the SW USA from 1.6 to ~1.
+- **And some wrong ones:** the monsoons, already too dry (India from 2.1 to 1.2-1.5), so the too-dry loss rises from 5 to 6-7.6. A gentler CMT doesn't spare India.
+- **Returning CMT's lost kinetic energy as heat** (0.56 W/m²) makes no difference to the score; the option does it.
+- **Levers don't stack:** CMT with drier sinking air, or with upper cooling and cloud absorption, gives a too-wet loss of 7-8 but a too-dry loss of 10-11. India's rain falls to 0.1-0.2 mm/day: the monsoon dies.
+
+### 4. The monsoon and the deserts of SW Asia
+
+- **The monsoon is late:** its upper-tropospheric temperature gradient reverses only in July and peaks at +0.9 K (Earth: late May, +3-4). India's rain begins in August.
+- **The deserts of SW Asia are wet:** Arabia 2.6 mm/day (Earth ~0.2), Iran and Pakistan 3.0 (~0.6), wettest in March-May (4-5.7), with latent heat of 90-130 W/m² in spring and sensible heat of 17-35 (Tibet's 6). A local loop of rain and evaporation takes the spring heating as latent heat, so there is no heat low.
+- **Emptying the soil over Earth's deserts** (a diagnostic) does not bring the monsoon forward (the gradient reverses in July, +0.4 K), and gains only 1-2 points (with CMT, 50.0 / 59.0 and 50.2 / 58.6). **Perfect desert soils are not the big prize;** the monsoon, the too-dry loss, the rain's timing and the temperatures are.
+
+### 5. Where the credit is lost: the Antarctic interior
+
+`lostmap.py` on CMT12H's year 2: the largest single loss (3.3% of land) is ice cap scored as tundra, over the Antarctic interior. Its warmest month is above 0 C, because all land reflects 13% of the sunlight and there is no snow. Next: taiga scored as mixed forest (2.6%, summers too warm), taiga as tundra (2.4) and cold steppe as mixed forest (2.0).
+
+### 6. Snow on land
+
+First a patch, then an option (`CHANGES.md` section 27). Snow is kept from the precipitation that falls on land below freezing and melted by the ground's heat. Its albedo is 0.65 in the open and 0.35 under forests (where the warmest month is above 10 C, the tree line), falling to 0.45 as the ground warms from −10 to 0 C. 20 mm of water covers the land.
+- **Bright snow runs away:** with albedo 0.7 everywhere the Arctic snow survives the second summer and the taiga becomes ice cap (31.8 biome in year 2). The first forest mask ran away too, because the run started in March and took the 45-60N forests for tundra; starting the warmest month 30 K above the 2 m air fixed it.
+- **Open 0.65, forests 0.35, melting snow 0.45** (E_SNG65): 49.6, 50.2 and 49.5 over three years (+3.4), with the Antarctic interior right. But the planet cools ~0.4 K a year through the northern sea ice (0.129 to 0.153; the control's is flat).
+- **With `greenhouse_gases` 1.03 it settles** (E_SNG65G): 50.7, 50.0, 49.8, 47.0 and 49.9 over five years (mean 49.5 against 46.1), T2 14.2-14.5 C, the northern ice steady. Greenhouse gas 1.03 alone gains nothing (45.0, 44.0, 45.1, and warming).
+- **Darker forest snow** (0.25) or a lower tree line (8 C) is no better.
+
+### 7. Snow and CMT together
+
+| Run (biome / graded) | y1 | y2 | y3 | y4 | y5 | T2 (C) |
+|---|---|---|---|---|---|---|
+| Control | 45.7 / 55.0 | 46.9 / 56.2 | 45.9 / 55.5 | 46.1 / 56.1 | 45.8 / 55.5 | 14.8-15.0 |
+| Snow + CMT12H, greenhouse 1.05 | 52.1 / 58.9 | 51.8 / 58.5 | 51.7 / 58.5 | 49.3 / 56.0 | 50.8 / 57.2 | 14.4 to 14.2, settling |
+| **Snow + CMT12H, greenhouse 1.06** | 53.1 / 58.8 | 52.6 / 59.1 | 51.7 / 57.9 | 52.1 / 59.2 | 48.9 / 56.4 | 14.5-14.7, steady |
+| Snow + CMT12H, greenhouse 1.07 | 52.8 / 59.3 | 51.9 / 59.2 | 51.6 / 59.0 | 51.3 / 57.7 | 51.0 / 57.1 | 14.6 to 15.0, warming |
+| 2,400 pixels, greenhouse 1.05 | 51.8 / 59.9 | 52.3 / 58.2 | 52.9 / 59.5 | | | 14.6 to 13.95, cooling |
+| 2,400 pixels, greenhouse 1.07 | 51.7 / 59.4 | 51.0 / 59.2 | 51.8 / 59.0 | | | 14.7 to 14.6, steady |
+
+The 2,400-pixel control scores 46.7 / 56.0 and 46.5 / 55.1.
+- **At greenhouse 1.06 the five-year mean is 51.7 / 58.3 against 46.1 / 55.7: +5.6 biome, +2.6 graded,** held for five years, and about the same at 2,400 pixels. With CMT the snow needs a little more greenhouse gas than alone.
+- **What gains:** the ice caps (the Antarctic interior), the taiga's and mixed forest's boundaries, and less too-wet rain.
+- **The trades are unchanged** (−3.2 m/s at 15N and 15S): the gain is not from the winds.
+- **Still lost:** the too-wet tropics (savanna scored as rainforest, 2.5% of land), taiga scored as tundra (3.5%: summers too cold under lingering snow), cold steppe scored as mixed forest (2.0), the monsoon's timing, and the weak trades and eddies.
+
+### 8. Recommendation (7 Dec)
+
+Make snow on land and CMT (12 hours, the kinetic energy lost returned as heat) model options, then the defaults, with `greenhouse_gases` ~1.06. The user agreed, asking first for a comparison at three resolutions (section 42).
+
+## 42. The proposed default at 1,200, 2,400 and 4,800 pixels (7-9 Dec): adopted
+
+**The proposed default:** `snow_on_land` and `convective_momentum_transport` on, `greenhouse_gases` 1.06. **The current default:** both off, 1.0. Five years each from the same settled state (OD_C day 5475, regridded at the start for 2,400 and 4,800 pixels), saved every 10.25 days and scored each year with the same scripts. The 1,200-pixel control is S_CTL carried on. The scoring's mask of Earth's deserts at 4,800 pixels is taken from the 2,400-pixel one by nearest neighbour (8.0% of pixels against 8.2%).
+
+| Pixels | Default (biome / graded) | y1 | y2 | y3 | y4 | y5 | Mean |
+|---|---|---|---|---|---|---|---|
+| 1,200 | current | 45.7 / 55.0 | 46.9 / 56.2 | 45.9 / 55.5 | 46.1 / 56.1 | 45.8 / 55.5 | 46.1 / 55.7 |
+| 1,200 | proposed | 52.8 / 59.6 | 51.8 / 58.5 | 52.1 / 58.9 | 51.4 / 58.2 | 51.4 / 58.4 | **51.9 / 58.7** |
+| 2,400 | current | 46.7 / 56.0 | 46.1 / 55.3 | 46.3 / 55.1 | 46.8 / 56.8 | 47.3 / 56.6 | 46.6 / 56.0 |
+| 2,400 | proposed | 51.0 / 58.6 | 52.2 / 59.0 | 52.1 / 58.6 | 52.1 / 58.8 | 51.4 / 57.8 | **51.8 / 58.6** |
+| 4,800 | current | 47.1 / 55.7 | 49.6 / 57.7 | 48.4 / 56.7 | | | |
+| 4,800 | proposed | 52.3 / 59.5 | 53.6 / 59.9 | 53.0 / 59.5 | | | |
+
+- **The gain is about the same at every resolution so far:** +5.8 / +3.0 at 1,200 pixels and +5.1 / +2.6 at 2,400 over five years; +5.2 / +3.8, +4.0 / +2.2 and +4.6 / +2.8 in the first three years at 4,800. Resolution alone gains little.
+- **The options match the patches:** the 1,200-pixel run is within a point of the patch run of section 41 each year. The snow is bit-for-bit the patch's; the CMT differs only in the heat capacity of its heating (1,000 against 1,004 J/kg/K).
+- **Temperature:**
+  - at 1,200 pixels T2 goes from 14.56 to 14.78 C over five years, and the current default's from 14.77 to 14.97: the same drift;
+  - at 2,400, from 14.68 to 14.09, and the current default's from 14.78 to 14.31: ~0.2 K more cooling over five years (2,400 pixels settled at greenhouse 1.07 in section 41);
+  - at 4,800 both cool: 14.74 to 13.76 in three years, and 14.81 to 13.93. Most of it is the resolution, not the options.
+- **The sea ice:** at 1,200 pixels north 0.078 to 0.086, south 0.163 to 0.152 (current ~0.080 / 0.161); at 2,400 north 0.079 to 0.086, south ~0.167 (current 0.080 / 0.171). At 4,800 the northern ice grows from 0.081 to 0.097 in the five years (current 0.081 to 0.087), the southern stays ~0.17 (current 0.169 to 0.183).
+- **The rain moves from too wet to too dry:** the too-wet loss falls from ~12-13.5 points to ~9-11, and the station rain from ×1.35-1.5 to ×1.1-1.25. But the too-dry loss rises from ~5 to ~6.5 at 1,200 pixels and ~9 at 2,400, with arid climates over 22-28% of the land (current ~18-20; Earth 27).
+- **Adopted (9 Dec):** the user chose to make the proposed default the model's default after 4,800 pixels' third year (`CHANGES.md` section 29). Its years 4-5 are still running. `greenhouse_gases` ~1.07 may suit 2,400 pixels and above better.
