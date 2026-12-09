@@ -79,6 +79,54 @@ def coldest(values, weights, fraction):
     return found & (weights > 0)
 
 
+WARN_TILT = 45.0    # degrees: "latitudes" warns above this axial tilt (above ~54 the poles get more sunlight over a year than the equator)
+
+
+def warn(atmosphere, key, message):
+    '''print a warning once per run (atmosphere)'''
+    said = getattr(atmosphere, 'overturning_warned', set())
+    if key not in said:
+        print('WARNING: ' + message)
+        said.add(key)
+        atmosphere.overturning_warned = said
+
+
+def check_latitudes(atmosphere, mean, open_sea, latitude, whole_sea=None):
+    '''"latitudes" assumes an Earth-like planet, with its cold seas near the
+    poles: warn if the settings or the planet's own climate say otherwise'''
+    import claude_constants as constants
+    suggestion = ('consider ocean_overturning = "coldest", which finds the cold seas wherever they are '
+                  '(see overturning.py)')
+    if abs(constants.AXIAL_TILT) > WARN_TILT:
+        warn(atmosphere, 'tilt', f'ocean_overturning = "latitudes" assumes an Earth-like planet, but the axial tilt is '
+             f'{constants.AXIAL_TILT:g} degrees, so the poles may be warmer than the equator: {suggestion}')
+    # once the running means have settled, look at each hemisphere's water
+    if getattr(atmosphere, 'overturning_time', 0.0) < 2*OVERTURNING_DAYS*86400:
+        return
+    whole_sea = open_sea if whole_sea is None else whole_sea
+    tropics = np.abs(latitude) < OVERTURNING_UPWELLING_LATITUDE
+    if np.sum(whole_sea[tropics]) > 0 and np.sum(open_sea[tropics]) < 0.75*np.sum(whole_sea[tropics]):
+        warn(atmosphere, 'tropics', f'ocean_overturning = "latitudes": over a quarter of the sea within '
+             f'{OVERTURNING_UPWELLING_LATITUDE:g} degrees of the equator is frozen, so the planet\'s cold seas are not '
+             f'just near its poles (as on a tidally locked planet): {suggestion}')
+    for name, hemisphere in (('northern', latitude >= 0), ('southern', latitude < 0)):
+        up = hemisphere & (np.abs(latitude) < OVERTURNING_UPWELLING_LATITUDE)
+        sink = hemisphere & (np.abs(latitude) >= OVERTURNING_SINK_LATITUDE)
+        if np.sum(open_sea[up]) <= 0:
+            continue
+        if np.sum(whole_sea[sink]) <= 0:
+            warn(atmosphere, name, f'ocean_overturning = "latitudes": the {name} hemisphere has no sea poleward '
+                 f'of {OVERTURNING_SINK_LATITUDE:g} degrees for the water to sink from, so its overturning carries '
+                 f'no heat: {suggestion}')
+        elif np.sum(open_sea[sink]) <= 0:
+            continue    # the polar sea is all frozen: cold, as the scheme assumes
+        elif (np.sum((open_sea*mean)[sink])/np.sum(open_sea[sink])
+              >= np.sum((open_sea*mean)[up])/np.sum(open_sea[up]) - 1.0):
+            warn(atmosphere, name, f'ocean_overturning = "latitudes": the {name} sea poleward of '
+                 f'{OVERTURNING_SINK_LATITUDE:g} degrees is not colder than the tropical sea, so the overturning '
+                 f'carries little or no heat (as on a tidally locked or strongly tilted planet): {suggestion}')
+
+
 def update(atmosphere):
     '''move the sea's heat by the overturning (see above), for one timestep:
     changes the sea part of each pixel's ground_temp and the sea ice'''
@@ -98,13 +146,16 @@ def update(atmosphere):
     mean = getattr(atmosphere, 'overturning_mean', None)
     if mean is None or len(mean) != n:
         mean = water.copy()
+        atmosphere.overturning_time = 0.0
     mean += min(dt/(OVERTURNING_DAYS*86400), 1.0)*(water - mean)
     atmosphere.overturning_mean = mean
+    atmosphere.overturning_time = getattr(atmosphere, 'overturning_time', 0.0) + dt
     area = atmosphere.pixel_area
     latitude = 90 - np.degrees(atmosphere.pixel_colatitude)
     open_sea = sea*(1 - cover)*area                          # m^2 of open water
     whole_sea = sea*area
     if OVERTURNING == 'latitudes':
+        check_latitudes(atmosphere, mean, open_sea, latitude, whole_sea)
         upwelling = np.where(np.abs(latitude) < OVERTURNING_UPWELLING_LATITUDE, open_sea, 0.0)
         sinks = (np.abs(latitude) >= OVERTURNING_SINK_LATITUDE) & (open_sea > 0)
         returns = np.where(np.abs(latitude) >= OVERTURNING_RETURN_LATITUDE, whole_sea, 0.0)
