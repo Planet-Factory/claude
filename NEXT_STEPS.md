@@ -16,15 +16,14 @@ The work so far, and what was tried and dropped, is in `HISTORY.md`; the details
 |---|---|---|---|
 | 1,200 | 51.9 / 58.7 | 46.1 / 55.7 | +5.8 / +3.0 |
 | 2,400 | 51.8 / 58.6 | 46.6 / 56.0 | +5.1 / +2.6 |
-| 4,800 (years 1-3) | 53.0 / 59.6 | 48.4 / 56.7 | +4.6 / +2.9 |
+| 4,800 | 52.4 / 58.8 | 47.8 / 56.5 | +4.7 / +2.3 |
 
 - **What it changed:** the ice caps (the Antarctic interior was scored as tundra) and the boreal forests' edges; less excess rain (the stations' rain ×1.1-1.25, against ×1.35-1.5); arid climates over 22-28% of the land (Earth 27).
 - **What it didn't:** the trades and eddies, the monsoon's timing, the subtropical highs.
 - **New weaknesses:**
   - **more of the rain loss is now too dry** (~6.5 points at 1,200 pixels, ~9 at 2,400; previously ~5), largely the monsoons, which the convective momentum transport dries;
   - **taiga scored as tundra** (~3.5% of the land): the snow lingers and the summers are too cold;
-  - **the northern sea ice grows slowly at higher resolution** (at 4,800 pixels 0.081 to 0.097 over five years, against 0.087 on the previous default; 2,400 pixels cools ~0.1 K a year): `greenhouse_gases` ~1.07 may suit 2,400 pixels and above better.
-- **Still running:** 4,800 pixels' years 4-5, to complete `DYNAMICS_ASSESSMENT.md` section 42.
+  - **the northern sea ice grows slowly at higher resolution** (at 4,800 pixels 0.081 to 0.097 over five years, against 0.087 on the previous default; 2,400 pixels cools ~0.1 K a year, 4,800 ~0.4 K a year with either default): `greenhouse_gases` ~1.07 may suit 2,400 pixels and above better, and 4,800 needs a calibration of its own.
 - **Next:** the too-wet tropics (savanna scored as rainforest; section 2).
 
 The table below is the previous default's, measured on 23 November; it has not been measured again in full for the new one.

@@ -3168,15 +3168,15 @@ Make snow on land and CMT (12 hours, the kinetic energy lost returned as heat) m
 | 1,200 | proposed | 52.8 / 59.6 | 51.8 / 58.5 | 52.1 / 58.9 | 51.4 / 58.2 | 51.4 / 58.4 | **51.9 / 58.7** |
 | 2,400 | current | 46.7 / 56.0 | 46.1 / 55.3 | 46.3 / 55.1 | 46.8 / 56.8 | 47.3 / 56.6 | 46.6 / 56.0 |
 | 2,400 | proposed | 51.0 / 58.6 | 52.2 / 59.0 | 52.1 / 58.6 | 52.1 / 58.8 | 51.4 / 57.8 | **51.8 / 58.6** |
-| 4,800 | current | 47.1 / 55.7 | 49.6 / 57.7 | 48.4 / 56.7 | | | |
-| 4,800 | proposed | 52.3 / 59.5 | 53.6 / 59.9 | 53.0 / 59.5 | | | |
+| 4,800 | current | 47.1 / 55.7 | 49.6 / 57.7 | 48.4 / 56.7 | 45.9 / 55.5 | 47.8 / 56.9 | 47.8 / 56.5 |
+| 4,800 | proposed | 52.3 / 59.5 | 53.6 / 59.9 | 53.0 / 59.5 | 53.1 / 58.4 | 50.2 / 56.8 | **52.4 / 58.8** |
 
-- **The gain is about the same at every resolution so far:** +5.8 / +3.0 at 1,200 pixels and +5.1 / +2.6 at 2,400 over five years; +5.2 / +3.8, +4.0 / +2.2 and +4.6 / +2.8 in the first three years at 4,800. Resolution alone gains little.
+- **The gain is about the same at every resolution:** over five years +5.8 / +3.0 at 1,200 pixels, +5.1 / +2.6 at 2,400 and +4.7 / +2.3 at 4,800 (where the fifth year's graded gain is ~0). Resolution alone gains little.
 - **The options match the patches:** the 1,200-pixel run is within a point of the patch run of section 41 each year. The snow is bit-for-bit the patch's; the CMT differs only in the heat capacity of its heating (1,000 against 1,004 J/kg/K).
 - **Temperature:**
   - at 1,200 pixels T2 goes from 14.56 to 14.78 C over five years, and the current default's from 14.77 to 14.97: the same drift;
   - at 2,400, from 14.68 to 14.09, and the current default's from 14.78 to 14.31: ~0.2 K more cooling over five years (2,400 pixels settled at greenhouse 1.07 in section 41);
-  - at 4,800 both cool: 14.74 to 13.76 in three years, and 14.81 to 13.93. Most of it is the resolution, not the options.
+  - at 4,800 both cool ~0.4 K a year and haven't settled: 14.74 to 12.78 in five years, and the current default 14.81 to 13.02. Most of it is the resolution, not the options; 4,800 pixels needs more greenhouse gas with either default.
 - **The sea ice:** at 1,200 pixels north 0.078 to 0.086, south 0.163 to 0.152 (current ~0.080 / 0.161); at 2,400 north 0.079 to 0.086, south ~0.167 (current 0.080 / 0.171). At 4,800 the northern ice grows from 0.081 to 0.097 in the five years (current 0.081 to 0.087), the southern stays ~0.17 (current 0.169 to 0.183).
 - **The rain moves from too wet to too dry:** the too-wet loss falls from ~12-13.5 points to ~9-11, and the station rain from ×1.35-1.5 to ×1.1-1.25. But the too-dry loss rises from ~5 to ~6.5 at 1,200 pixels and ~9 at 2,400, with arid climates over 22-28% of the land (current ~18-20; Earth 27).
-- **Adopted (9 Dec):** the user chose to make the proposed default the model's default after 4,800 pixels' third year (`CHANGES.md` section 29). Its years 4-5 are still running. `greenhouse_gases` ~1.07 may suit 2,400 pixels and above better.
+- **Adopted (9 Dec):** the user chose to make the proposed default the model's default after 4,800 pixels' third year (`CHANGES.md` section 29); years 4-5 confirmed the gain. `greenhouse_gases` ~1.07 may suit 2,400 pixels and above better.

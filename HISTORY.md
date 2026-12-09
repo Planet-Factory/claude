@@ -585,7 +585,7 @@ This was the largest single gain:
 
 **New defaults:** `snow_on_land` and `convective_momentum_transport` on, `greenhouse_gases` 1.06 (`CHANGES.md` sections 27-29). Details are in `DYNAMICS_ASSESSMENT.md` section 42.
 - **The two options were written into the model** (checks 53-54) and compared with the previous default over five years at 1,200, 2,400 and 4,800 pixels, from the same settled state.
-- **The gain held at every resolution:** +5.8 / +3.0 at 1,200 pixels, +5.1 / +2.6 at 2,400, and +4.6 / +2.9 over the first three years at 4,800.
+- **The gain held at every resolution:** +5.8 / +3.0 at 1,200 pixels, +5.1 / +2.6 at 2,400 and +4.7 / +2.3 at 4,800.
 - **The cost:** more of the rain loss is now too dry (the monsoons), and at 2,400 pixels and above the planet cools slowly, with the northern sea ice growing.
 - **Adopted on 9 December;** the regression baselines were updated.
 
