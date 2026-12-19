@@ -120,13 +120,14 @@ def iterate_time(sun_lon, time, dt):
     # way its rotation, constants.ANGULAR_SPEED, turns the winds: as Earth's).
     # (Before October 2026 it moved eastward, so each place's day ran
     # backwards relative to the planet's rotation)
-    sun_lon -= dt * 2 * math.pi / constants.DAY
+    # (a planet spinning the other way, constants.ANGULAR_SPEED < 0: eastward)
+    sun_lon -= dt * math.copysign(2 * math.pi / constants.DAY, constants.ANGULAR_SPEED)
     time += dt
     
     return sun_lon, time
 
 def reverse_time_and_sun_lon(sun_lon, time, dt):
-    sun_lon += 2* (dt * 2 * math.pi / constants.DAY)
+    sun_lon += 2* (dt * math.copysign(2 * math.pi / constants.DAY, constants.ANGULAR_SPEED))
     time -= 2 * dt
     
     return sun_lon, time 
