@@ -307,13 +307,26 @@ Measured again on the new default (23 Nov, the table above):
 
 ## 9. Speed
 
-Three-year runs at 2,400 pixels take ~11 hours, which limits how many options can be tested.
+**Speeds now (December 2026, Python 3.14 with numpy 2.5 and scipy 1.18, the default physics, several runs sharing a 6-core desktop):**
 
-- **Longer timesteps (M-L).** A semi-implicit treatment of the fast pressure waves typically allows timesteps 3-6 times longer. The model already solves a sparse system each step (the hyperviscosity), so the building blocks are there. This is the largest speed-up available.
+| Pixels | Cores per run | A simulated year |
+|---|---|---|
+| 1,200 | 2 | ~1 hour |
+| 2,400 | 2-3 | ~3.5 hours |
+| 4,800 | 3 | ~10 hours |
+
+So a five-year run at 4,800 pixels takes about two days, and each greenhouse calibration there takes a day or more.
+
+**Already gained: numpy 2.x.** The test runs since October and the packaged app (which bundles numpy 2.5.3) already use it, so the speeds above include its gain. Against numpy 1.24, a timestep at 1,200 pixels is ~1.5 times faster on one core (121 to 81 ms) and ~2.5 times with 6 cores (48 ms); at 4,800 pixels ~1.3 and ~2.5 times (777 to 590 and 310 ms; `PERFORMANCE.md`). What remains is only to *require* it: `requirements.txt` still allows numpy 1.24, and numpy 2.5 needs Python 3.12 or later. That is **S** (about 15 minutes and a run of the checks), helps only users on older installs, and makes our own runs no faster.
+
+**More cores per run help little.** Only the hyperviscosity's solve is shared between cores, in groups of 4 layers, so with 20 layers at most 5 cores are busy and the rest of the timestep runs on one. Running several tests side by side, 2-4 cores each, uses a machine better than one run on all of it.
+
+**The speed-ups still available:**
+- **Longer timesteps (M-L).** A semi-implicit treatment of the fast pressure waves typically allows timesteps 3-6 times longer. The model already solves a sparse system each step (the hyperviscosity), so the building blocks are there. This is the largest speed-up available, and the one that would make 4,800 pixels routine.
 - **Local timestepping (L).** The smallest pixels set the timestep everywhere, so extra pixels (for terrain, or Tibet) are expensive.
-- **numpy 2.x everywhere (S).** It makes `np.add.at` ~5 times faster.
-- **Grid construction** (~40 s at 4,800 pixels) could be cached to disk (**S**).
-- **A GPU or numba** for the sparse multiplies and the solve (**M**).
+- **A GPU or numba (M)** for the sparse multiplies and the solve.
+- **Sharing more of the timestep between cores (M).** The serial part (the sparse multiplies and the whole-array arithmetic) is now most of the time, but each operation is too quick to gain much from threads; this would need restructuring, at some cost to readability.
+- **Caching the grid's construction (S):** ~40 s at the start of each run at 4,800 pixels, negligible for long runs.
 
 ---
 
