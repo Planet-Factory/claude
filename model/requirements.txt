@@ -1,0 +1,9 @@
+# Python 3.11 or later (settings files are read with tomllib)
+# tested with numpy 1.24 / scipy 1.10 / matplotlib 3.7 (Python 3.11)
+# and numpy 2.5 / scipy 1.18 / matplotlib 3.11 (Python 3.14)
+# numpy 2.x is recommended: it makes a timestep ~1.5x faster at 1200 pixels
+# (numpy 2.5 needs Python 3.12 or later; see PERFORMANCE.md)
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7
+pillow>=9.0          # reading the terrain's pictures (also needed by matplotlib)

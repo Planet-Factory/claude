@@ -19,6 +19,12 @@ simplistic model of atmospheric dynamics.
 Beyond these goals, we hope that it can become a useful resource for teachers and students discussing climate
 and atmospheric dynamics.
 
+### Getting started
+
+To run it, install Python 3.11 or later and double-click `start_claude.bat` (Windows), `start_claude.command` (Mac) or `start_claude.sh` (Linux): it checks for and offers to install what CLAuDE needs, then opens its window.
+
+The model is in [`model/`](model). [START_HERE.md](START_HERE.md) explains the other ways to run it (from a settings file, or as a stand-alone program) and where everything is; [model/README.md](model/README.md) explains how the model works. [HISTORY.md](HISTORY.md) is a dated record of the work so far, [CHANGES.md](CHANGES.md) lists every change, [NEXT_STEPS.md](NEXT_STEPS.md) the model's weaknesses and what might fix them, and [DRY_CORE_ASSESSMENT.md](DRY_CORE_ASSESSMENT.md) how well the current model performs ([DYNAMICS_ASSESSMENT.md](DYNAMICS_ASSESSMENT.md): the latest, on Earth's circulation and energy flows).
+
 ### I want to contribute!
 
 Amazing! All contributions are welcome, but please check out the [Contribution Guide](/docs/CONTRIBUTING.md) before you do.

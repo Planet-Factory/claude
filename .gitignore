@@ -1,22 +1,3 @@
-# Ignore python build artifacts
-*.py[codx]
-#
-# # Ignore pycache
-__pycache__/
-#
-# # Ignore environment files
-.venv
-venv/
-env/
-.env
-
-# mypy artifacts
-.mypy_cache/
-.ruff_cache/
-
-# Various IDE / extraneous folders
-.DS_Store
-.idea/
-.vscode/
+model/.kept_copies.txt
 .vs/
-
+model/build_app.log

@@ -1,0 +1,22 @@
+# A different planet: Earth-sized, but spinning twice as fast (a 12 hour
+# day; "days" below are this planet's days). Compare with the same run for
+# Earth (day_length = 24): the winds that balance the difference in
+# temperature between equator and poles are weaker on a faster-spinning
+# planet (for the same temperature difference, they are inversely
+# proportional to the rotation rate), so at 300 pixels the upper-level
+# westerlies are much weaker (about 6 m/s instead of 14).
+# Weather systems on a faster-spinning planet are also smaller, so they need
+# more pixels to appear. 300 pixels, 120 of its days: ~6 minutes.
+#     python main.py examples/fast_spinning_planet.toml
+
+[grid]
+points = 300
+
+[run]
+days = 120
+
+[output]
+folder = "output_fast_spinning_planet"
+
+[planet]
+day_length = 12
