@@ -43,9 +43,7 @@ if fictional planets could be a reality, based of what we currently know.
 
 If you think you'd enjoy these videos, you can watch them [here](https://www.youtube.com/channel/UCRRr_xrOm66qaigIbwFLvbQ).
 
-**Twitch**
-
-CLAuDE is currently being developed _sometimes_ on [Twitch](https://twitch.tv/drsimonclark) streams!
+You can also watch videos created using the tool at the [Planet Factory YouTube channel](https://www.youtube.com/@Planet_Factory)
 
 ### Licensing
 
