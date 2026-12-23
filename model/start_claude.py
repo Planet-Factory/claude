@@ -14,7 +14,7 @@ touches this copy, or copies that are git repositories.
 Normally started by double-clicking start_claude.bat (Windows),
 start_claude.command (Mac) or start_claude.sh (Linux), in the folder above.
 
-CLAuDE needs Python 3.11 or later, with the packages in requirements.txt
+CLAuDE needs Python 3.11 or later, with the packages in pyproject.toml
 (numpy, scipy, matplotlib and pillow), and tkinter for its window. This script only
 uses Python's standard library, and is written so that even an older Python
 can run it far enough to explain what is needed.
@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REQUIREMENTS = os.path.join(HERE, 'requirements.txt')
+PROJECT = os.path.join(os.path.dirname(HERE), 'pyproject.toml')
 MINIMUM_PYTHON = (3, 11)
 DOWNLOAD = 'https://www.python.org/downloads/'
 
@@ -54,19 +54,22 @@ def version_tuple(text):
     return tuple(parts)
 
 
+def dependencies():
+    """Read the runtime dependencies from the project metadata."""
+    import tomllib
+    with open(PROJECT, 'rb') as file:
+        return tomllib.load(file)['project']['dependencies']
+
+
 def required_packages():
-    '''(name, minimum version) for each line like "numpy>=1.24" in requirements.txt'''
+    """(name, minimum version) for each dependency, e.g. numpy>=1.24."""
     packages = []
-    with open(REQUIREMENTS) as file:
-        for line in file:
-            line = line.split('#')[0].strip()
-            if not line:
-                continue
-            if '>=' in line:
-                name, minimum = line.split('>=', 1)
-                packages.append((name.strip(), version_tuple(minimum.strip())))
-            else:
-                packages.append((line, ()))
+    for dependency in dependencies():
+        if '>=' in dependency:
+            name, minimum = dependency.split('>=', 1)
+            packages.append((name.strip(), version_tuple(minimum.strip())))
+        else:
+            packages.append((dependency, ()))
     return packages
 
 
@@ -108,7 +111,7 @@ def ask(question, assume_yes):
 
 
 def install_packages():
-    command = [sys.executable, '-m', 'pip', 'install', '--upgrade', '-r', REQUIREMENTS]
+    command = [sys.executable, '-m', 'pip', 'install', '--upgrade', *dependencies()]
     say('\nRunning: ' + ' '.join(command) + '\n')
     try:
         return subprocess.call(command) == 0
@@ -309,7 +312,7 @@ def main():
             '"sudo dnf install python3-tkinter" (Fedora). Then run this again.')
         return 1
 
-    # 3. the packages in requirements.txt
+    # 3. the packages in pyproject.toml
     problems = problems_with_packages()
     if not problems:
         say('numpy, scipy, matplotlib and pillow: OK')
@@ -318,11 +321,11 @@ def main():
         if check_only:
             return 1
         if not ask('\nInstall or update them now (with pip)?', assume_yes):
-            say(f'\nTo install them yourself: {sys.executable} -m pip install -r "{REQUIREMENTS}"')
+            say('\nTo install them yourself, run uv sync from the repository root.')
             return 1
         if not install_packages() or problems_with_packages():
             say('\nThe packages could not all be installed: see the messages above. '
-                f'You can try yourself with:\n  {sys.executable} -m pip install -r "{REQUIREMENTS}"')
+                'You can try again with uv sync from the repository root.')
             return 1
         say('\nPackages installed.')
 

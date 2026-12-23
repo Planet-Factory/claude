@@ -27,16 +27,16 @@ If there are older copies of CLAuDE in the same folder (for example earlier down
 
 ### From a terminal
 
-Needs Python 3.11 or later.
+Install [uv](https://docs.astral.sh/uv/) and run these commands from the repository root. Python 3.11 or later is required.
 
 ```
+uv sync
 cd model
-pip install -r requirements.txt
-python check_model.py                          # physics checks, ~2 minutes: should print "all checks passed"
-python main.py                                 # the default run: 120 days, 1200 pixels after a 90-day spin-up on 300, ~15 minutes
-python main.py examples/weather_1200.toml      # mid-latitude weather systems: ~30 minutes
-python main.py examples/earth.toml             # Earth with its mountains and seas: 1 year's spin-up + 2 years, ~3.5 hours
-python main.py --gui                           # the same settings, shown in a window first
+uv run check_model.py                          # physics checks, ~2 minutes: should print "all checks passed"
+uv run main.py                                 # the default run: 120 days, 1200 pixels after a 90-day spin-up on 300, ~15 minutes
+uv run main.py examples/weather_1200.toml      # mid-latitude weather systems: ~30 minutes
+uv run main.py examples/earth.toml             # Earth with its mountains and seas: 1 year's spin-up + 2 years, ~3.5 hours
+uv run main.py --gui                           # the same settings, shown in a window first
 ```
 
 Everything about a run is set in a settings file: the grid, how long to run, a cheaper "spin-up" grid to start on, what to save and plot, which physics to switch on, and the planet itself. `model/settings.toml` explains every setting; copy it to set up your own runs. `model/examples/` has a few more.
@@ -58,11 +58,11 @@ Known limits with terrain: the dry model's seas are far too warm (it has no evap
 
 ## Without installing Python (Windows)
 
-`python build_app.py` (after `pip install pyinstaller`) builds a stand-alone Windows program in `model/dist/CLAuDE_model/`. Double-clicking `CLAuDE_model.exe` opens the graphical interface, with nothing else needed. Zip the whole `CLAuDE_model` folder to share it (about 150 MB); keep the `_internal` folder next to the program. Edit the `settings.toml` beside it to change what it starts with.
+`uv run --group build build_app.py` (from `model/`) builds a stand-alone Windows program in `model/dist/CLAuDE_model/`. Double-clicking `CLAuDE_model.exe` opens the graphical interface, with nothing else needed. Zip the whole `CLAuDE_model` folder to share it (about 150 MB); keep the `_internal` folder next to the program. Edit the `settings.toml` beside it to change what it starts with.
 
 ## Checks
 
-`.github/workflows/model_checks.yml` runs `check_model.py` (the physics against exact answers) and `regression_test.py` (that the results haven't changed) on GitHub for every push and pull request. If a change is meant to change the results, update the baseline with `python regression_test.py --update`, and say why in the commit.
+`.github/workflows/model_checks.yml` runs `check_model.py` (the physics against exact answers) and `regression_test.py` (that the results haven't changed) on GitHub for every push and pull request. If a change is meant to change the results, update the baseline with `uv run regression_test.py --update` (from `model/`), and say why in the commit.
 
 ## Not included
 

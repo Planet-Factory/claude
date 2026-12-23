@@ -4,7 +4,7 @@ window). The same as python main.py --gui.
 
 It reads settings.toml from the folder it is in (or, if there isn't one, the
 default settings), and saves output there. Needs Python 3.11 or later with the
-packages in requirements.txt - or use the stand-alone program built by
+packages in pyproject.toml - or use the stand-alone program built by
 build_app.py, which needs nothing installed.'''
 import os
 import sys
@@ -83,7 +83,7 @@ def main():
     except ImportError as error:
         show_error(f'CLAuDE could not start: {error}.\n\n'
                    'It needs Python 3.11 or later with numpy, scipy and matplotlib '
-                   '(pip install -r requirements.txt).')
+                   '(run uv sync from the repository root).')
         return
 
     if '--self-test' in sys.argv:

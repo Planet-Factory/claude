@@ -2,8 +2,7 @@
 interface when double-clicked and needs nothing else installed (it includes
 its own copy of Python, numpy, scipy and matplotlib).
 
-    pip install pyinstaller
-    python build_app.py
+    uv run --group build build_app.py
 
 The program is written to dist/CLAuDE_model/: CLAuDE_model.exe (not CLAuDE.exe,
 which would have the same name as Claude Code's claude.exe as far as Windows

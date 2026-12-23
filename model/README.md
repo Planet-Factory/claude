@@ -22,7 +22,7 @@ It is because of both of these goals that the project is written in python, whic
 
 ## Running it
 
-Python 3.11 or later, with the packages in requirements.txt (pip install -r requirements.txt). Tested with Python 3.11 (numpy 1.24, scipy 1.10, matplotlib 3.7) and Python 3.14 (numpy 2.5, scipy 1.18, matplotlib 3.11).
+Python 3.11 or later, with the packages in the root pyproject.toml. Install [uv](https://docs.astral.sh/uv/) and run `uv sync` from the repository root. Run the commands below from `model/` with `uv run` in place of `python`. Tested with Python 3.11 (numpy 1.24, scipy 1.10, matplotlib 3.7) and Python 3.14 (numpy 2.5, scipy 1.18, matplotlib 3.11).
 
 Everything about a run - the grid, how long to run, a spin-up at lower resolution, what to save and plot, which physics to switch on, and the planet - is set in a settings file. settings.toml explains each setting.
 
@@ -43,7 +43,7 @@ Everything about a run - the grid, how long to run, a spin-up at lower resolutio
 - construct_atmosphere.py: kept so that existing scripts that use construct_atmosphere.build_atmosphere() still work; it re-exports the contents of grid.py.
 - convection.py: dry convective adjustment.
 - CLAuDE.pyw: double-click to open the graphical interface without a console window (the same as python main.py --gui; needs Python and the requirements installed). CLAuDE.pyw --self-test checks the model works, writing self_test.txt.
-- build_app.py: builds CLAuDE as a stand-alone Windows program (dist/CLAuDE_model/CLAuDE_model.exe, ~150 MB including its own Python), which opens the graphical interface when double-clicked and needs nothing installed. Needs pip install pyinstaller.
+- build_app.py: builds CLAuDE as a stand-alone Windows program (dist/CLAuDE_model/CLAuDE_model.exe, ~150 MB including its own Python), which opens the graphical interface when double-clicked and needs nothing installed. Run `uv run --group build build_app.py` from this folder.
 - check_model.py: automatic checks of the physics against exact answers (hydrostatic balance, energy budget, an atmosphere at rest stays at rest, convective adjustment, conservation of mass, advection, the advection of the wind by itself (a balanced, steadily rotating atmosphere staying steady), saving and loading, changing resolution, and the angular momentum created by the numerics: check 12, from a saved balanced climate, check_balanced_150.npz; energy, check 13; and for terrain, air at rest over a mountain staying at rest, 15, energy with a mountain, 16, and terrain from pictures, saved, loaded and moved onto a finer grid, 17; sea ice freezing and thawing, 18; and water: the saturation humidity, 19; condensation, 20; moist convection, 21; clouds, 22; evaporation and the energy budget with latent heat, 23; the conservation of water, and water switched off giving the dry model, 24; saving, loading and changing resolution with water, 25; and the greenhouse effect computed from the gases, 26; sunlight absorbed by water vapour, 27; uneven layers, 28; the convection trigger options, 29). Run it after changing the physics.
 - dynamics.py: hydrostatic balance (geopotential), the continuity equation (vertical velocity and surface pressure), and the horizontal winds.
 - examples/: example settings files (mid-latitude weather at 1200 pixels, a spin-up into 2400 pixels, a faster-spinning planet).

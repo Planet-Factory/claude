@@ -112,49 +112,7 @@ Make sure that you have the latest stable version of [python](https://www.python
 
 Create a fork of the GitHub repository ([see here](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/about-forks)), and clone the forked repository to your local machine, or use a GitHub Codespace.
 
-Now create a virtual environment, and activate it by running:
-
-<details><summary>Windows</summary>
-<p>
-
-`PS> python -m venv venv`
-
-`PS> venv\Scripts\activate`
-
-`(venv) PS> `
-
-</p></details>
-
-<details><summary>macOS/Linux</summary>
-<p>
-
-`$ python3 -m venv venv`
-
-`$ source venv/bin/activate`
-
-`(venv) $ `
-
-</p>
-</details>
-
-<br />
-
-Now install the required dependencies by running the command:
-
-<details><summary>Windows</summary>
-<p>
-
-`(venv) PS> python -m pip install -r requirements.txt`
-
-</p></details>
-
-<details><summary>macOS/Linux</summary>
-<p>
-
-`(venv) $ python3 -m pip install -r requirements.txt`
-
-</p>
-</details>
+Install [uv](https://docs.astral.sh/uv/), then run `uv sync` from the repository root. This creates a virtual environment and installs the project dependencies. Run model scripts with `uv run` from the `model/` directory.
 
 ### Creating a Pull Request
 
@@ -203,7 +161,7 @@ In addition to PEP8 styling, please note the following guidelines:
 
 - [List comprehensions and generators](https://docs.python.org/3/tutorial/datastructures.html#list-comprehensions) are preferred over the use of `lambda`, `map`, `filter` and `reduce`, but the most important thing is to write code that is easy to read, and easy to maintain.
 
-- If you require a third-party module, that is not already in the `requirements.txt`, please do not add it to that file, as it is automatically generated on push. Additionally, please state the justification for the use of the library in your Pull Request.
+- If you require a third-party module that is not already in `pyproject.toml`, add it with `uv add` and state the justification for the library in your Pull Request.
 
 ### Other Requirements for Submission
 
