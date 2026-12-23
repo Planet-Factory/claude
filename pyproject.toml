@@ -1,6 +1,6 @@
 [project]
 name = "claude-climate-model"
-version = "0.0.0"
+version = "0.1.0"
 description = "CLimate Analysis using Digital Estimations (CLAuDE), a climate model for hypothetical planets."
 readme = "README.md"
 requires-python = ">=3.11"
