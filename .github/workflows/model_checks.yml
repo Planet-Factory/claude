@@ -23,9 +23,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install requirements
-        run: pip install -r requirements.txt
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies
+        run: uv sync --locked --python ${{ matrix.python-version }}
       - name: Physics checks
-        run: python check_model.py
+        run: uv run --locked check_model.py
       - name: Regression test
-        run: python regression_test.py
+        run: uv run --locked regression_test.py

@@ -317,7 +317,7 @@ Measured again on the new default (23 Nov, the table above):
 
 So a five-year run at 4,800 pixels takes about two days, and each greenhouse calibration there takes a day or more.
 
-**Already gained: numpy 2.x.** The test runs since October and the packaged app (which bundles numpy 2.5.3) already use it, so the speeds above include its gain. Against numpy 1.24, a timestep at 1,200 pixels is ~1.5 times faster on one core (121 to 81 ms) and ~2.5 times with 6 cores (48 ms); at 4,800 pixels ~1.3 and ~2.5 times (777 to 590 and 310 ms; `PERFORMANCE.md`). What remains is only to *require* it: `requirements.txt` still allows numpy 1.24, and numpy 2.5 needs Python 3.12 or later. That is **S** (about 15 minutes and a run of the checks), helps only users on older installs, and makes our own runs no faster.
+**Already gained: numpy 2.x.** The test runs since October and the packaged app (which bundles numpy 2.5.3) already use it, so the speeds above include its gain. Against numpy 1.24, a timestep at 1,200 pixels is ~1.5 times faster on one core (121 to 81 ms) and ~2.5 times with 6 cores (48 ms); at 4,800 pixels ~1.3 and ~2.5 times (777 to 590 and 310 ms; `PERFORMANCE.md`). What remains is only to *require* it: `pyproject.toml` still allows numpy 1.24, and numpy 2.5 needs Python 3.12 or later. That is **S** (about 15 minutes and a run of the checks), helps only users on older installs, and makes our own runs no faster.
 
 **More cores per run help little.** Only the hyperviscosity's solve is shared between cores, in groups of 4 layers, so with 20 layers at most 5 cores are busy and the rest of the timestep runs on one. Running several tests side by side, 2-4 cores each, uses a machine better than one run on all of it.
 
