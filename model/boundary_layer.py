@@ -154,26 +154,23 @@ def diffuse(values, mass, conductance, dt):
     It keeps sum(m x) of each column exactly. Solved by the Thomas algorithm,
     all columns at once'''
     n = values.shape[1]
-    c = dt*conductance
-    lower = np.zeros_like(values)           # (coefficient of x'_k-1)
-    upper = np.zeros_like(values)           # (of x'_k+1)
-    lower[:, 1:] = -c
-    upper[:, :-1] = -c
-    diagonal = mass.copy()
-    diagonal[:, :-1] += c
-    diagonal[:, 1:] += c
-    right = mass*values
-    # forward sweep
-    upper_prime = np.empty_like(values)
-    right_prime = np.empty_like(values)
-    upper_prime[:, 0] = upper[:, 0]/diagonal[:, 0]
-    right_prime[:, 0] = right[:, 0]/diagonal[:, 0]
-    for k in range(1, n):
-        denominator = diagonal[:, k] - lower[:, k]*upper_prime[:, k - 1]
-        upper_prime[:, k] = upper[:, k]/denominator
-        right_prime[:, k] = (right[:, k] - lower[:, k]*right_prime[:, k - 1])/denominator
-    result = np.empty_like(values)
-    result[:, -1] = right_prime[:, -1]
+    # Each sweep uses a whole layer at once. Store those slices contiguously.
+    # Both off-diagonals are -coupling. Keep only one copy and overwrite
+    # the right hand side during elimination and back substitution.
+    coupling = np.asfortranarray(dt * conductance)
+    diagonal = mass.copy(order='F')
+    diagonal[:, :-1] += coupling
+    diagonal[:, 1:] += coupling
+    result = np.asfortranarray(mass * values)
+    upper_prime = np.empty_like(coupling)
+    for k in range(n):
+        if k:
+            lower = coupling[:, k - 1]
+            diagonal[:, k] += lower * upper_prime[:, k - 1]
+            result[:, k] += lower * result[:, k - 1]
+        if k < n - 1:
+            upper_prime[:, k] = -coupling[:, k] / diagonal[:, k]
+        result[:, k] /= diagonal[:, k]
     for k in range(n - 2, -1, -1):
-        result[:, k] = right_prime[:, k] - upper_prime[:, k]*result[:, k + 1]
+        result[:, k] -= upper_prime[:, k] * result[:, k + 1]
     return result
