@@ -22,3 +22,4 @@ What is still wrong, and what might fix it, is in [NEXT_STEPS.md](../NEXT_STEPS.
 
 - **`WORK_REPORT.md`** and the **`Diagnostic-tools/`** folder, including `earth_score.py`, which gave the biome scores, are not in this repository.
 - **Scripts in a "scratchpad"**, and folders such as `night2/`, `polar/` and `terrain/`, were working files and were not kept here.
+- **"The README's Water section"** and other mentions of `model/README.md` mean text that is now in [HOW_IT_WORKS.md](../HOW_IT_WORKS.md) and [CODE_GUIDE.md](../CODE_GUIDE.md).

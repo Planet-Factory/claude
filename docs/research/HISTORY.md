@@ -12,7 +12,7 @@ Further detail is in four kinds of document:
   - `SURFACE_PRESSURE_OPTIONS.md`;
   - `DYNAMICS_ASSESSMENT.md`.
 - `PERFORMANCE.md` has the timings.
-- `model/README.md` explains how the model works now.
+- [HOW_IT_WORKS.md](../HOW_IT_WORKS.md) explains how the model works now.
 
 **How Earth runs are judged** (from 19 Oct). `Diagnostic-tools/earth_score.py` (not in this repository) compares a run of Earth with two sets of observations:
 - **the observed Köppen-Geiger climate map:**
