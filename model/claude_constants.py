@@ -9,6 +9,7 @@ GRAVITY = 9.81						# acceleration due to gravity (m s^-2)
 
 DAY = 60*60*24						# length of day on planet, sunrise to sunrise (seconds)
 EARTH_DAY = 60*60*24				# for timescales below, which don't change with the planet
+SEASONS = 'sinusoidal'             # or 'circular' for orbital declination and a local snow calendar
 YEAR = DAY*365.25					# length of year on planet (seconds)
 AXIAL_TILT = 23.5					# tilt of the planet's axis (degrees): gives seasons
 ANGULAR_SPEED = 2*np.pi/DAY			# angular speed of planet (inverse seconds)

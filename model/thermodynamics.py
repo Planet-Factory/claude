@@ -11,6 +11,21 @@ import claude_constants as constants
 import moisture
 
 
+def solar_declination(time: float) -> float:
+    """Latitude of the overhead sun in radians, from the spring equinox.
+
+    For a circular orbit the component of the star direction along the
+    spin axis is sin(tilt) sin(orbital longitude). See Berger (1978),
+    https://doi.org/10.1175/1520-0469(1978)035<2362:LTVODI>2.0.CO;2
+    The original approximation varies the latitude itself sinusoidally.
+    """
+    tilt = np.radians(constants.AXIAL_TILT)
+    phase = np.sin(2 * np.pi * time / constants.YEAR)
+    if constants.SEASONS == 'circular':
+        return np.arcsin(np.sin(tilt) * phase)
+    return tilt * phase
+
+
 def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     '''radiation and the surface heat fluxes (sensible, and latent: the heat
     taken by evaporation, see moisture.surface_fluxes), for every pixel at
@@ -39,7 +54,7 @@ def update_temp(atmosphere, sun_lon: float, time: float = 0.0):
     # The sun is overhead at latitude 'declination', which moves between
     # +AXIAL_TILT and -AXIAL_TILT over a year, giving the seasons (time 0 is
     # the northern spring equinox, when the sun is overhead at the equator)
-    declination = np.radians(constants.AXIAL_TILT) * np.sin(2 * np.pi * time / constants.YEAR)
+    declination = solar_declination(time)
     if not constants.SPIN_UP_SEASONS and getattr(atmosphere, 'sea_depth_fraction', 1.0) < 1:
         # (spinning up without seasons: see constants.SPIN_UP_SEASONS)
         declination = 0.0

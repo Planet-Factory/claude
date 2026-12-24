@@ -31,7 +31,7 @@ DEFAULTS = {
                 'boundary_layer': True, 'ocean_transport': False, 'sea_ice_thermodynamics': True,
                 'ocean_overturning': 'off', 'overturning_strength': 20.0,
                 'snow_on_land': True, 'convective_momentum_transport': True},
-    'planet': {'radius': 6.4e6, 'day_length': 24.0, 'spin': 'prograde', 'year_length': 365.25, 'axial_tilt': 23.5,
+    'planet': {'seasons': 'sinusoidal', 'radius': 6.4e6, 'day_length': 24.0, 'spin': 'prograde', 'year_length': 365.25, 'axial_tilt': 23.5,
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3, 'surface_albedo': 0.13,
                'greenhouse': 'computed', 'greenhouse_gases': 1.06,
                'greenhouse_equator': 7.5, 'greenhouse_poles': 1.9, 'surface_pressure': 1013.0},
@@ -43,6 +43,7 @@ PLOT_TYPES = ('zonal', 'map', 'globe', 'none')
 SEA_CHOICES = ('none', 'below sea level', 'land map', 'everywhere')       # (as in terrain.py)
 SPONGE_TYPES = ('all', 'waves')
 GREENHOUSE_TYPES = ('computed', 'fixed')
+SEASON_TYPES = ('sinusoidal', 'circular')
 SPIN_TYPES = ('prograde', 'retrograde')
 DRAG_TYPES = ('auto', 'linear', 'mixed', 'quadratic')
 OVERTURNING_TYPES = ('off', 'latitudes', 'coldest')
@@ -113,6 +114,8 @@ def check(settings, path='settings', settings_folder=None):
     for name in ('radius', 'day_length', 'gravity'):
         if not planet[name] > 0:
             fail(f'planet.{name} must be more than 0')
+    if planet['seasons'] not in SEASON_TYPES:
+        fail('planet.seasons must be sinusoidal or circular')
     if planet['spin'] not in SPIN_TYPES:
         fail(f'planet.spin must be one of {", ".join(SPIN_TYPES)}')
     if planet['star_brightness'] < 0:
@@ -131,7 +134,7 @@ def check(settings, path='settings', settings_folder=None):
         fail('planet.greenhouse_equator and greenhouse_poles cannot be negative')
     if not 0 <= settings['planet']['axial_tilt'] <= 90:
         fail('planet.axial_tilt must be between 0 and 90 degrees')
-    if settings['planet']['year_length'] <= 0:
+    if not math.isfinite(planet['year_length']) or not planet['year_length'] > 0:
         fail('planet.year_length must be more than 0 days')
     if settings['physics']['horizontal_advection_order'] not in (1, 2):
         fail('physics.horizontal_advection_order must be 1 or 2')
@@ -204,6 +207,7 @@ def apply_planet(settings):
     # (negative for a planet spinning the other way: westward, the sun rising in the west)
     spin = -1 if planet['spin'] == 'retrograde' else 1
     claude_constants.ANGULAR_SPEED = spin * 2 * math.pi / claude_constants.DAY
+    claude_constants.SEASONS = planet['seasons']
     claude_constants.YEAR = claude_constants.DAY * float(planet['year_length'])
     claude_constants.AXIAL_TILT = float(planet['axial_tilt'])
     claude_constants.GRAVITY = float(planet['gravity'])

@@ -22,6 +22,8 @@ and the winter continents absorb as much sunlight as a forest in summer:
 the ice sheets came out as tundra and the boreal winters too mild.'''
 import numpy as np
 
+import claude_constants as constants
+
 # snow on land at all (set from [physics] snow_on_land)
 SNOW_ON_LAND = True
 # below this 2 m air temperature (K) the land's precipitation is snow
@@ -87,9 +89,14 @@ def update(atmosphere):
         fields.month_temp[new] = fields.air_temp_2m[new]
         fields.warmest_month[new] = fields.air_temp_2m[new] + WARMEST_MONTH_START
     dt = atmosphere.dt
-    fields.month_temp += min(dt/MONTH, 1.0)*(fields.air_temp_2m - fields.month_temp)
+    # The tree line follows the seasonal peak. Keep the historical
+    # averaging times on the original seasonal scheme.
+    orbital = constants.SEASONS == 'circular'
+    year = constants.YEAR if orbital else 365 * constants.EARTH_DAY
+    month = year / 12 if orbital else MONTH
+    fields.month_temp += min(dt/month, 1.0)*(fields.air_temp_2m - fields.month_temp)
     fields.warmest_month[:] = np.maximum(fields.month_temp,
-                                         fields.warmest_month - dt*WARMEST_MONTH_FALL/(365*86400.0))
+                                         fields.warmest_month - dt*WARMEST_MONTH_FALL/year)
 
 
 def add_albedo(atmosphere, base):
