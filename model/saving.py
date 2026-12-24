@@ -61,6 +61,12 @@ def save_state(path, atmosphere, time, sun_lon):
         # (the sea is shallower during the spin-up: see land_sea_processes)
         'surface/sea_depth_fraction': getattr(atmosphere, 'sea_depth_fraction', 1.0),
     }
+    # The thermocline relaxes towards a periodically refreshed target.
+    # Keep both arrays and the refresh phase to resume mid-cycle.
+    state = getattr(atmosphere, 'thermocline', None)
+    if state is not None:
+        for name in ('depth', 'target', 'steps'):
+            data['thermocline/' + name] = state[name]
     for name in PIXEL_FIELDS:
         data['pixel/' + name] = getattr(atmosphere.pixel_fields, name)
     for name in BOUNDARY_FIELDS:
@@ -116,6 +122,12 @@ def load_state(path):
                 getattr(fields, name)[:] = data[prefix + name]
             else:
                 print(f'NOTE: {path} has no saved values of {name}; using the default')
+    if 'thermocline/depth' in data:
+        atmosphere.thermocline = {
+            'depth': data['thermocline/depth'],
+            'target': data['thermocline/target'],
+            'steps': int(data['thermocline/steps']),
+        }
     # (the greenhouse effect depends on the height of the ground)
     set_radiation(atmosphere)
     atmosphere.sea_depth_fraction = float(data.get('surface/sea_depth_fraction', 1.0))
