@@ -97,7 +97,7 @@ Enhancement suggestions are tracked as [GitHub issues](https://github.com/Planet
 - Use a **clear and descriptive title** for the issue to identify the suggestion.
 - Provide a **step-by-step description of the suggested enhancement** in as many details as possible.
 - **Describe the current behavior** and **explain which behavior you expected to see instead** and why. At this point you can also tell which alternatives do not work for you.
-- You may want to **include screenshots and animated GIFs** which help you demonstrate the steps or point out the part which the suggestion is related to. You can use [this tool](https://www.cockos.com/licecap/) to record GIFs on macOS and Windows, and [this tool](https://github.com/colinkeenan/silentcast) or [this tool](https://github.com/GNOME/byzanz) on Linux (NOTE: the Wayland display server makes screen-recording more difficult due to security policies, so you may have to find another tool).
+- You may want to **include screenshots and animated GIFs** which help you demonstrate the steps or point out the part which the suggestion is related to. You can use [this tool](https://www.cockos.com/licecap/) to record GIFs on macOS and Windows, and [this tool](https://github.com/colinkeenan/silentcast) or [this tool](https://gitlab.gnome.org/Archive/byzanz) on Linux (NOTE: the Wayland display server makes screen-recording more difficult due to security policies, so you may have to find another tool).
 - **Explain why this enhancement would be useful** to most CLAuDE users. You may also want to point out the other projects that solved it better and which could serve as inspiration.
 
 ## Your First Code Contribution
@@ -140,14 +140,14 @@ Now install the required dependencies by running the command:
 <details><summary>Windows</summary>
 <p>
 
-`(venv) PS> python -m pip install -r requirements.txt`
+`(venv) PS> python -m pip install -r model/requirements.txt`
 
 </p></details>
 
 <details><summary>macOS/Linux</summary>
 <p>
 
-`(venv) $ python3 -m pip install -r requirements.txt`
+`(venv) $ python3 -m pip install -r model/requirements.txt`
 
 </p>
 </details>
@@ -205,10 +205,10 @@ In addition to PEP8 styling, please note the following guidelines:
 - Please avoid creating new directories if at all possible. Try to fit your work into the existing directory structure. If you believe that a new directory is important for what you want to achieve, then please add additional detail to your Pull Request regarding this.
 - If you have modified/added code, make sure that the all code runs correctly, not just your feature/fix.
 - If you have modified/added documentation, ensure that your language is concise, and contains no grammatical or spelling errors.
-- Do not update any `README.md` or other documentation files.
+- If your change affects what the documentation says, update it too. See [Improving The Documentation](#improving-the-documentation).
 
 ## Attribution
 
 This guide is based on the **contributing-gen**. [Make your own](https://github.com/bttger/contributing-gen)!
 
-All additions [@henrygrv](https://github.com/henrygrv), June 2023
+All additions henrygrv, June 2023
