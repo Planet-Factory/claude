@@ -427,11 +427,24 @@ def gyre_heat(atmosphere, stress, temp):
     return heat
 
 
+def ekman_coriolis(sine_latitude):
+    """Limit the magnitude near the equator for either rotation direction.
+
+    Apply the latitude cutoff before multiplying by signed angular speed.
+    Assign points exactly on the equator to the northern side as before.
+    """
+    cutoff = np.sin(np.radians(EKMAN_LATITUDE))
+    bounded = np.where(sine_latitude >= 0, np.maximum(sine_latitude, cutoff),
+                       np.minimum(sine_latitude, -cutoff))
+    return 2 * constants.ANGULAR_SPEED * bounded
+
+
 def update(atmosphere):
     '''carry the mixed layer's heat (see above) for one timestep: changes the sea part of each pixel's ground_temp'''
+    fields = atmosphere.pixel_fields
+    fields.ocean_heat_flux.fill(0.)
     if not OCEAN_TRANSPORT:
         return
-    fields = atmosphere.pixel_fields
     sea = (1 - fields.land_fraction)*(1 - np.where(fields.land_fraction < 1,
                                                     fields.sea_ice/np.maximum(1 - fields.land_fraction, 1e-9), 0.0))
     # (open sea only: under ice the water is cut off from the wind, and its surface is the ice's)
@@ -463,9 +476,7 @@ def update(atmosphere):
     air_temp = 0.5*(fields.air_temp[first, 0] + fields.air_temp[second, 0])
     density = pressure/(constants.SPEC_GAS_CONST*air_temp)
     stress = density[:, None]*constants.DRAG_COEFFICIENT_SEA*speed[:, None]*wind     # (N/m^2, as a 3D vector)
-    f = 2*constants.ANGULAR_SPEED*midpoint[:, 2]
-    least = 2*constants.ANGULAR_SPEED*np.sin(np.radians(EKMAN_LATITUDE))
-    f = np.where(f >= 0, np.maximum(f, least), np.minimum(f, -least))
+    f = ekman_coriolis(midpoint[:, 2])
     transport = np.cross(stress, midpoint)/f[:, None]            # (kg m^-1 s^-1)
     # across each boundary, from the first pixel to the second (kg/s), through the open sea both share
     flow = np.einsum('ij,ij->i', transport, tk.normal)*width
