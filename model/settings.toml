@@ -262,3 +262,20 @@ smoothing = 0.1
 # at ~85% of the cost
 extra_points = 0
 smallest_pixel = 0.67
+
+[experiments]
+# Optional research schemes. These can change the climate substantially.
+# Compare against a control before interpreting results. Set them here
+# before starting the GUI. Each new run resets omitted options.
+# "grey", "window" (two bands), "bands" (window, CO2, strong and weak
+# water vapour), "planck" (same with temperature-dependent emission).
+# The last two require the computed greenhouse and need separate calibration.
+longwave = "grey"
+cloud_depth = 0.0          # longwave optical thickness of a fully cloudy layer
+cloud_scheme = "humidity"  # or "diagnostic" (different low and high cloud rules)
+entrainment_per_km = 0.0   # dilution rate for the moist convection trigger
+surface_stability = false  # adjust heat and moisture exchange for stability
+dry_land_albedo = 0.0      # 0 disables soil-dependent albedo, requires clouds
+# The following require ocean_transport = true to depart from the defaults.
+gyres = false              # wind-driven circulation in ocean basins
+upwelling = "contrast"     # or "deep" or "thermocline" for the source temperature

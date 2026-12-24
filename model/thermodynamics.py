@@ -202,17 +202,18 @@ def planck_shares(temp):
     50 to 500 K, and interpolated)'''
     key = str(constants.BAND_WAVENUMBERS)
     if key not in _planck_table:
+        from scipy.integrate import trapezoid  # also available with NumPy 1.x
         h, c, k = 6.62607015e-34, 2.99792458e8, 1.380649e-23
         nu = np.linspace(1.0, 5000.0, 50000)*100.0                  # (m^-1)
         grid = np.arange(50.0, 501.0)
         shares = np.zeros((len(grid), 4))
         for i, t in enumerate(grid):
             radiance = nu**3/np.expm1(h*c*nu/(k*t))
-            total = np.trapezoid(radiance, nu)
+            total = trapezoid(radiance, nu)
             for j, name in enumerate(('window', 'co2', 'strong')):
                 for low, high in constants.BAND_WAVENUMBERS[name]:
                     inside = (nu >= low*100) & (nu < high*100)
-                    shares[i, j] += np.trapezoid(radiance[inside], nu[inside])/total
+                    shares[i, j] += trapezoid(radiance[inside], nu[inside])/total
             shares[i, 3] = 1 - shares[i, :3].sum()
         _planck_table[key] = (grid, shares)
     grid, shares = _planck_table[key]
