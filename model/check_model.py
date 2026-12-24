@@ -402,10 +402,13 @@ same = s == s2 and all(np.array_equal(getattr(atm.pixel_fields, n), getattr(load
     and all(np.array_equal(getattr(atm.boundary_fields, n), getattr(loaded.boundary_fields, n)) for n in grid.BOUNDARY_FIELDS)
 column_mass = lambda a: np.sum(np.exp(a.pixel_fields.surface_pressure)*a.pixel_area)
 mass_change = abs(column_mass(finer)/column_mass(atm) - 1)
+radiation_ok = (np.all(finer.pixel_fields.greenhouse_water >= 0)
+                and np.all(finer.pixel_fields.greenhouse_days >= 0)
+                and np.all(np.isfinite(finer.optical_depth)))
 print(f"17. terrain from pictures, {len(atm.pixels)} pixels: land {land_area:.3f} of the surface (should be {expected:.3f}), "
       f"highest pixel {f.surface_height.max():.0f} m; save, load and carry on identical: {same}; "
-      f"onto 312 pixels, mass changes by {mass_change:.1e}  "
-      f"{ok(abs(land_area - expected) < 0.005 and same and mass_change < 1e-12 and len(finer.pixels) == 312)}")
+      f"onto 312 pixels, mass changes by {mass_change:.1e}, valid radiation: {radiation_ok}  "
+      f"{ok(abs(land_area - expected) < 0.005 and same and mass_change < 1e-12 and len(finer.pixels) == 312 and radiation_ok)}")
 
 # 18. sea ice (land_sea_processes): pixels a quarter land, three quarters
 # sea. Below freezing, the sea freezes: its ice covers three quarters of

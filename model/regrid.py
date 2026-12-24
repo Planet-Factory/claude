@@ -84,6 +84,11 @@ def change_resolution(atmosphere, n_points, n_levels=None, extra_points=None, se
         getattr(new.pixel_fields, name)[:] = values
     # (interpolation can overshoot a little: water and cloud kept within bounds)
     fields = new.pixel_fields
+    # A negative running water column gives NaN when raised to a
+    # fractional power in set_radiation. Bound the history itself so the
+    # bad value cannot persist for months after a change of grid.
+    np.maximum(fields.greenhouse_water, 0.0, out=fields.greenhouse_water)
+    np.maximum(fields.greenhouse_days, 0.0, out=fields.greenhouse_days)
     np.maximum(fields.humidity, 0.0, out=fields.humidity)
     np.clip(fields.cloud_fraction, 0.0, 1.0, out=fields.cloud_fraction)
     np.clip(fields.cloud_cover, 0.0, 1.0, out=fields.cloud_cover)
