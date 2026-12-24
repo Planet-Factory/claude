@@ -2,15 +2,15 @@
 
 CLAuDE is a simple climate model of a planet's atmosphere, written in Python for readability and teaching. This folder contains a reworked version that is stable, tested and much faster than the original.
 
-## What's in this folder
+## Where things are
 
 | | |
 |---|---|
-| `CHANGES.md` | What changed from the original: physics, code structure and speed |
-| `PERFORMANCE.md` | How long runs take at different settings, and what you'll see in them |
-| `HISTORY.md` | What has been done so far, in order, with what was tried and dropped |
-| `NEXT_STEPS.md` | The model's current weaknesses, and candidate fixes |
-| `model/` | The model code; `model/README.md` explains every file and every piece of physics |
+| [CHANGES.md](research/CHANGES.md) | What changed from the original: physics, code structure and speed |
+| [PERFORMANCE.md](PERFORMANCE.md) | How long runs take at different settings, and what you'll see in them |
+| [HISTORY.md](research/HISTORY.md) | What has been done so far, in order, with what was tried and dropped |
+| [NEXT_STEPS.md](NEXT_STEPS.md) | The model's current weaknesses, and candidate fixes |
+| [`model/`](../model) | The model code; [model/README.md](../model/README.md) explains every file and every piece of physics |
 
 ## Quick start
 

@@ -5,7 +5,7 @@ This is a dated record of the work on CLAuDE, from the original code to the curr
 Further detail is in four kinds of document:
 - `CHANGES.md` lists every change to the code and settings, section by section.
 - The assessments hold the tests behind each decision:
-  - `WORK_REPORT.md`;
+  - `WORK_REPORT.md` (not in this repository);
   - `DRY_CORE_ASSESSMENT.md`;
   - `MOISTURE_ASSESSMENT.md`;
   - `RADIATION_ASSESSMENT.md`;
@@ -14,7 +14,7 @@ Further detail is in four kinds of document:
 - `PERFORMANCE.md` has the timings.
 - `model/README.md` explains how the model works now.
 
-**How Earth runs are judged** (from 19 Oct). `Diagnostic-tools/earth_score.py` compares a run of Earth with two sets of observations:
+**How Earth runs are judged** (from 19 Oct). `Diagnostic-tools/earth_score.py` (not in this repository) compares a run of Earth with two sets of observations:
 - **the observed Köppen-Geiger climate map:**
   - "biome" is the share of land with the right class;
   - "graded" gives partial credit for a class that is nearly right (from 22 Oct).
@@ -78,7 +78,7 @@ When the work began, CLAuDE crashed on the first timestep with current Python. W
 
 **Found:** the model created westerly angular momentum numerically. The sponge removed it, which made the surface winds easterly almost everywhere.
 
-`WORK_REPORT.md`.
+`WORK_REPORT.md` (not in this repository).
 
 ## 8-9 October: the TRiSK wind scheme
 

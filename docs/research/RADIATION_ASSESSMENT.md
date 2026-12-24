@@ -28,7 +28,7 @@ The best configuration (the new defaults) agrees with the observed map on 42% of
 the deserts (16% of the land against 27%: Australia's interior, Arabia and southern Africa too wet)
 and the too-small daily cycle; section 9 says what would fix them.
 
-![Observed and modelled biomes, after](docs/radiation_assessment/after_biomes.png)
+![Observed and modelled biomes, after](figures/RADIATION_ASSESSMENT_after_biomes.png)
 
 
 ## 1. How the model was judged
@@ -181,7 +181,7 @@ the fixed effect's climate; a slightly weaker water vapour part, c ~1.7, would m
 biomes improved again: **40.8%**, with the Köppen group right on **66.4%** of the land (the best of
 any run), station temperatures RMS 6.7 C, bias +1.0 C.
 
-![The computed greenhouse effect's biomes](docs/radiation_assessment/computed_biomes.png)
+![The computed greenhouse effect's biomes](figures/RADIATION_ASSESSMENT_computed_biomes.png)
 
 
 ### 3.4 Which to use
@@ -333,7 +333,7 @@ minutes on 4 cores.
   default physics changed: sunlight absorbed by water vapour, the sun's direction). The stand-alone
   program (`model/dist/CLAuDE_model`) was rebuilt (its output folder kept), passes its self-test and opens its settings window (which reads and writes the new settings).
 - `Diagnostic-tools/earth_score.py` and `data/Koeppen-Geiger-ASCII.txt`: the scoring.
-- `docs/radiation_assessment/`: the maps of observed and modelled biomes, before and after.
+- `docs/research/figures/RADIATION_ASSESSMENT_*_biomes.png`: the maps of observed and modelled biomes, before and after.
 - The runs themselves (~70, 12 GB) are in the session's scratch folder, not kept with the model.
 - Nothing is committed (branch claude-rework).
 

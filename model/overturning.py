@@ -41,7 +41,7 @@ The two modes:
       planet, in the winter hemisphere, or at the equator of one tipped on
       its side.
 
-What it does (polar/NOTES.md, the overturn cold sink tests, 30 Nov - 2 Dec
+What it does (DYNAMICS_ASSESSMENT.md, section 38, tests of 30 Nov - 2 Dec
 2026): on Earth, 20-40 Sv carries 1-3 PW out of the tropics (Earth's ocean:
 ~2-3 PW) and thins the sea ice; it warms the planet, which the clouds then
 amplify (they thin as it warms), so the planet warms for years; with
