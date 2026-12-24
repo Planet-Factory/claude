@@ -45,7 +45,7 @@ class ModelRun:
 
         if settings['run']['start_from']:
             path = settings['run']['start_from']
-            self.atmosphere, self.time, self.sun_lon = saving.load_state(path)
+            self.atmosphere, self.time, self.sun_lon = saving.load_state(path, timestep=self.timestep())
             self.log(f'Carrying on from {path}, at day {self.time / constants.DAY:.1f}')
             # if the saved state isn't on the grid set in [grid], move onto it
             # at the end of the spin-up, or straight away if that has passed

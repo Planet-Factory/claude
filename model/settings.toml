@@ -29,7 +29,8 @@ levels = 20
 level_spacing = "even"
 # timestep in seconds, or "auto": the longest timestep that is stable for
 # the grid, up to 17 minutes (more pixels need shorter timesteps). A number
-# is used for the spin-up grid (below) too
+# applies on both grids and overrides the saved step on restart. "auto"
+# keeps the saved step until the grid changes.
 timestep = "auto"
 
 [run]

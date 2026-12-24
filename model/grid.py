@@ -839,7 +839,11 @@ def build_atmosphere(n_points: int, gradient_method: str = 'rbffd',
                   for b in atmosphere.boundaries) * constants.PLANETARY_RADIUS
     atmosphere.max_timestep = 2.0 * closest / 1000
     if dt is None:
-        dt = min(DT, 60 * max(1, math.floor(atmosphere.max_timestep / 60)))
+        # A small planet or a closely spaced pair can require less than a minute.
+        limit = atmosphere.max_timestep
+        dt = min(DT, 60 * math.floor(limit / 60) if limit >= 60 else limit)
+    if not math.isfinite(dt) or dt <= 0:
+        raise ValueError('The timestep must be finite and positive')
     atmosphere.dt = float(dt)
 
     # how the grid was made, so that it can be made again (see saving.py)
