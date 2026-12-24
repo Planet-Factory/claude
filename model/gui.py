@@ -82,6 +82,7 @@ PLANET_FORM = [
     ('radius', 'Radius (m)', 'Earth: 6.4e6'),
     ('day_length', 'Length of day (hours)', 'sunrise to sunrise. Earth: 24'),
     ('year_length', 'Length of year (days)', "in this planet's days. Earth: 365.25"),
+    ('seasons', 'Seasons', 'circular uses orbital declination and a local snow calendar', run_settings.SEASON_TYPES),
     ('axial_tilt', 'Axial tilt (degrees)', 'gives the seasons; 0: none. Earth: 23.5'),
     ('gravity', 'Gravity (m/s2)', 'Earth: 9.81'),
     ('star_brightness', 'Sunlight (W/m2)', 'arriving where the sun is overhead, before reflection. Earth: 1361'),

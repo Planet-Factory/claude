@@ -154,6 +154,11 @@ radius = 6.4e6            # metres (Earth: 6.4e6)
 day_length = 24           # hours, from one sunrise to the next (Earth: 24)
 spin = "prograde"         # "prograde": eastward, as Earth (the sun rises in the east); "retrograde": westward (Coriolis reversed, the sun rises in the west)
 year_length = 365.25      # days (of this planet) in a year (Earth: 365.25)
+# "sinusoidal" keeps the original seasonal cycle and Earth snow timescales.
+# "circular" projects the orbit onto the tilted axis (especially useful at
+# high tilt) and scales the snow model's month and year to the orbit.
+# Both use a uniform solar clock without an equation of time.
+seasons = "sinusoidal"
 axial_tilt = 23.5         # degrees: tilt of the planet's axis, which gives the seasons
                           # (Earth: 23.5; 0: no seasons). Runs start at the
                           # northern spring equinox
