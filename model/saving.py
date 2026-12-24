@@ -70,8 +70,9 @@ def save_state(path, atmosphere, time, sun_lon):
     np.savez_compressed(path, **data)
 
 
-def load_state(path):
+def load_state(path, *, timestep=None):
     '''rebuild the grid of a saved state and fill it with the saved values.
+    Keep the saved timestep unless the caller supplies a new one in seconds.
     Returns (atmosphere, time, sun_lon)'''
     with np.load(path) as file:
         data = {name: file[name] for name in file.files}
@@ -96,7 +97,7 @@ def load_state(path):
                                   n_levels=int(data['grid/n_levels']), extra_points=extra_points or None,
                                   # (states saved before grids could be smoothed: not smoothed)
                                   smoothing=int(data.get('grid/smoothing', 0)),
-                                  dt=float(data['dt']), points=points,
+                                  dt=float(data['dt']) if timestep is None else timestep, points=points,
                                   # (states saved before the layers could be spaced unevenly: evenly)
                                   level_spacing=list(data['grid/level_interfaces'][1:-1])
                                   if 'grid/level_interfaces' in data else 'even')

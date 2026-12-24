@@ -96,7 +96,8 @@ def check(settings, path='settings', settings_folder=None):
         fail(str(error))
     if not isinstance(grid['level_spacing'], str) and len(grid['level_spacing']) != int(grid['levels']) - 1:
         fail(f'grid.level_spacing, as a list, must have one value fewer than grid.levels ({int(grid["levels"]) - 1})')
-    if grid['timestep'] != 'auto' and not (isinstance(grid['timestep'], (int, float)) and grid['timestep'] > 0):
+    step = grid['timestep']
+    if step != 'auto' and not (type(step) in (int, float) and math.isfinite(step) and step > 0):
         fail('grid.timestep must be "auto" or a number of seconds')
     if spin_up['days'] < 0 or settings['run']['days'] <= 0:
         fail('run.days must be more than 0, and spin_up.days at least 0')
