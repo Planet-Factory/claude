@@ -101,7 +101,8 @@ class ModelRun:
 
     def step(self):
         '''one timestep, then switch grid / save the state if it is time to'''
-        self.sun_lon, self.time, timings = simulation.run(self.sun_lon, self.time, self.atmosphere, None)
+        self.sun_lon, self.time, timings = simulation.run(
+            self.sun_lon, self.time, self.atmosphere, None, collect_lists=False)
         self.steps += 1
         if self.switch_time is not None and self.time >= self.switch_time - 1e-6:
             self.switch_to_full_grid()

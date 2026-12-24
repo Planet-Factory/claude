@@ -29,7 +29,11 @@ HORIZONTAL_ADVECTION_ORDER = 2
 # mix statically unstable layers (dry convective adjustment)
 CONVECTIVE_ADJUSTMENT = True
 
-def run(sun_lon: float, time: float, atmosphere, fig):
+def run(sun_lon: float, time: float, atmosphere, fig, *, collect_lists=True):
+    """Advance the array fields. Direct callers also get the historical
+    list snapshots unless they opt out. ModelRun reads the fields directly
+    and fetches temperatures only when drawing a zonal plot.
+    """
     # each step below acts on every pixel (or boundary) at once
     timings = {}
 
@@ -63,14 +67,15 @@ def run(sun_lon: float, time: float, atmosphere, fig):
 
     # atmosphere.pixels[92].tracer[1] = 10.0
 
-    atmosphere.fetch_temps()
-    atmosphere.fetch_geopotential()
-    atmosphere.fetch_surface_pressure()
+    if collect_lists:
+        atmosphere.fetch_temps()
+        atmosphere.fetch_geopotential()
+        atmosphere.fetch_surface_pressure()
 
-    atmosphere.fetch_u()
-    atmosphere.fetch_v()
-    atmosphere.fetch_sigma_dot()
-    atmosphere.fetch_winds()
+        atmosphere.fetch_u()
+        atmosphere.fetch_v()
+        atmosphere.fetch_sigma_dot()
+        atmosphere.fetch_winds()
 
     dynamics.update_winds(atmosphere)
 
@@ -97,7 +102,8 @@ def run(sun_lon: float, time: float, atmosphere, fig):
     # diagnostic only (nothing above uses it): the zonal-mean overturning, and wind_w
     dynamics.update_overturning(atmosphere)
 
-    atmosphere.fetch_flux()
+    if collect_lists:
+        atmosphere.fetch_flux()
     # atmosphere.fetch_tracer()
     # atmosphere.fetch_div()
     # atmosphere.fetch_surface_temp()
