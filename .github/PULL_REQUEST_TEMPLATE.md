@@ -5,7 +5,7 @@ Please include a summary of the change, and if your change fixes any issues, the
 ## Related Issue
 
 If suggesting a new feature or change, please discuss it in an issue first.
-If fixing a bug, there should be an issue, following the guide in [CONTRIBUTING.md](/docs/CONTRIBUTING.md), which has been reproduced by a member of the team.
+If fixing a bug, there should be an issue, following the guide in [CONTRIBUTING.md](/CONTRIBUTING.md), which has been reproduced by a member of the team.
 Please link to the issue here:
 
 ## Motivation and Context
@@ -26,7 +26,7 @@ Please select all that are appropriate.
 # Checklist
 
 - [ ] Have you checked to ensure there aren't other open [Pull Requests](https://github.com/Planet-Factory/claude/pulls) for the same update/change?
-- [ ] My code follows the style guidelines set out in [CONTRIBUTING.md](/docs/CONTRIBUTING.md)
+- [ ] My code follows the style guidelines set out in [CONTRIBUTING.md](/CONTRIBUTING.md)
 - [ ] I have performed a self-review of my code
 - [ ] I have commented my code, particularly in hard-to-understand areas.
 - [ ] I have provided citation to any papers or journals I have used

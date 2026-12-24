@@ -160,7 +160,7 @@ Now install the required dependencies by running the command:
 
 To begin the process of merging your changes into the existing codebase, you will need to create a [Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests). This allows discussion and validation of your changes to occur, and potentially add follow-up commits.
 
-You can create a Pull Request either through GitHub.com or through the GitHub [CLI](https://cli.github.com). If this PR is linked to any issues, and might close that issue when merged, then make sure to link those Issues in the body of your Pull Request. Please follow the structure laid out in the [Pull Request Template](/PULL_REQUEST_TEMPLATE.md) when creating a Pull Request to ensure that all the required information is there for review.
+You can create a Pull Request either through GitHub.com or through the GitHub [CLI](https://cli.github.com). If this PR is linked to any issues, and might close that issue when merged, then make sure to link those Issues in the body of your Pull Request. Please follow the structure laid out in the [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md) when creating a Pull Request to ensure that all the required information is there for review.
 
 <!-- ### Improving The Documentation -->
 

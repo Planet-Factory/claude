@@ -27,7 +27,7 @@ The model is in [`model/`](model). [START_HERE.md](START_HERE.md) explains the o
 
 ### I want to contribute!
 
-Amazing! All contributions are welcome, but please check out the [Contribution Guide](/docs/CONTRIBUTING.md) before you do.
+Amazing! All contributions are welcome, but please check out the [Contribution Guide](CONTRIBUTING.md) before you do.
 
 ### Community
 
