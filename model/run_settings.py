@@ -35,6 +35,9 @@ DEFAULTS = {
                'gravity': 9.81, 'star_brightness': 1361.0, 'albedo': 0.3, 'surface_albedo': 0.13,
                'greenhouse': 'computed', 'greenhouse_gases': 1.06,
                'greenhouse_equator': 7.5, 'greenhouse_poles': 1.9, 'surface_pressure': 1013.0},
+    'experiments': {'longwave': 'grey', 'cloud_depth': 0., 'cloud_scheme': 'humidity',
+                    'entrainment_per_km': 0., 'surface_stability': False,
+                    'dry_land_albedo': 0., 'gyres': False, 'upwelling': 'contrast'},
     'terrain': {'height_map': '', 'height_of_black': 0.0, 'height_of_white': 5000.0, 'seas': 'none',
                 'land_map': '', 'extra_points': 0, 'smallest_pixel': 0.67, 'smoothing': 0.1},
 }
@@ -143,6 +146,25 @@ def check(settings, path='settings', settings_folder=None):
         fail(f'physics.ocean_overturning must be one of {", ".join(OVERTURNING_TYPES)}')
     if not settings['physics']['overturning_strength'] >= 0:
         fail('physics.overturning_strength cannot be negative')
+    options = settings['experiments']
+    for name, choices in [('longwave', ('grey', 'window', 'bands', 'planck')),
+                          ('cloud_scheme', ('humidity', 'diagnostic')),
+                          ('upwelling', ('contrast', 'deep', 'thermocline'))]:
+        if options[name] not in choices:
+            fail(f'experiments.{name} must be one of {", ".join(choices)}')
+    for name in ('surface_stability', 'gyres'):
+        if not isinstance(options[name], bool):
+            fail(f'experiments.{name} must be true or false')
+    for name in ('cloud_depth', 'entrainment_per_km', 'dry_land_albedo'):
+        value = options[name]
+        if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+            fail(f'experiments.{name} must be a finite nonnegative number')
+    if options['dry_land_albedo'] > 1:
+        fail('experiments.dry_land_albedo cannot exceed 1')
+    if options['longwave'] in ('bands', 'planck') and planet['greenhouse'] != 'computed':
+        fail('The gas bands require planet.greenhouse = "computed"')
+    if (options['gyres'] or options['upwelling'] != 'contrast') and not settings['physics']['ocean_transport']:
+        fail('Gyres and alternative upwelling require physics.ocean_transport = true')
     check_terrain(settings, fail, settings_folder)
 
 
@@ -260,3 +282,16 @@ def apply_physics(settings):
         # (the bulk formula over land with terrain: see dynamics.SURFACE_DRAG)
         drag = 'mixed' if terrain_or_none(settings) is not None else 'linear'
     dynamics.SURFACE_DRAG = drag
+
+    # Apply defaults too, so options do not leak into the next GUI run.
+    options = settings['experiments']
+    scheme = options['longwave']
+    claude_constants.LONGWAVE_BANDS = {'grey': 1, 'window': 2, 'bands': 3, 'planck': 3}[scheme]
+    claude_constants.PLANCK_BANDS = scheme == 'planck'
+    claude_constants.CLOUD_LONGWAVE_DEPTH = float(options['cloud_depth'])
+    claude_constants.SURFACE_STABILITY = options['surface_stability']
+    moisture.CLOUD_SCHEME = options['cloud_scheme']
+    moisture.CONVECTION_ENTRAINMENT = options['entrainment_per_km'] / 1000
+    land_sea_processes.DRY_LAND_ALBEDO = float(options['dry_land_albedo'])
+    ocean.GYRES = options['gyres']
+    ocean.UPWELLING_SOURCE = options['upwelling']

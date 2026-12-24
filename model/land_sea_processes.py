@@ -152,11 +152,15 @@ def surface_properties(atmosphere):
     open_sea = 1 - land - ice
     depth = getattr(atmosphere, 'sea_depth_fraction', 1.0)
     fields.albedo[:] = (land + open_sea)*moisture.surface_albedo(atmosphere) + ice*SEA_ICE_ALBEDO
+    land_base = moisture.surface_albedo(atmosphere)
     if DRY_LAND_ALBEDO > 0 and moisture.clouds_on(atmosphere):
         # (dry land brighter: see DRY_LAND_ALBEDO)
-        fields.albedo[:] += land*(DRY_LAND_ALBEDO - constants.SURFACE_ALBEDO)*land_dryness(fields)
+        brightening = (DRY_LAND_ALBEDO - constants.SURFACE_ALBEDO)*land_dryness(fields)
+        fields.albedo[:] += land*brightening
+        # Snow replaces the dry soil's reflectivity on the covered area.
+        land_base = land_base + brightening
     # (snow-covered land brighter, if on: see snow.py)
-    snow.add_albedo(atmosphere, moisture.surface_albedo(atmosphere))
+    snow.add_albedo(atmosphere, land_base)
     # (land: its surface layer, with two layers of ground: see constants.GROUND_LAYERS)
     land_capacity = constants.GROUND_DAILY_HEAT_CAPACITY if constants.GROUND_LAYERS == 2 else constants.GROUND_HEAT_CAPACITY
     fields.ground_heat_capacity[:] = (land*land_capacity
