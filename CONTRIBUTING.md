@@ -20,16 +20,14 @@ All types of contributions are encouraged and valued. See the [Table of Contents
   - [Suggesting Enhancements](#suggesting-enhancements)
   - [Your First Code Contribution](#your-first-code-contribution)
   - [Improving The Documentation](#improving-the-documentation)
-- [Styleguides](#styleguides)
+- [Styleguides](#style-guides)
   - [Commit Messages](#commit-messages)
   - [Code style](#code-style)
   - [Other Requirements for Submission](#other-requirements-for-submission)
 
 ## I Have a Question
 
-<!-- TODO - Add link to documentation -->
-
-> If you want to ask a question, we assume that you have read the available [Documentation]().
+> If you want to ask a question, we assume that you have read the available [Documentation](docs/README.md).
 
 Before you ask a question, it is best to search for existing [Issues](https://github.com/Planet-Factory/claude/issues) that might help you. In case you have found a suitable issue and still need clarification, you can write your question in this issue. It is also advisable to search the internet for answers first.
 
@@ -54,7 +52,7 @@ We will then take care of the issue as soon as possible.
 A good bug report shouldn't leave others needing to chase you up for more information. Therefore, we ask you to investigate carefully, collect information and describe the issue in detail in your report. Please complete the following steps in advance to help us fix any potential bug as fast as possible.
 
 - Make sure that you are using the latest version.
-- Determine if your bug is really a bug and not an error on your side e.g. using incompatible environment components/versions (Make sure that you have read the [documentation](). If you are looking for support, you might want to check [this section](#i-have-a-question), or check out the planet factory [discord channel](https://discord.com/channels/412010011825405972/724548486799949884)).
+- Determine if your bug is really a bug and not an error on your side e.g. using incompatible environment components/versions (Make sure that you have read the [documentation](docs/README.md). If you are looking for support, you might want to check [this section](#i-have-a-question), or check out the planet factory [discord channel](https://discord.com/channels/412010011825405972/724548486799949884)).
 - To see if other users have experienced (and potentially already solved) the same issue you are having, check if there is not already a bug report existing for your bug or error in the [bug tracker](https://github.com/Planet-Factory/claude/issues?q=label%3Abug).
 - Also make sure to search the internet (including Stack Overflow) to see if users outside the GitHub community have discussed the issue.
 - Collect information about the bug:
@@ -87,10 +85,8 @@ This section guides you through submitting an enhancement suggestion for CLAuDE
 
 #### Before Submitting an Enhancement
 
-<!-- TODO: Add link to documentation-->
-
 - Make sure that you are using the latest version.
-- Read the [documentation]() carefully and find out if the functionality is already covered, maybe by an individual configuration.
+- Read the [documentation](docs/README.md) carefully and find out if the functionality is already covered, maybe by an individual configuration.
 - Perform a [search](https://github.com/Planet-Factory/claude/issues) to see if the enhancement has already been suggested. If it has, add a comment to the existing issue instead of opening a new one.
 - Find out whether your idea fits with the scope and aims of the project. It's up to you to make a strong case to convince the project's developers of the merits of this feature. Keep in mind that we want features that will be useful to the majority of our users and not just a small subset. If you're just targeting a minority of users, consider writing an add-on/plugin library.
 
@@ -101,7 +97,7 @@ Enhancement suggestions are tracked as [GitHub issues](https://github.com/Planet
 - Use a **clear and descriptive title** for the issue to identify the suggestion.
 - Provide a **step-by-step description of the suggested enhancement** in as many details as possible.
 - **Describe the current behavior** and **explain which behavior you expected to see instead** and why. At this point you can also tell which alternatives do not work for you.
-- You may want to **include screenshots and animated GIFs** which help you demonstrate the steps or point out the part which the suggestion is related to. You can use [this tool](https://www.cockos.com/licecap/) to record GIFs on macOS and Windows, and [this tool](https://github.com/colinkeenan/silentcast) or [this tool](https://github.com/GNOME/byzanz) on Linux (NOTE: the Wayland display server makes screen-recording more difficult due to security policies, so you may have to find another tool).
+- You may want to **include screenshots and animated GIFs** which help you demonstrate the steps or point out the part which the suggestion is related to. You can use [this tool](https://www.cockos.com/licecap/) to record GIFs on macOS and Windows, and [this tool](https://github.com/colinkeenan/silentcast) or [this tool](https://gitlab.gnome.org/Archive/byzanz) on Linux (NOTE: the Wayland display server makes screen-recording more difficult due to security policies, so you may have to find another tool).
 - **Explain why this enhancement would be useful** to most CLAuDE users. You may also want to point out the other projects that solved it better and which could serve as inspiration.
 
 ## Your First Code Contribution
@@ -144,14 +140,14 @@ Now install the required dependencies by running the command:
 <details><summary>Windows</summary>
 <p>
 
-`(venv) PS> python -m pip install -r requirements.txt`
+`(venv) PS> python -m pip install -r model/requirements.txt`
 
 </p></details>
 
 <details><summary>macOS/Linux</summary>
 <p>
 
-`(venv) $ python3 -m pip install -r requirements.txt`
+`(venv) $ python3 -m pip install -r model/requirements.txt`
 
 </p>
 </details>
@@ -160,13 +156,13 @@ Now install the required dependencies by running the command:
 
 To begin the process of merging your changes into the existing codebase, you will need to create a [Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests). This allows discussion and validation of your changes to occur, and potentially add follow-up commits.
 
-You can create a Pull Request either through GitHub.com or through the GitHub [CLI](https://cli.github.com). If this PR is linked to any issues, and might close that issue when merged, then make sure to link those Issues in the body of your Pull Request. Please follow the structure laid out in the [Pull Request Template](/PULL_REQUEST_TEMPLATE.md) when creating a Pull Request to ensure that all the required information is there for review.
+You can create a Pull Request either through GitHub.com or through the GitHub [CLI](https://cli.github.com). If this PR is linked to any issues, and might close that issue when merged, then make sure to link those Issues in the body of your Pull Request. Please follow the structure laid out in the [Pull Request Template](.github/PULL_REQUEST_TEMPLATE.md) when creating a Pull Request to ensure that all the required information is there for review.
 
-<!-- ### Improving The Documentation -->
+### Improving The Documentation
 
-<!-- TODO
-Updating, improving and correcting the documentation
--->
+The [documentation index](docs/README.md) lists every document and what it is for.
+
+If you add, move or rename a file, run `python .github/check_docs.py` from the top of the repository. It finds links and file paths in the documents that lead nowhere, and GitHub runs it on every push and pull request.
 
 ## Style guides
 
@@ -211,10 +207,10 @@ In addition to PEP8 styling, please note the following guidelines:
 - Please avoid creating new directories if at all possible. Try to fit your work into the existing directory structure. If you believe that a new directory is important for what you want to achieve, then please add additional detail to your Pull Request regarding this.
 - If you have modified/added code, make sure that the all code runs correctly, not just your feature/fix.
 - If you have modified/added documentation, ensure that your language is concise, and contains no grammatical or spelling errors.
-- Do not update any `README.md` or other documentation files.
+- If your change affects what the documentation says, update it too. See [Improving The Documentation](#improving-the-documentation).
 
 ## Attribution
 
 This guide is based on the **contributing-gen**. [Make your own](https://github.com/bttger/contributing-gen)!
 
-All additions [@henrygrv](github.com/henrygrv), June 2023
+All additions henrygrv, June 2023

@@ -2,15 +2,15 @@
 
 CLAuDE is a simple climate model of a planet's atmosphere, written in Python for readability and teaching. This folder contains a reworked version that is stable, tested and much faster than the original.
 
-## What's in this folder
+## Where things are
 
 | | |
 |---|---|
-| `CHANGES.md` | What changed from the original: physics, code structure and speed |
-| `PERFORMANCE.md` | How long runs take at different settings, and what you'll see in them |
-| `HISTORY.md` | What has been done so far, in order, with what was tried and dropped |
-| `NEXT_STEPS.md` | The model's current weaknesses, and candidate fixes |
-| `model/` | The model code; `model/README.md` explains every file and every piece of physics |
+| [CHANGES.md](research/CHANGES.md) | What changed from the original: physics, code structure and speed |
+| [PERFORMANCE.md](PERFORMANCE.md) | How long runs take at different settings, and what you'll see in them |
+| [HISTORY.md](research/HISTORY.md) | What has been done so far, in order, with what was tried and dropped |
+| [NEXT_STEPS.md](NEXT_STEPS.md) | The model's current weaknesses, and candidate fixes |
+| [`model/`](../model) | The model code; [CODE_GUIDE.md](CODE_GUIDE.md) explains every file and [HOW_IT_WORKS.md](HOW_IT_WORKS.md) every piece of physics |
 
 ## Quick start
 
@@ -54,7 +54,7 @@ Set `plot = "map"` in the settings for a weather map of the middle layer instead
 
 The default planet is flat and all land. To give it terrain, supply a greyscale height map of the whole planet (brighter = higher, latitude-longitude layout, twice as wide as tall) and the heights of black and white, and optionally a land map (white land, black sea): in the `[terrain]` settings, or in the Terrain tab of the window, which explains what is needed and shows a preview of the result. `examples/earth.toml` uses the bundled Earth maps (`model/maps/`); in the window, the Terrain tab's **Use Earth** button does the same. Seas hold far more heat than land, so the Earth example spins up for a year (on a cheaper grid, with a shallower sea) before its two years at full resolution. The seas freeze below 271 K. On the map and globe plots, the **Coastlines** box draws the outline of the land.
 
-Known limits with terrain: the dry model's seas are far too warm (it has no evaporation, which on Earth is how the oceans mostly lose heat; this comes with water vapour), and winds over the Antarctic ice sheet in winter are too strong. See `model/README.md`, Current issues.
+Known limits with terrain: the dry model's seas are far too warm (it has no evaporation, which on Earth is how the oceans mostly lose heat; this comes with water vapour), and winds over the Antarctic ice sheet in winter are too strong. See [HOW_IT_WORKS.md, Current issues](HOW_IT_WORKS.md#current-issues).
 
 ## Without installing Python (Windows)
 
@@ -66,4 +66,4 @@ Known limits with terrain: the dry model's seas are far too warm (it has no evap
 
 ## Not included
 
-- `Satoh_atmospheric_modelling.pdf`, the textbook the code's equation numbers refer to. It is copyrighted; see References in `model/README.md`.
+- `Satoh_atmospheric_modelling.pdf`, the textbook the code's equation numbers refer to. It is copyrighted; see [References in HOW_IT_WORKS.md](HOW_IT_WORKS.md#references).
