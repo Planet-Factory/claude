@@ -120,6 +120,72 @@ def center_window(window, width, height):
     window.geometry(f'{width}x{height}+{x}+{y}')
 
 
+class ScrolledTab(tk.Frame):
+    '''a tab that scrolls when the window is too small for it. The widgets go
+    in self.inside; call finish() once they are all there'''
+
+    def __init__(self, master):
+        super().__init__(master)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        self.bars = [ttk.Scrollbar(self, orient='vertical', command=self.canvas.yview),
+                     ttk.Scrollbar(self, orient='horizontal', command=self.canvas.xview)]
+        self.canvas.configure(yscrollcommand=self.bars[0].set, xscrollcommand=self.bars[1].set)
+        self.canvas.grid(row=0, column=0, sticky='nsew')
+        self.bars[0].grid(row=0, column=1, sticky='ns')
+        self.bars[1].grid(row=1, column=0, sticky='ew')
+        self.rowconfigure(0, weight=1)
+        self.columnconfigure(0, weight=1)
+        self.inside = tk.Frame(self.canvas)
+        self.canvas.create_window(0, 0, anchor='nw', window=self.inside)
+
+    def finish(self):
+        '''ask for the room the widgets need, and make the mouse wheel and the
+        Tab key scroll'''
+        self.inside.update_idletasks()
+        width, height = self.inside.winfo_reqwidth(), self.inside.winfo_reqheight()
+        self.canvas.configure(width=width, height=height, scrollregion=(0, 0, width, height))
+        self.bind_scrolling(self.canvas)
+
+    def bind_scrolling(self, widget):
+        # (bound to each widget, and ending there, so that the wheel over a
+        # drop-down list scrolls the tab rather than changing the setting)
+        widget.bind('<MouseWheel>', lambda event: self.scroll(-1 if event.delta > 0 else 1))
+        if widget.tk.call('tk', 'windowingsystem') == 'x11':
+            widget.bind('<Button-4>', lambda event: self.scroll(-1))
+            widget.bind('<Button-5>', lambda event: self.scroll(1))
+        if tk.TkVersion >= 9:
+            # (trackpads have an event of their own from Tk 9)
+            widget.bind('<TouchpadScroll>', self.scroll_trackpad)
+        # (only when the Tab key moves to the widget: <FocusIn> also comes from
+        # clicks, and on returning to the window, when the tab should stay put)
+        widget.bind('<<TraverseIn>>', self.show_widget, add='+')
+        for child in widget.winfo_children():
+            self.bind_scrolling(child)
+
+    def scroll(self, direction):
+        if self.canvas.yview() != (0.0, 1.0):
+            self.canvas.yview_scroll(direction, 'units')
+        return 'break'
+
+    def scroll_trackpad(self, event):
+        # (the event packs two signed 16-bit distances in pixels: x, then y)
+        across, down = [((part & 0xffff) ^ 0x8000) - 0x8000 for part in (event.delta >> 16, event.delta)]
+        self.canvas.xview_moveto((self.canvas.canvasx(0) - across)/self.inside.winfo_reqwidth())
+        self.canvas.yview_moveto((self.canvas.canvasy(0) - down)/self.inside.winfo_reqheight())
+        return 'break'
+
+    def show_widget(self, event):
+        '''scroll just far enough to show the widget that has the keyboard'''
+        top = event.widget.winfo_rooty() - self.inside.winfo_rooty()
+        bottom = top + event.widget.winfo_height()
+        first = self.canvas.canvasy(0)
+        shown, height = self.canvas.winfo_height(), self.inside.winfo_reqheight()
+        if top < first:
+            self.canvas.yview_moveto(top/height)
+        elif bottom > first + shown:
+            self.canvas.yview_moveto((bottom - shown)/height)
+
+
 class SettingsWindow(tk.Frame):
     '''the run settings, to check or change before starting'''
 
@@ -131,16 +197,20 @@ class SettingsWindow(tk.Frame):
         # (pictures for the terrain are looked for next to the settings file)
         self.settings_folder = os.path.dirname(os.path.abspath(settings_path))
         self.master.title('CLAuDE: run settings')
-        center_window(self.master, 760, min(900, int(0.9*self.master.winfo_screenheight())))
 
         tk.Label(self, text=f'Settings from {os.path.basename(settings_path)}', font=('', 11, 'bold')).pack(pady=(10, 5))
-        # two tabs: the run, and the planet
+        # (packed before the tabs, so that they are never the part cut off)
+        buttons = tk.Frame(self)
+        buttons.pack(side=tk.BOTTOM, pady=10)
+        tk.Button(buttons, text='Start run', command=self.start).pack(side=tk.LEFT, padx=10)
+        tk.Button(buttons, text='Save these settings as...', command=self.save_as).pack(side=tk.LEFT, padx=10)
+        # three tabs: the run, the planet, and its terrain
         tabs = ttk.Notebook(self)
         tabs.pack(fill=tk.BOTH, expand=1, padx=10)
-        run_tab, planet_tab, terrain_tab = tk.Frame(tabs), tk.Frame(tabs), tk.Frame(tabs)
-        tabs.add(run_tab, text='  Run  ')
-        tabs.add(planet_tab, text='  Planet  ')
-        tabs.add(terrain_tab, text='  Terrain  ')
+        scrolled = [ScrolledTab(tabs) for _ in range(3)]
+        for tab, name in zip(scrolled, ('Run', 'Planet', 'Terrain')):
+            tabs.add(tab, text=f'  {name}  ')
+        run_tab, planet_tab, terrain_tab = [tab.inside for tab in scrolled]
 
         self.variables = {}
         self.water_buttons = []
@@ -191,11 +261,13 @@ class SettingsWindow(tk.Frame):
         self.terrain_tab = TerrainTab(terrain_tab, self.settings, self.settings_folder, self.read_form)
         self.variables.update(self.terrain_tab.variables)
 
-        buttons = tk.Frame(self)
-        buttons.pack(pady=10)
-        tk.Button(buttons, text='Start run', command=self.start).pack(side=tk.LEFT, padx=10)
-        tk.Button(buttons, text='Save these settings as...', command=self.save_as).pack(side=tk.LEFT, padx=10)
+        for tab in scrolled:
+            tab.finish()
         self.pack(fill=tk.BOTH, expand=1)
+        # as large as the settings need, if the screen has room (the tabs scroll if not)
+        self.update_idletasks()
+        center_window(self.master, min(self.winfo_reqwidth(), int(0.9*self.master.winfo_screenwidth())),
+                      min(self.winfo_reqheight(), int(0.88*self.master.winfo_screenheight())))
 
     def grey_water_processes(self):
         state = 'normal' if self.variables[('physics', 'moisture')][0].get() else 'disabled'
