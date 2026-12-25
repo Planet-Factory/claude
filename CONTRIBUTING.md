@@ -162,6 +162,8 @@ You can create a Pull Request either through GitHub.com or through the GitHub [C
 
 The [documentation index](docs/README.md) lists every document and what it is for.
 
+If you add, move or rename a file, run `python .github/check_docs.py` from the top of the repository. It finds links and file paths in the documents that lead nowhere, and GitHub runs it on every push and pull request.
+
 ## Style guides
 
 ### Commit Messages

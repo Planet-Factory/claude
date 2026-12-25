@@ -1,0 +1,35 @@
+# Runs .github/check_docs.py on every push and pull request:
+#   links      links to files and headings, and the file paths the documents name
+#   websites   links to websites, also once a week, since those break on their own
+#              (only a page that is gone fails; a site that turns the check away is just listed)
+name: Documentation checks
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1'     # Mondays, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Links and paths
+        run: python .github/check_docs.py
+  websites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Websites
+        run: python .github/check_docs.py --web
