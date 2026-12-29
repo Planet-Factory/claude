@@ -93,6 +93,7 @@ PLANET_FORM = [
     ('greenhouse_equator', 'Fixed greenhouse, equator', 'fixed: opacity to heat radiation. Earth: 7.5 (a dry planet: 6)'),
     ('greenhouse_poles', 'Fixed greenhouse, poles', 'fixed: Earth: 1.9 (a dry planet: 1.5)'),
     ('surface_pressure', 'Sea-level pressure (hPa)', 'how much air the planet has (less over mountains). Earth: 1013'),
+    ('spin', 'Direction of planet spin', 'which way the planet spins compared to its star. Earth: prograde', list(run_settings.SPIN_TYPES)),
 ]
 
 
