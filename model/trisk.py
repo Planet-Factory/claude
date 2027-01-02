@@ -356,7 +356,12 @@ def hyperviscosity_step(ops, dt, values):
     if ops._hyperviscosity_step[0] != dt:
         n = ops.hyperviscosity_operator.shape[0]
         step = (sparse.identity(n) + dt*ops.hyperviscosity_operator).tocsc()
-        ops._hyperviscosity_step = (dt, splu(step))
+        # (symmetric and positive definite, so SuperLU's 'symmetric mode': a
+        # symmetric ordering, with the pivots always from the diagonal (threshold
+        # 0; its default, 1, swaps some rows, which adds entries to the factors).
+        # https://portal.nersc.gov/project/sparse/superlu/faq.html#sym-problem)
+        ops._hyperviscosity_step = (dt, splu(step, permc_spec='MMD_AT_PLUS_A', diag_pivot_thresh=0.0,
+                                             options={'SymmetricMode': True}))
     _, lu = ops._hyperviscosity_step
     weight = ops.hyperviscosity_weight[:, None]
     # (each layer separately: shared between the processor cores, see parallel.py)
